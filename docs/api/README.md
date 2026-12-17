@@ -55,20 +55,25 @@ examples), the user approves, then each app updates its own types and tests.
 
 ## Running each app on its own
 
-| App | Settings | Default (local development) |
-|---|---|---|
-| Server | `PORT`, `HOST`; `CORS_ORIGIN`: the web app's address it accepts requests from | `8080`, `127.0.0.1` |
-| Web app | `VITE_API_URL`: the server's address, used for REST and the socket | empty: same origin, through the dev proxy |
+| App | Setting | Meaning | Default (local development) |
+|---|---|---|---|
+| Server | `PORT` | Port for REST and the socket | `8080` |
+| Server | `HOST` | Address to listen on | `127.0.0.1` |
+| Server | `STOCK_COUNT` | Number of stocks in the universe, integer from 1 to 5,000, read at start. Up to the default size it keeps the first real stocks; above it, adds generated stocks that are the same on every start. Any other value stops the server at start | unset: the default universe of about 150 real stocks |
+| Server | `CORS_ORIGIN` | The web app's address the server accepts REST requests from | not used yet |
+| Web app | `VITE_API_URL` | The server's address, used for the socket (see [socket.md](socket.md#connecting)) and REST | empty: same origin, through the dev proxy |
 
-The settings that do not exist in code yet (`CORS_ORIGIN`, `VITE_API_URL`) are added with the
-first feature that calls the server across origins.
+`VITE_API_URL` builds the socket address from the market data stream on. `CORS_ORIGIN` does
+not exist in code yet: it arrives with the first REST call from the web app, which is the
+first request a browser checks for CORS (WebSockets are not subject to CORS).
 
 ## Conventions
 
 - JSON only. Prices are numbers, times are epoch milliseconds, symbols are upper-case
   strings. No `undefined`: omit an optional field, or send `null` when "no value" matters.
 - Socket messages are objects with a `type` field. Each `type` has exactly one shape.
-- Errors are `{ "code": string, "message": string }`, with codes listed in the document.
+- Errors carry `"code": string` and `"message": string`, with codes listed in the document.
+  Some codes add optional fields (for example `symbols` on the socket's `unknown_symbol`).
 
 ## Examples folder
 

@@ -39,7 +39,7 @@
 The draft in `docs/api/socket.md` is kept as is and completed; nothing was deployed, and every
 item below only adds. contract-agent finalizes names, limits and examples.
 
-| Direction | `type` | Fields (draft) |
+| Direction | `type` | Fields |
 |---|---|---|
 | client → server | `subscribe` | `symbols: string[]` |
 | client → server | `unsubscribe` | `symbols: string[]` |
@@ -53,11 +53,27 @@ item below only adds. contract-agent finalizes names, limits and examples.
 `Quote`: `symbol`, `price`, `change`, `changePercent` (1.5 means +1.5 %), `ts` (epoch ms of the
 price change).
 
-Proposed values for contract-agent to confirm: address `/ws?v=1`; default tick rate 10;
-heartbeat every 5,000 ms; at most 1,000 symbols per message and per connection; symbols match
-`^[A-Z][A-Z0-9.]{0,9}$`; error codes `unsupported_version`, `invalid_json`, `invalid_message`,
-`unknown_type`, `unknown_symbol`, `too_many_symbols`; close code 4000 after
-`unsupported_version`; client messages up to 64 KB.
+Values confirmed by contract-agent and documented in `docs/api/socket.md` (the document is
+the reference if anything here disagrees): address `/ws?v=1`; default tick rate 10; heartbeat
+every 5,000 ms; 1 to 1,000 symbols per `subscribe` or `unsubscribe` and at most 1,000 per
+connection; symbols match `^[A-Z][A-Z0-9.]{0,9}$`; error codes `unsupported_version`,
+`invalid_json`, `invalid_message`, `unknown_type`, `unknown_symbol`, `too_many_symbols`; close
+code 4000 after `unsupported_version`; client messages up to 64 KB; slow-client threshold
+1 MiB (1,048,576 bytes) of unsent data.
+
+Details the contract adds so both sides behave the same way:
+- A message with an empty `symbols`, more than 1,000 symbols or a symbol that does not match
+  the format is `invalid_message` (a shape error); `too_many_symbols` is only the
+  per-connection limit, and that `subscribe` gets no snapshot.
+- `unknown_symbol` comes right after the `snapshot` of the same `subscribe`; if every symbol is
+  unknown, the snapshot is empty.
+- A binary frame is `invalid_message`. A client message above 64 KB closes the connection
+  with the standard code 1009 instead of an `error` (the WebSocket library's `maxPayload`), so
+  the server never buffers an oversized message.
+- Only `quotes` batches are skipped for slow clients; a skipped batch uses no `seq`.
+- The server's WebSocket ping uses the same interval as the heartbeat (`heartbeatMs`).
+- `change` has at most two decimals and `changePercent` is rounded to two decimals; readers
+  check types, not decimals.
 
 No REST endpoint is added or changed.
 
@@ -99,9 +115,10 @@ version is newer than the one it last sent.
   fixed.
 
 ### 4. Slow clients: skip, do not queue
-Before a flush the connection checks the socket's buffered amount; above a threshold
-(proposed 1 MB) it skips the flush. Because a flush always sends the latest value of
-everything changed since the last send, skipped flushes lose nothing but intermediate prices.
+Before a flush the connection checks the socket's buffered amount; above a threshold (1 MiB,
+documented in `docs/api/socket.md`) it skips the flush. Because a flush always sends the latest
+value of everything changed since the last send, skipped flushes lose nothing but intermediate
+prices.
 - *Queue everything*: memory grows without bound for a stalled client, and when it recovers it
   replays stale prices.
 
@@ -163,13 +180,22 @@ counted, the rest of the batch is applied.
 
 ## Packages
 
-| Workspace | Package | Kind | Why |
-|---|---|---|---|
-| `apps/server` | `@fastify/websocket` | dependency | Official Fastify WebSocket plugin: the `/ws` route on the existing server, ping/pong, `injectWS` for tests |
-| `apps/web` | `happy-dom` | devDependency | DOM for the one test file that renders `useQuote` and `useConnectionState`; the rest of the tests stay in Node |
+| Workspace | Package | Version | Kind | Why |
+|---|---|---|---|---|
+| `apps/server` | `@fastify/websocket` | `^11.3.8` | dependency | Official Fastify WebSocket plugin: the `/ws` route on the existing server, ping/pong, `maxPayload`, `injectWS` for tests |
+| `apps/server` | `@types/ws` | `^8.18.2` | devDependency | Types for `ws`: the plugin's own type definitions import `ws`, but `@types/ws` is only a devDependency of the plugin, and its README asks TypeScript users to install it |
+| `apps/web` | `happy-dom` | `^21.0.4` | devDependency | DOM for the one test file that renders `useQuote` and `useConnectionState`; the rest of the tests stay in Node |
 
-No other package: the browser's `WebSocket`, React's `useSyncExternalStore` and the existing
-zod cover the web runtime. contract-agent confirms the list and the versions.
+Checked with `pnpm view` on 2026-12-17 (latest versions):
+- `@fastify/websocket` 11.3.8: registers itself for `fastify: '5.x'` (repo: `^5.12.10`); no
+  peer dependencies, no `engines`; depends on `ws ^8.16.0`, `duplexify`, `fastify-plugin ^6`.
+- `@types/ws` 8.18.2: no peer dependencies; matches `ws` 8.x.
+- `happy-dom` 21.0.4: `engines.node >=20` (repo: `>=22.20`); no peer dependencies; Vitest
+  5.1.2 lists `happy-dom: '*'` as an optional peer, so any version works.
+- `ws` itself is not added: it comes with the plugin, and the server only needs its types.
+
+No other package: the browser's `WebSocket`, React's `useSyncExternalStore` and `act`, Node
+22's global `WebSocket` for server tests, and the existing zod cover everything.
 
 ## Risks / Trade-offs
 

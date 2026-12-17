@@ -1,0 +1,6 @@
+{
+  "type": "error",
+  "code": "unknown_symbol",
+  "message": "Unknown symbol: NOPE",
+  "symbols": ["NOPE"]
+}

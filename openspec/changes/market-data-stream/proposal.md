@@ -69,7 +69,8 @@ None (no specs exist yet).
   and `docs/api/examples/socket/server/*.json`; `STOCK_COUNT` added to the settings table in
   `docs/api/README.md`.
 - **Packages** (listed in design.md, installed only after approval): a WebSocket plugin for
-  Fastify on the server; a DOM implementation for one web test file (dev only).
+  Fastify on the server (plus the `ws` types it needs, dev only); a DOM implementation for one
+  web test file (dev only).
 - **Decisions**: a note for the socket details chosen here (hello message, version rejection,
   latest-value batching and slow clients).
 - **Not touched**: REST endpoints (the stock list endpoint arrives with feature 2), any UI.

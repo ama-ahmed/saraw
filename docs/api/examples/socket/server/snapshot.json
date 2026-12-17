@@ -1,0 +1,19 @@
+{
+  "type": "snapshot",
+  "quotes": [
+    {
+      "symbol": "AAPL",
+      "price": 231.45,
+      "change": 1.65,
+      "changePercent": 0.72,
+      "ts": 1797517800087
+    },
+    {
+      "symbol": "MSFT",
+      "price": 412.1,
+      "change": -3.1,
+      "changePercent": -0.75,
+      "ts": 1797517799954
+    }
+  ]
+}

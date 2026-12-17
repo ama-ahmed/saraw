@@ -48,13 +48,14 @@ known requested symbol, before any `quotes` message that contains those symbols.
 - **GIVEN** a connected client
 - **WHEN** it sends `subscribe` with `AAPL` and `NOPE`
 - **THEN** it receives a `snapshot` with `AAPL` only
-- **AND** an `error` with code `unknown_symbol` that names `NOPE`
+- **AND** right after that snapshot, an `error` with code `unknown_symbol` whose `symbols` is
+  exactly `NOPE`
 - **AND** the connection stays open
 
 #### Scenario: Too many symbols
 - **GIVEN** a connected client
 - **WHEN** a `subscribe` would take the connection above the documented subscription limit
-- **THEN** it receives an `error` with code `too_many_symbols`
+- **THEN** it receives an `error` with code `too_many_symbols` and no `snapshot` for that message
 - **AND** none of that message's symbols are added, and the connection stays open
 
 ### Requirement: Unsubscribe by symbol
@@ -132,7 +133,9 @@ The server SHALL send a `heartbeat` with its current time at the interval announ
 ### Requirement: Bad client messages get an error and keep the connection
 The server SHALL validate every client message. A message it cannot use SHALL be answered with
 an `error` carrying the documented code, and the connection SHALL stay open. Unknown extra
-fields in an otherwise valid message SHALL be ignored.
+fields in an otherwise valid message SHALL be ignored. The only exception is a message above
+the documented size limit: the server SHALL close that connection with close code 1009
+instead of buffering it.
 
 #### Scenario: Not JSON
 - **WHEN** a client sends `hello there`
@@ -150,6 +153,10 @@ fields in an otherwise valid message SHALL be ignored.
 #### Scenario: Extra field
 - **WHEN** a client sends `subscribe` with `AAPL` and an extra field `"source":"list"`
 - **THEN** it receives a `snapshot` with `AAPL` and no `error`
+
+#### Scenario: Message too large
+- **WHEN** a client sends a text message larger than 64 KB
+- **THEN** the server closes the connection with close code 1009 and sends no `error`
 
 ### Requirement: Slow clients do not build a backlog
 When a connection's unsent data is above the documented threshold, the server SHALL skip its
