@@ -84,9 +84,12 @@ describe('subscribe over a real connection', () => {
     await c.waitForType('hello');
     c.send({ type: 'subscribe', symbols: ['AAPL', 'NOPE'] });
     await c.waitForType('error');
-    expect(c.messages[1]).toMatchObject({ type: 'snapshot' });
-    expect(c.messages[1]?.quotes).toHaveLength(1);
-    expect(c.messages[2]).toMatchObject({
+    // The server sends a heartbeat when a connection is idle for `heartbeatMs` (100 ms here),
+    // which can land between `hello` and the snapshot: compare the order without heartbeats.
+    const ordered = c.messages.filter((m) => m.type !== 'heartbeat');
+    expect(ordered[1]).toMatchObject({ type: 'snapshot' });
+    expect(ordered[1]?.quotes).toHaveLength(1);
+    expect(ordered[2]).toMatchObject({
       type: 'error',
       code: 'unknown_symbol',
       symbols: ['NOPE'],

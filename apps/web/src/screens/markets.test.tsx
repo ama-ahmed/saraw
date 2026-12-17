@@ -239,6 +239,8 @@ describe('Search', () => {
     typeInto(input(), 'zzz');
     await waitFor(() => expect(text()).toContain('No stocks match “zzz”'));
     expect(text()).toContain('0 of 5 stocks');
+    expect(q('[data-slot="empty"]')?.className).toContain('border-line-outline');
+    expect(q('[data-slot="empty"]')?.className).toContain('border-dashed');
     expect(text()).toContain('Try a symbol like AAPL or part of a company name.');
     click(button('Clear search'));
     await waitFor(() => expect(rowSymbols()).toHaveLength(5));

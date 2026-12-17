@@ -442,6 +442,9 @@ describe('Empty watchlist', () => {
     expect(text()).toContain('Your watchlist is empty');
     expect(text()).toContain('Press the star next to a stock to add it here.');
     expect(text()).toContain('0 stocks in your watchlist');
+    const empty = h.container.querySelector('[data-slot="empty"]');
+    expect(empty?.className).toContain('border-line-outline');
+    expect(empty?.className).toContain('border-dashed');
     click(all('button').find((b) => b.textContent === 'Show all stocks'));
     expect(tab('All').getAttribute('aria-selected')).toBe('true');
     expect(rowSymbols()).toHaveLength(5);

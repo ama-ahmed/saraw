@@ -40,7 +40,9 @@ const STATES: Record<string, Setup> = {
       await route.continue();
     });
     await page.goto('/');
-    await expect(page.getByTestId('list-skeleton')).toBeVisible();
+    // Under the load of the whole suite, the first paint of the app can take longer than the
+    // default 5 s (the other states wait 15 s too).
+    await expect(page.getByTestId('list-skeleton')).toBeVisible({ timeout: 15_000 });
     return open;
   },
   async empty(page) {
@@ -89,7 +91,7 @@ for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
         const finish = await setup(page, context);
         // Wait for running animations and transitions, so the shot shows the state at rest.
         await expect
-          .poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 5000 })
+          .poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 15_000 })
           .toBe(0);
 
         await page.screenshot({ path: `${SCREENS}${state}-${viewportName}.png` });

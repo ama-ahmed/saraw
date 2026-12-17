@@ -10,6 +10,9 @@ export interface SocketRouteOptions {
   heartbeatMs?: number;
 }
 
+const SHUTDOWN_CLOSE_CODE = 1001;
+const SHUTDOWN_REASON = 'server shutting down';
+
 /** Only the exact text of a supported version counts: `01`, `1.0`, `+1` and empty do not. */
 function requestedVersion(url: string): number | undefined {
   const v = new URL(url, 'http://localhost').searchParams.get('v');
@@ -27,7 +30,15 @@ export async function registerPriceSocket(
   app: FastifyInstance,
   options: SocketRouteOptions,
 ): Promise<void> {
-  await app.register(websocket, { options: { maxPayload: LIMITS.maxClientMessageBytes } });
+  await app.register(websocket, {
+    options: { maxPayload: LIMITS.maxClientMessageBytes },
+    // On shutdown every client gets close code 1001, so the browser can tell a restart apart.
+    preClose(done) {
+      const server = this.websocketServer;
+      for (const client of server.clients) client.close(SHUTDOWN_CLOSE_CODE, SHUTDOWN_REASON);
+      server.close(() => done());
+    },
+  });
   app.get('/ws', { websocket: true }, (socket, request) => {
     const connection = new Connection(socket, {
       simulator: options.simulator,

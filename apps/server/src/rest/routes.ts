@@ -64,13 +64,6 @@ export function frameworkError(
     }
   }
   const code = (error as { code?: unknown }).code;
-  if (code === 'FST_ERR_MAX_PARAM_LENGTH') {
-    // A path part too long to name anything (a symbol of over 100 characters): it names nothing.
-    return sendError(reply, 404, {
-      code: 'not_found',
-      message: 'The path names nothing that exists: one of its parts is too long',
-    });
-  }
   return sendError(reply, 400, {
     code: 'bad_request',
     message:

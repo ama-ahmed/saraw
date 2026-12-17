@@ -15,6 +15,21 @@ function Caption({ name, history }: { name: string; history: History }) {
   return <figcaption className="sr-only">{text}</figcaption>;
 }
 
+function Credit() {
+  return (
+    <p className="mt-2 text-right text-xs leading-4 text-muted-foreground">
+      <a
+        href="https://www.tradingview.com/"
+        target="_blank"
+        rel="noreferrer noopener"
+        className="underline-offset-2 hover:underline"
+      >
+        Chart by TradingView
+      </a>
+    </p>
+  );
+}
+
 function Chart({ symbol, name, history }: { symbol: string; name: string; history: History }) {
   const [Component, setComponent] = useState(currentChart);
   const retry = () => {
@@ -30,21 +45,19 @@ function Chart({ symbol, name, history }: { symbol: string; name: string; histor
     <ChartBoundary onRetry={retry}>
       <figure className="m-0">
         <Caption name={name} history={history} />
-        <ChartCard>
-          <Suspense fallback={<ChartPlaceholder />}>
+        {/* The credit is inside the Suspense: shown with the chart, not while its code loads. */}
+        <Suspense
+          fallback={
+            <ChartCard>
+              <ChartPlaceholder />
+            </ChartCard>
+          }
+        >
+          <ChartCard>
             <Component symbol={symbol} history={history} />
-          </Suspense>
-        </ChartCard>
-        <p className="mt-2 text-right text-xs leading-4 text-muted-foreground">
-          <a
-            href="https://www.tradingview.com/"
-            target="_blank"
-            rel="noreferrer noopener"
-            className="underline-offset-2 hover:underline"
-          >
-            Chart by TradingView
-          </a>
-        </p>
+          </ChartCard>
+          <Credit />
+        </Suspense>
       </figure>
     </ChartBoundary>
   );

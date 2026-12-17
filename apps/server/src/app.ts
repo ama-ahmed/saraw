@@ -18,6 +18,8 @@ export interface AppOptions {
 export function buildApp(options: AppOptions = {}): FastifyInstance {
   const app = Fastify({
     logger: false,
+    // A symbol of any plausible length reaches the history handler, which answers 404 for it.
+    routerOptions: { maxParamLength: 1_000 },
     frameworkErrors: (error, request, reply) =>
       frameworkError(error, request, reply, options.corsOrigin),
   });
