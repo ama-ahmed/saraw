@@ -38,14 +38,18 @@
 
 ## Contract
 
-No REST endpoint or socket message is added or changed; protocol version 1 is untouched. The
-watchlist is stored only in the browser. (To be confirmed by contract-agent at the contract
-gate.)
+None. No REST endpoint, socket message or field is added or changed, and the server sends and
+accepts the same as before; protocol version 1 is untouched. The watchlist lives only in the
+browser's `localStorage`. The Watchlist view uses `GET /api/stocks` and `subscribe` /
+`unsubscribe` as documented: it subscribes only shown rows, never hidden saved symbols, and
+stays within 1,000 symbols per connection. `SYMBOL_PATTERN` matches the documented symbol
+format, and the 5,000-stock universe (`STOCK_COUNT`) is already in `rest.md`.
 
 ## Packages
 
-None, in either workspace. zod, lucide-react (`StarIcon`) and the shadcn `Tabs` component are
-already installed. (To be confirmed by contract-agent at the contract gate.)
+None, in any workspace (web, server, root). `apps/web` already depends on zod, lucide-react
+(which exports `StarIcon`) and `@base-ui/react`, which the shadcn `Tabs` in
+`apps/web/src/components/ui/tabs.tsx` is built on.
 
 ## Decisions
 

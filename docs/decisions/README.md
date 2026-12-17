@@ -21,3 +21,4 @@ One note per real choice, with what we gave up. Template: `.claude/skills/decisi
 | [0015](0015-router-wouter.md) | Route with wouter, plus a small layer for scroll, list state and focus |
 | [0016](0016-chart-lightweight-charts.md) | Draw the price chart with Lightweight Charts, loaded on demand |
 | [0017](0017-price-history-endpoint.md) | Price history: one point per interval, anchored at the live price, kept in memory |
+| [0018](0018-watchlist-store.md) | Keep the watchlist in a small store over localStorage, shown as a view of Markets |

@@ -13,7 +13,7 @@ appear as live.
 | Chart history 1W / 1M / 1Y | React Query | No (0017: memory only) | 5 min (1W), 15 min (1M), 1 h (1Y) |
 | Chart history 1D | React Query; live prices go into the chart, never into the query (0017) | No | 60 s |
 | Live prices | Quote store outside React | No | Live |
-| Watchlist | localStorage | Yes | User data, never expires |
+| Watchlist | localStorage, `mini-trading-app:watchlist:v1` (0018) | Yes | User data, never expires; checked when read |
 
 The persisted cache carries the app version as a buster and a whitelist of which queries
 are saved.

@@ -7,7 +7,7 @@ installed for this change. Run the build with `sides: ['frontend']`: there is no
 
 ## 1. Contract
 
-- [ ] 1.1 Confirm that the change needs no contract change and no package: read the proposal, design and specs against `docs/api/` (REST and socket) and both apps' `package.json`, then fill in the "Contract" and "Packages" sections of `design.md` with the result (no endpoint or message added or changed, protocol version 1 untouched; no new package per workspace). If anything does need the contract, write it in `docs/api` first and say so. Verify: `design.md` states both results without "to be confirmed", and `git diff docs/api` is empty unless a contract change was found and approved.
+- [x] 1.1 Confirm that the change needs no contract change and no package: read the proposal, design and specs against `docs/api/` (REST and socket) and both apps' `package.json`, then fill in the "Contract" and "Packages" sections of `design.md` with the result (no endpoint or message added or changed, protocol version 1 untouched; no new package per workspace). If anything does need the contract, write it in `docs/api` first and say so. Verify: `design.md` states both results without "to be confirmed", and `git diff docs/api` is empty unless a contract change was found and approved.
 
 ## 2. Backend
 
