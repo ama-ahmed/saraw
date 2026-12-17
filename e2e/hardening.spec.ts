@@ -245,3 +245,44 @@ test.describe('The chart credit is shown with the chart', () => {
     await expect(credit(page)).toHaveCount(0);
   });
 });
+
+// --- navigation: A screen that fails to render shows an error -------------------------------
+
+test.describe('A screen that fails to render shows an error', () => {
+  test('Keyboard and screen reader: Tab reaches Reload page and Go to Markets, each with a visible focus outline', async ({
+    page,
+  }) => {
+    // The real stock page, with its title-row star made to throw while rendering. The dev server
+    // serves each source file on its own, so the replaced module is what the page loads.
+    await page.route(/\/src\/watchlist\/WatchStar\.tsx/, (route) =>
+      route.fulfill({
+        contentType: 'text/javascript',
+        body: 'export const WatchStar = () => { throw new Error("title row failed"); };',
+      }),
+    );
+    await page.goto('/stocks/AAPL');
+    const heading = page.getByRole('heading', { level: 1, name: 'Something went wrong' });
+    await expect(heading).toBeVisible();
+
+    const outlined = () =>
+      page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el) return { label: 'none', outlined: false };
+        const style = getComputedStyle(el);
+        const outline = style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0;
+        const ring = style.boxShadow !== 'none';
+        return { label: el.textContent?.trim() ?? el.tagName, outlined: outline || ring };
+      });
+
+    const seen = new Map<string, boolean>();
+    for (let i = 0; i < 4 && seen.size < 2; i++) {
+      await page.keyboard.press('Tab');
+      const stop = await outlined();
+      if (stop.label === 'Reload page' || stop.label === 'Go to Markets')
+        seen.set(stop.label, stop.outlined);
+    }
+    expect([...seen.keys()].sort()).toEqual(['Go to Markets', 'Reload page']);
+    expect(seen.get('Reload page'), 'Reload page shows a focus outline').toBe(true);
+    expect(seen.get('Go to Markets'), 'Go to Markets shows a focus outline').toBe(true);
+  });
+});

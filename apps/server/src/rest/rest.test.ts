@@ -335,6 +335,8 @@ describe('GET /api/stocks/{symbol}/history', () => {
     ['NOPE', 'NOPE'],
     ['aapl', 'aapl'],
     ['a symbol of 101 letters', 'A'.repeat(101)],
+    ['a symbol of 1,001 letters', 'A'.repeat(1_001)],
+    ['a symbol of 5,000 letters', 'A'.repeat(5_000)],
   ])('answers 404 not_found for %s', async (_name, symbol) => {
     const app = build();
     const res = await get(app, `/api/stocks/${symbol}/history?range=1D`);
