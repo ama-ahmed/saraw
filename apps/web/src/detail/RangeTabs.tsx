@@ -23,7 +23,7 @@ export function RangeTabs({ range, onChange }: { range: Range; onChange: (range:
       <TabsList
         aria-label="Price range"
         activateOnFocus
-        className="w-full group-data-horizontal/tabs:h-10 sm:w-fit sm:group-data-horizontal/tabs:h-8"
+        className="w-full group-data-horizontal/tabs:h-12 sm:w-fit sm:group-data-horizontal/tabs:h-8"
       >
         {RANGES.map((value) => (
           <TabsTrigger

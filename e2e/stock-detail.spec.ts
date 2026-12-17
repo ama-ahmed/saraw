@@ -427,8 +427,10 @@ test.describe('Live price', () => {
     await expect(livePrice(page)).toHaveText(PRICE);
     const change = page.locator('[data-direction]');
     await expect(change).toHaveCount(2);
-    await expect(change.first()).toHaveText(/^[+−-]?\$?\d/);
-    await expect(change.last()).toHaveText(/%$/);
+    await expect(change.first()).toHaveText(/^[+−-]\$?\d[\d,]*\.\d{2}$/);
+    await expect(change.last()).toHaveText(/^[+−-]\d[\d,]*\.\d{2}%$/);
+    await expect(change.first().locator('svg')).toHaveCount(1);
+    await expect(change.last().locator('svg')).toHaveCount(1);
     await expect(page.getByText('since previous close')).toBeVisible();
   });
 
@@ -453,36 +455,85 @@ test.describe('Live price', () => {
     await expect(change.last()).toHaveText('—');
   });
 
-  test('the price flashes in a tint when it changes', async ({ page }) => {
+  test('the price flashes in the gain tint on a rise and the loss tint on a fall', async ({
+    page,
+  }) => {
+    // Record every flash with the price it flashed to and the price before it.
+    await page.addInitScript(() => {
+      const w = window as unknown as {
+        __flashes: { color: string; price: number; before: number | undefined }[];
+      };
+      w.__flashes = [];
+      const prices: number[] = [];
+      const read = () => {
+        const el = document.querySelector('[data-testid="live-price"]');
+        const value = Number((el?.textContent ?? '').replace(/[^0-9.]/g, ''));
+        if (el && value > 0 && prices.at(-1) !== value) prices.push(value);
+        return value;
+      };
+      new MutationObserver(read).observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+      const original = Element.prototype.animate;
+      Element.prototype.animate = function (
+        this: Element,
+        ...args: Parameters<Element['animate']>
+      ) {
+        const animation = original.apply(this, args);
+        if (this.matches('[data-testid="live-price"]')) {
+          const price = read();
+          const frames = (animation.effect as KeyframeEffect).getKeyframes();
+          w.__flashes.push({
+            color: String(frames[0]?.backgroundColor),
+            price,
+            before: prices.at(-2),
+          });
+        }
+        return animation;
+      };
+    });
     await page.goto('/stocks/AAPL');
     await expect(livePrice(page)).toHaveText(PRICE);
     await expect(chip(page)).toHaveText('Live');
-    // A flash is a running Web Animation on the price; the tint is the page's own variable.
-    const flashColors = new Set(
-      await page.evaluate(() => {
-        const probe = document.createElement('div');
-        document.body.append(probe);
-        const resolved = (name: string) => {
-          probe.style.backgroundColor = `var(${name})`;
-          return getComputedStyle(probe).backgroundColor;
-        };
-        const tints = [resolved('--gain-tint'), resolved('--loss-tint')];
-        probe.remove();
-        return tints;
-      }),
-    );
+    const tints = await page.evaluate(() => {
+      const probe = document.createElement('div');
+      document.body.append(probe);
+      const resolved = (name: string) => {
+        probe.style.backgroundColor = `var(${name})`;
+        return getComputedStyle(probe).backgroundColor;
+      };
+      const result = { gain: resolved('--gain-tint'), loss: resolved('--loss-tint') };
+      probe.remove();
+      return result;
+    });
+    expect(tints.gain).not.toBe(tints.loss);
+    const flashes = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __flashes: { color: string; price: number; before?: number }[] })
+            .__flashes,
+      );
+    // Wait for one rise and one fall, then check every flash against its direction.
     await expect
       .poll(
-        () =>
-          livePrice(page).evaluate((el) =>
-            el
-              .getAnimations()
-              .map((a) => String((a.effect as KeyframeEffect).getKeyframes()[0]?.backgroundColor)),
-          ),
-        { timeout: 20_000, intervals: [30] },
+        async () => {
+          const seen = await flashes();
+          return [
+            seen.some((f) => f.before !== undefined && f.price > f.before),
+            seen.some((f) => f.before !== undefined && f.price < f.before),
+          ];
+        },
+        { timeout: 30_000, intervals: [100] },
       )
-      .toEqual(expect.arrayContaining([expect.stringMatching(/rgb/)]));
-    expect(flashColors.size).toBe(2);
+      .toEqual([true, true]);
+    for (const f of await flashes()) {
+      if (f.before === undefined) continue;
+      expect(f.color, `${f.before} to ${f.price}`).toBe(
+        f.price > f.before ? tints.gain : tints.loss,
+      );
+    }
   });
 
   test('the price is not in a live region', async ({ page }) => {

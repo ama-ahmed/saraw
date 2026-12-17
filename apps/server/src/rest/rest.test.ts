@@ -262,22 +262,36 @@ describe('GET /api/stocks/{symbol}/history', () => {
     await app.close();
   });
 
-  it('ends at the price a snapshot carries', async () => {
-    const app = build();
+  it('ends at the simulator price for every range, once the simulator has moved and holds still', async () => {
+    // Moving: the draw sits under moveShare, so every symbol steps down. Holding: it sits above,
+    // so none moves and the price stays the same for the rest of the test.
+    let draw = 0.45;
+    const app = buildApp({
+      simulator: { now: () => NOW, random: () => draw, moveShare: 0.5, stepMs: 1 },
+    });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const address = app.server.address();
     const port = typeof address === 'object' && address ? address.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+    const reference = buildUniverse().find((s) => s.symbol === 'AAPL')?.referencePrice ?? 0;
+    const last = async (range: string) => {
+      const res = await fetch(`${base}/api/stocks/AAPL/history?range=${range}`);
+      return ((await res.json()) as { points: { price: number }[] }).points.at(-1)?.price;
+    };
+    await expect.poll(async () => (await last('1D')) !== reference, { timeout: 5000 }).toBe(true);
+    draw = 0.9;
+    // Wait for any step already scheduled to finish, then read the held price.
+    await new Promise((resolve) => setTimeout(resolve, 20));
     const client = await TestClient.connect(`ws://127.0.0.1:${port}/ws?v=1`);
     await client.waitForType('hello');
     client.send({ type: 'subscribe', symbols: ['AAPL'] });
     await client.waitForType('snapshot');
     const snapshot = client.ofType('snapshot')[0] as { quotes: { price: number }[] };
-    const res = await fetch(`http://127.0.0.1:${port}/api/stocks/AAPL/history?range=1D`);
-    const body = (await res.json()) as { points: { price: number }[] };
-    // The simulator may move between the two, so compare with a fresh quote when it did.
-    const price = body.points.at(-1)?.price;
-    expect(typeof price).toBe('number');
-    expect(Math.abs((price ?? 0) / (snapshot.quotes[0]?.price ?? 1) - 1)).toBeLessThan(0.01);
+    const held = snapshot.quotes[0]?.price;
+    expect(held).not.toBe(reference);
+    for (const range of ['1D', '1W', '1M', '1Y']) {
+      expect(await last(range), range).toBe(held);
+    }
     client.close();
     await app.close();
   });

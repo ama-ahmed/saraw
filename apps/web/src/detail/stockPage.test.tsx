@@ -167,6 +167,11 @@ describe('Live price', () => {
     expect(q('[data-testid="live-price"]')?.textContent).toBe('$231.04');
     expect(q('[data-direction="up"]')?.textContent).toBe('+1.24');
     expect(q('[data-direction="up"] svg')).not.toBeNull();
+    const [change, percent] = all('[data-direction]');
+    expect(change?.getAttribute('data-direction')).toBe('up');
+    expect(percent?.getAttribute('data-direction')).toBe('up');
+    expect(percent?.textContent).toBe('+0.54%');
+    expect(percent?.querySelector('svg')).not.toBeNull();
   });
 
   it('is not a live region', async () => {
@@ -180,16 +185,34 @@ describe('Live price', () => {
     }
   });
 
-  it('flashes once in the up tint when a higher price arrives', async () => {
-    const animate = vi.fn(() => ({ cancel: () => {} }));
+  it('flashes once in the up tint for a higher price and in the down tint for a lower one', async () => {
+    const animate = vi.fn((_keyframes: unknown, _options: unknown) => ({ cancel: () => {} }));
     (Element.prototype as unknown as { animate: unknown }).animate = animate;
-    await open('/stocks/AAPL');
-    await waitFor(() => expect(q('[data-testid="live-price"]')).not.toBeNull());
-    snapshot('AAPL', 231.04);
-    expect(animate).not.toHaveBeenCalled();
-    tick('AAPL', 231.5, LAST + 2000);
-    expect(animate).toHaveBeenCalledTimes(1);
-    (Element.prototype as unknown as { animate?: unknown }).animate = undefined;
+    try {
+      await open('/stocks/AAPL');
+      await waitFor(() => expect(q('[data-testid="live-price"]')).not.toBeNull());
+      snapshot('AAPL', 231.04);
+      expect(animate).not.toHaveBeenCalled();
+      const gain = getComputedStyle(document.documentElement)
+        .getPropertyValue('--gain-tint')
+        .trim();
+      const loss = getComputedStyle(document.documentElement)
+        .getPropertyValue('--loss-tint')
+        .trim();
+      const tintOf = (call: number) =>
+        ((animate.mock.calls[call]?.[0] ?? []) as { backgroundColor: string }[])[0]
+          ?.backgroundColor;
+      tick('AAPL', 231.5, LAST + 2000);
+      expect(animate).toHaveBeenCalledTimes(1);
+      // The page defines no tint variable under happy-dom, so the flash uses the design's values.
+      expect(tintOf(0)).toBe(gain || '#E3F6EC');
+      tick('AAPL', 231.2, LAST + 3000);
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(tintOf(1)).toBe(loss || '#FDECEA');
+      expect(tintOf(1)).not.toBe(tintOf(0));
+    } finally {
+      (Element.prototype as unknown as { animate?: unknown }).animate = undefined;
+    }
   });
 });
 

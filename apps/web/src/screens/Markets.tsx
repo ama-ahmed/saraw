@@ -89,9 +89,36 @@ export function Markets() {
   // Back and Forward: scroll to where the list was left, once its rows exist.
   const hasRows = rows.length > 0;
   useLayoutEffect(() => {
-    if (!hasRows || scrollToRestore.current <= 0) return;
-    window.scrollTo(0, scrollToRestore.current);
-    scrollToRestore.current = 0;
+    const target = scrollToRestore.current;
+    if (!hasRows || target <= 0) return;
+    window.scrollTo(0, target);
+    // The virtualizer measures the list after this and may move the page to the top once:
+    // hold the position for a few frames, and stop at the first input from the user.
+    let frame = 0;
+    let frames = 0;
+    let userMoved = false;
+    const onInput = () => {
+      userMoved = true;
+      stop();
+    };
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      if (frames >= 30 || userMoved) scrollToRestore.current = 0;
+      for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) {
+        window.removeEventListener(type, onInput);
+      }
+    };
+    const hold = () => {
+      if (Math.abs(window.scrollY - target) > 2) window.scrollTo(0, target);
+      frames += 1;
+      if (frames < 30) frame = requestAnimationFrame(hold);
+      else stop();
+    };
+    for (const type of ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const) {
+      window.addEventListener(type, onInput, { passive: true, once: true });
+    }
+    frame = requestAnimationFrame(hold);
+    return stop;
   }, [hasRows]);
 
   const total = stocks.data?.length ?? 0;
