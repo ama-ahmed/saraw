@@ -156,3 +156,120 @@ is 94 KB gzipped (budget 200 KB).
   still does); the format hook builds paths from the main checkout, so in a worktree it reports
   false Biome errors on `.claude/workflows/*.js`; a new worktree needs
   `pnpm install --frozen-lockfile` before `pnpm check`.
+
+### Session 2: feature 2, stock list (2026-12-17)
+
+OpenSpec change `stock-list`, archived as `openspec/changes/archive/2026-12-17-stock-list/`.
+Branch `feat/stock-list`. Run by a session started from the orchestrator session.
+
+**What was built.** Server: `GET /api/stocks` (symbol, name, sector) with an `ETag`,
+`Cache-Control: no-cache` and `304`; `CORS_ORIGIN` for one exact origin; REST errors
+`not_found`, `bad_request` and `internal_error` under `/api`, with `/health` left at the root.
+Web: the Markets screen on Tailwind and shadcn/ui (Base UI) with the approved design. It has:
+- a window-scrolled virtual list: a table on desktop, cards on phone;
+- price cells that read quotes without subscribing, while the list owns a subscription window
+  (rows on screen plus one screen each side, 150 ms throttle);
+- a price flash through the Web Animations API, search, and sort by symbol or sector;
+- the 1/10/30/60 updates control and a stats panel;
+- banners for reconnecting, offline and out of date;
+- the stock list cached in React Query and `localStorage` (24 h, checked when restored),
+  with live prices never stored.
+
+Market layer additions: read without subscribing, activity counters, tick rate in effect,
+offline reason. Tests: Playwright in `e2e/` on its own ports (8180, 8181, 5180, 5181), with
+e2e, `@ui` screenshots with axe at two sizes, an `@perf` stress run and a size check. Specs:
+`stock-catalog` (new), `stock-list` (new) and four additions to `live-quotes`; 38 tasks;
+334 unit tests and 59 e2e tests.
+
+**Gates.**
+
+| Gate | What the user approved |
+|---|---|
+| Design | `docs/design.md`, the mockup and screenshots (tone from Sarwa's public site, no brand assets) |
+| Proposal | Scope and five decisions: REST under `/api`; the list revalidated on every page load (amends 0008); CORS by hand; the list owns subscriptions; a 10 s perf run on a production build |
+| Contract | `rest.md` and examples, the package list (TanStack Virtual and Query, the async storage persister instead of the deprecated sync one, Tailwind, shadcn's Base UI set, Playwright, axe), decisions 0013 and 0014 |
+| After the first build | Direction from each cell's own shown value; the window counts rows on screen; the e2e dev server gets its own Vite cache folder instead of `--bypass-lock`; the offline-visit scenario matches what a browser can test |
+| After the first review | `bad_request` (400) in the contract; the restored cache checked; four nits fixed |
+| After the second review | A cache with no valid stock is ignored; the fast-scroll scenario reworded; REST client-error mapping left for the detail feature (0013) |
+| Run report | Archive now, hand-measured FPS later |
+
+**Runs.**
+
+| Run | Agents | Result |
+|---|---|---|
+| `build-feature` 1 | backend ∥ frontend, test-engineer | 24 tasks built; stopped at test-engineer's needs-decision (1 bug, 3 notes) before ticking, committing and reviewing; committed by hand |
+| Fixes (subagents) | frontend-agent 3 times, test-engineer 2 times | The four decisions. test-engineer's exact e2e check found a second cause of over-subscription |
+| `evaluate-optimize` | 10 | Round 1: 2 blocking findings fixed (blank page when storage is blocked; client errors under `/api` answered 500). Round 2: clean. 2 needs-decision, 12 nits |
+| contract-agent, then `build-feature` 2 | contract, backend ∥ frontend, test-engineer, then frontend-agent and test-engineer | 4 tasks built; stopped again on a plain bug (phone tap areas 38 px, not 40) |
+| `evaluate-optimize` | 5 | Clean in 1 round; 3 needs-decision (2 the same), 10 nits |
+| Fixes (subagents) | frontend-agent, test-engineer | Tasks 3.19 and 4.10; the fast-scroll test passed 30 runs in a row |
+
+Roughly 1.6M agent tokens in the four workflow runs and 0.45M in direct subagents.
+
+**Measured** (decisions 0004, 0007, 0009, 0012, 0013, 0014):
+
+| | Result | Target |
+|---|---|---|
+| First JavaScript download | 176.1 KB gzipped (94 KB before the list) | ≤ 200 KB |
+| Frame work at 5,000 rows, 60 per second (headless) | p95 3.2 to 4.0 ms, max up to 10.7 ms, 0 long animation frames | p95 < 8 ms, none over 50 ms |
+| Messages received in that run | 56 to 59 per second | ≥ 50 |
+| Server CPU, 1,000 subscriptions at 60 ticks/s | 8.6 % of one core | < 50 % |
+| Decoding 1,000 quotes | median 0.47 ms | < 2 ms |
+| `GET /api/stocks` | 10 KB at 151 stocks; 386 KB (32 KB gzipped) at 5,000; `304` when unchanged | |
+| FPS by hand on the 120 Hz Mac | not measured yet | 110+ |
+
+**What the loop did not catch, and what did.**
+- *Over-subscription at the top of the page* (rows 0–27 instead of 0–19). This had two causes:
+  the window counted rows under the header, and the first `subscribe` went out before the
+  list's offset was measured. Unit tests with mocked layout passed. test-engineer's exact
+  e2e check of the frames sent found both.
+- *A grey `0.00%` shown with a red arrow.* Found by an e2e test on live data (about 1 run in
+  10), then pinned with fixed quotes.
+- *`--bypass-lock` for a second Vite dev server* would have shared the cache folder with the
+  user's running server on 5173. The orchestrator found that Vite keeps the lock in
+  `cacheDir`, and the test server got its own.
+- *The design mockup broke `pnpm lint`* (12 errors). Caught by the orchestrator before the build.
+- *Phone tap areas under 40 px* (search box 32 px, a chip 28 px). Caught by ui-reviewer. The
+  first fix reached 38 px: points on 1 px borders didn't count.
+
+**Course corrections worth noting.**
+- The Tests step treats everything test-engineer lists in `needsDecision` as blocking. Twice it
+  stopped `build-feature` before ticking, committing and reviewing: once for a plain bug plus
+  three documentation notes, and once for a plain bug alone. The orchestrator committed by hand
+  and started `evaluate-optimize` itself.
+- The commit agent again wrote its own co-author line, despite the fix in `41e6bf1`. The
+  message was corrected by hand (`ed3fbd1`).
+- In the second review, test-engineer (as reviewer) edited `e2e/stock-list.spec.ts`. The loop
+  ended clean and left the edit uncommitted. It was kept, checked and committed with the next
+  fixes.
+- The orchestrator's mid-run spec wording ("within one screen above and below") contradicted
+  the rule that the window keeps its place, and made a test flaky (2 of 7 runs). It was
+  reworded. The same test also timed frames when they reached the test process; it now
+  times them inside the page.
+- frontend-agent skipped task 3.15's unit tests and was sent back to add them.
+- This session started in the parent folder, so the project's agents and skills were not
+  loaded at first. The first contract-agent ran as a general agent that read its own
+  definition. The session moved into the project before the build.
+- The servers on 5173 and 8080, started before the session, kept the same process ids
+  through every run.
+
+**Follow-ups.**
+- The user measures FPS by hand on the 120 Hz Mac and records it in 0009.
+- Stock detail feature: settle how client errors map under `/api` once a route takes a
+  parameter or a body (0013). Today every client error on an existing route becomes
+  `bad_request`, and every framework error is described as an invalid URL.
+- Workflows:
+  - Split the Tests step's `needsDecision` into "decision for the user" and "bug for a
+    builder", and commit the build before stopping.
+  - Make the build commit not depend on an LLM keeping the trailer: run git from the script,
+    or check the trailer after the commit.
+  - Reviewers must not edit, or the loop must commit what they change.
+- Left as nits:
+  - The perf floor of 50 messages per second has little headroom (56–59 measured).
+  - The flash is tested only against a stubbed `Element.animate`.
+  - The on-screen range can lag a row while scrolling.
+  - The chip says Live while the list is loading.
+  - The empty state's dashed border has low contrast.
+  - A phone card's name narrows when the first price arrives.
+  - One server test failed once ("expected snapshot") and did not fail again in 10 runs.
+- Merge `feat/stock-list` into `main` when the user says so.
