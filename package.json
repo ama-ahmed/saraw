@@ -9,18 +9,23 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @app/server --filter @app/web dev",
     "build": "pnpm -r build",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm -r typecheck && pnpm typecheck:e2e",
+    "typecheck:e2e": "[ ! -f e2e/tsconfig.json ] || tsc --noEmit -p e2e",
     "lint": "biome check .",
     "boundaries": "node scripts/check-app-boundaries.mjs",
     "format": "biome check --write .",
     "test": "vitest run",
+    "e2e": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test -c e2e/playwright.config.ts --project=e2e --project=ui",
+    "e2e:perf": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test -c e2e/playwright.config.ts --project=perf",
     "check": "pnpm lint && pnpm boundaries && pnpm typecheck && pnpm test",
     "openspec": "XDG_DATA_HOME=$PWD/.cache/xdg-data XDG_CONFIG_HOME=$PWD/.cache/xdg-config OPENSPEC_TELEMETRY=0 DO_NOT_TRACK=1 openspec",
     "skills": "DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 pnpm dlx skills@1.11.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.11",
     "@fission-ai/openspec": "^2.4.1",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^22.20.8",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
