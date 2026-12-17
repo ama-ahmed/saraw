@@ -97,6 +97,13 @@ export function registerRest(app: FastifyInstance, options: RestOptions): void {
         statusCode: status,
       });
     }
+    if (status < 500 && request.routeOptions.url === undefined) {
+      // A client error (bad body, too large, wrong media type) on a path with no endpoint.
+      return sendError(reply, 404, {
+        code: 'not_found',
+        message: `No endpoint for ${request.method} ${pathOf(request.url)}`,
+      });
+    }
     return sendError(reply, 500, {
       code: 'internal_error',
       message: 'Unexpected error while answering the request',

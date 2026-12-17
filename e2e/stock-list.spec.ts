@@ -708,6 +708,20 @@ test.describe('Updates per second control', () => {
   });
 });
 
+test.describe('Updates per second control, keyboard', () => {
+  test('Space selects the focused option after the right arrow', async ({ page }) => {
+    await page.goto('/');
+    await expect(chip(page)).toHaveText('Live');
+    await expect(tickButton(page, 10)).toHaveAttribute('aria-pressed', 'true');
+    await tickButton(page, 10).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(tickButton(page, 30)).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(tickButton(page, 30)).toHaveAttribute('aria-pressed', 'true');
+    await expect(tickButton(page, 10)).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
 test.describe('Stats panel', () => {
   const panel = (page: Page) => page.getByRole('region', { name: 'Live statistics' });
   const value = (page: Page, label: string) =>
@@ -730,7 +744,7 @@ test.describe('Stats panel', () => {
     }
     await expect
       .poll(async () => Number((await value(page, 'messages/s').innerText()).replace(/,/g, '')), {
-        timeout: 6000,
+        timeout: 3000,
       })
       .toBeGreaterThanOrEqual(5);
 

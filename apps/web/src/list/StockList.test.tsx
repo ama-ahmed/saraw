@@ -171,6 +171,20 @@ describe('Up and down shown three ways', () => {
     }
   });
 
+  it('the up icon points up and the down icon points down, the same in both cells', async () => {
+    const shape = (cells: Element[]) =>
+      cells.map((c) => c.querySelector('svg path')?.getAttribute('d'));
+    const up = shape(await withChange(1.24, 0.54));
+    h.cleanup();
+    h = createHarness();
+    const down = shape(await withChange(-2.13, -0.51));
+    expect(up[0]).toBeTruthy();
+    expect(up[0]).toBe(up[1]);
+    expect(down[0]).toBeTruthy();
+    expect(down[0]).toBe(down[1]);
+    expect(up[0]).not.toBe(down[0]);
+  });
+
   it('unchanged: no sign, no icon, muted', async () => {
     const cells = await withChange(0, 0);
     expect(cells.map((c) => c.textContent)).toEqual(['0.00', '0.00%']);

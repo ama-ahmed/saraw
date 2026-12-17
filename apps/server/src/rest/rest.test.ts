@@ -232,6 +232,21 @@ describe('REST errors', () => {
     await app.close();
   });
 
+  it('answers a client error on a path with no endpoint with not_found, not 500', async () => {
+    const app = buildApp();
+    for (const url of ['/api/nope', '/api/stocks']) {
+      const res = await app.inject({
+        method: 'POST',
+        url,
+        headers: { 'content-type': 'application/json' },
+        payload: '{bad',
+      });
+      expect(res.statusCode).toBe(404);
+      expect(res.json<{ code: string }>().code).toBe('not_found');
+    }
+    await app.close();
+  });
+
   it('answers a failure with internal_error and no stack trace', async () => {
     const app = buildApp({
       catalog: () => {

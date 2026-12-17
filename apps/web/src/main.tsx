@@ -17,7 +17,13 @@ const market = createMarket();
 market.socket.start();
 
 const queryClient = createQueryClient();
-const persistOptions = createPersistOptions(window.localStorage, __APP_VERSION__);
+let storage: Storage | undefined;
+try {
+  storage = window.localStorage;
+} catch {
+  storage = undefined; // blocked site data: run without the persisted cache
+}
+const persistOptions = createPersistOptions(storage, __APP_VERSION__);
 
 createRoot(root).render(
   <StrictMode>
