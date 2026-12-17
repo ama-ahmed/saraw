@@ -259,9 +259,10 @@ Roughly 1.6M agent tokens in the four workflow runs and 0.45M in direct subagent
 
 **Follow-ups.**
 - The user measures FPS by hand on the 120 Hz Mac and records it in 0009.
-- Stock detail feature: settle how client errors map under `/api` once a route takes a
+- ~~Stock detail feature: settle how client errors map under `/api` once a route takes a
   parameter or a body (0013). Today every client error on an existing route becomes
-  `bad_request`, and every framework error is described as an invalid URL.
+  `bad_request`, and every framework error is described as an invalid URL.~~ Done in
+  Session 4: a path that names nothing is 404, an unusable query or body 400 (0013).
 - Workflows: done in Session 3 (branch `chore/workflow-fixes-2`).
   - ~~Split the Tests step's `needsDecision` into "decision for the user" and "bug for a
     builder", and commit the build before stopping.~~
@@ -339,3 +340,126 @@ Run against `main`'s scripts, every new case fails. `pnpm check` passes (334 tes
 tried in a real run: feature 3 is the first.
 
 **Cost.** One more Haiku call at the start of the loop and one per round (git status).
+
+### Session 4: feature 3, stock detail (2026-12-17)
+
+OpenSpec change `stock-detail`, archived as `openspec/changes/archive/2026-12-17-stock-detail/`.
+Branch `feat/stock-detail`. Run by a session started from the orchestrator session. The first
+real run of the Session 3 workflow fixes.
+
+**What was built.** Server: `GET /api/stocks/{symbol}/history?range=1D|1W|1M|1Y`. The history is
+computed on each request: a pure function of the interval index (seeded noise at four scales),
+scaled so the last point is the stock's live price. One point per interval (288, 336, 360 and
+365 points), each step and the whole range kept within a limit per range, `Cache-Control`
+`max-age` 60, 300, 900 or 3600 s. REST errors now follow one order and name their cause: a
+path that names nothing is 404 before an unusable query is 400 (0013 settled).
+Web:
+- Routing with wouter and a small layer of our own (0015): one address per screen; Back
+  restores the list's search, sort and scroll; focus moves to the heading after an in-app move;
+  a title per screen; `/stocks/aapl` becomes `/stocks/AAPL`; list rows are links.
+- The stock page: company name, symbol, sector, an empty slot for the watchlist star, the live
+  price from the quote store, range tabs bound to `?range=`, and the states for loading,
+  history failed, stock not found, list unavailable, offline and chart failure.
+- The chart in Lightweight Charts (0016), in its own chunk loaded when the stock page opens.
+  React never re-renders it for a tick: the history goes in with `setData`, live prices with
+  `update` at most every 250 ms, the crosshair label through a ref. A hidden caption sums up
+  the range for screen readers. History is kept in React Query in memory only (0017, amends
+  0008); live prices never go there.
+
+Tests: server unit and example tests (determinism, ends at the live price, bounds, errors,
+headers), web unit tests, 59 new Playwright tests (e2e, `@ui` screenshots with axe at two
+sizes, the chart loading on demand, the chunk sizes). Specs: `price-history`, `stock-detail`
+and `navigation` (new), `stock-catalog` (1 changed, 1 added) and `stock-list` (2 added); 21 tasks;
+459 unit tests and 117 e2e tests.
+
+**Gates.**
+
+| Gate | What the user approved |
+|---|---|
+| Proposal | Scope and six decisions: wouter with our own layer; Lightweight Charts on demand; path 404 before query 400; no single-stock endpoint (the cached list serves a deep link); history in memory only; the chart's last point follows the live price, one point per interval |
+| Contract | The history section of `rest.md` with its example, the order of checks, "examples may be shortened"; packages `wouter` ^3.13.0, `lightweight-charts` ^5.4.0 and the shadcn `tabs` component; decisions 0015 to 0017, 0013 and 0008 updated |
+| Run report | A live quote older than the chart's last point is ignored (the contract's wording, not the design's); five nits fixed before archiving |
+| Archive | Archive, log and merge |
+
+**Runs.**
+
+| Run | Agents | Result |
+|---|---|---|
+| `build-feature` (`wf_03cd0b22-201`) | backend ∥ frontend, test-engineer, then `evaluate-optimize` | 18 agents, 36 min. Every task built; 3 failing Playwright tests handed on. Round 1: 6 blocking (those 3 and 3 missing test checks), all fixed. Round 2: clean. 1 needs-decision, 16 nits |
+| Hand check | orchestrator | Row link, ranges, the last point following the live price, Back restoring the scroll exactly, a lower-case address, an unknown symbol, 375 px |
+| Fix pass (subagents) | frontend-agent ∥ test-engineer, code-reviewer, test-engineer | The decision and five nits. The independent review found nothing blocking; its main note, a retry test that also passed on the old code, was fixed and shown to fail against it |
+| Workflow fix (own session, worktree) | | Branch `chore/workflow-path-routing`, 2 commits (see Session 3) |
+
+About 1.5M agent tokens in the workflow run and 0.24M in the fix pass.
+
+**Measured** (decisions 0009, 0015, 0016, 0017):
+
+| | Result | Target |
+|---|---|---|
+| First JavaScript download | 185.7 KB gzipped (176.1 KB before) | ≤ 200 KB |
+| Chart chunk, loaded on demand | 55.0 KB gzipped, not in the first download | |
+| Frame work at 5,000 rows, 60 per second (headless) | p95 3.4 to 3.6 ms, max 5.0 to 5.7 ms, 0 long animation frames | p95 < 8 ms, none over 50 ms |
+| Messages received in that run | 56 per second | ≥ 50 |
+| Computing one history | 23 to 26 µs for any range | |
+| History responses (AAPL) | 10.4 to 13.2 KB, 1.5 to 2.7 KB gzipped | |
+| axe on the stock page | no serious or critical violation in 8 screenshots (4 states, 2 sizes) | none |
+| FPS by hand on the 120 Hz Mac | not measured yet | 110+ |
+
+**The Session 3 fixes in their first real run.**
+- Failing tests became blocking findings: the 3 that failed after the build were fixed in
+  round 1 by frontend-agent, and the run needed no rescue by hand.
+- Both commits went through `workflow-git.mjs`, on the branch, with the project's co-author
+  line. No message needed correcting.
+- test-reviewer stayed read-only. The git status check after each review found no changed
+  file, so nothing was stray.
+- New bug: the fix agents reported absolute paths, so round 2 matched no reviewer pattern and
+  ran only test-reviewer. code-reviewer and ui-reviewer never saw the round 1 fixes. The
+  orchestrator spotted it in the run's journal and read the two fixed files itself. Fixed in
+  its own session, together with the same mistake in choosing who fixes a finding (Session 3,
+  "Found in feature 3's run").
+
+**What the loop did not catch, and what did.**
+- *Back did not restore the list's scroll* (development only). React's StrictMode runs effects
+  twice; the second time the virtualizer attached again and scrolled to 0 after the restore.
+  The list's unit tests run without a virtualizer. test-engineer's e2e test caught it and
+  traced the `scrollTo` calls. The fix holds the position for up to 30 frames and stops at
+  the first input from the user.
+- *A stale quote rewinding the chart.* code-reviewer found that the design (move the last
+  point for a quote of the same or an earlier interval) disagreed with the contract (newer
+  quotes only). The user chose the contract.
+- *A retry test that did not test the fix.* The independent review after the fix pass found
+  that the new test passed on the old code too. test-engineer rewrote it and showed it failing
+  against the old code before restoring the fix.
+- *A server test that could flake*, comparing two history answers while prices moved.
+  contract-agent noted it as a nit; it was fixed before archiving.
+
+**Course corrections worth noting.**
+- A spec change after the proposal gate: the requirement "The chart follows the live price" was
+  reworded and the scenario "Live price older than the history" added. Its test passed 10 runs
+  of 10. Counted by results: a single test of `stockPage.test.tsx` run alone with `-t` exits
+  non-zero, from an unhandled `AbortError` when happy-dom cancels a flash animation at teardown.
+  That predates this feature; the whole file runs clean.
+- The developer's server on 8080 runs code from before this feature, so the hand check used
+  servers of its own on 8190 and 5190, stopped afterwards. The servers on 5173 and 8080 kept
+  their process ids through every run.
+- Bundlephobia answered 429 for the package sizes; bundlejs gave the same measure.
+- The pinned shadcn CLI wrote `tabs.tsx` in another style (double quotes, unsorted exports);
+  Biome formatted it before the install commit.
+- The go-ahead to archive first came relayed from the orchestrator session after the user had
+  said "Not yet" here. Auto mode blocked the archive until the user confirmed in this session.
+
+**Follow-ups.**
+- The user measures FPS by hand on the 120 Hz Mac and records it in 0009 (still open).
+- Left as nits:
+  - A symbol over 100 characters gets "No endpoint for GET ..." as its 404 message, and a
+    branch in `routes.ts` meant for it never runs.
+  - Server tests: no route-level test across two starts or for every range's counts; no test
+    of the history's 500; a fixed 20 ms wait in the last-point test.
+  - The flash unit test falls back to hard-coded tint colours in happy-dom.
+  - The chart's last-price label can cover an axis label; the change shows two arrows; the
+    loading placeholder is flat.
+  - Changing the range rewrites other parameters' encoding (`a%20b` becomes `a+b`).
+  - A drawing error's "Try again" briefly shows the placeholder; the TradingView credit shows
+    while the chart's code loads.
+  - `lazyChart.test.ts` starts a lazy import through React's internal `_init` and `_payload`.
+- Merged into `main` with `chore/workflow-path-routing` after the user's go-ahead.
