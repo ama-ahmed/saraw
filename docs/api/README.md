@@ -31,9 +31,11 @@ There is no shared code, so the compiler cannot catch a mismatch. Three checks d
    responses) must have the same fields and types as the example for it.
    - **Web app:** its tests feed every server example (`examples/socket/server/`) through its
      own decoder, and check every REST response example for the endpoints it calls with its
-     own schemas: today `get-api-stocks.json` for `GET /api/stocks`. It does not call
-     `GET /health`, so it does not check `get-health.json`. It does not read REST error
-     bodies (any status other than 2xx is a failed request), so it does not check
+     own schemas: today `get-api-stocks.json` for `GET /api/stocks` and
+     `get-api-stocks-symbol-history.json` for `GET /api/stocks/{symbol}/history`. It does not
+     call `GET /health`, so it does not check `get-health.json`. It does not read REST error
+     bodies: it goes by the HTTP status alone (a `404` from the history means the stock does
+     not exist; any other status outside 2xx is a failed request), so it does not check
      `error-*.json` either. It compares each socket message and REST request body it really
      sends with its example in `examples/socket/client/` or `examples/rest/`. When the web app
      starts calling an endpoint, the same change adds that endpoint's response examples to
@@ -102,11 +104,19 @@ check REST responses for CORS, but not WebSockets.
 ## Examples folder
 
 ```
-examples/rest/<method>-<path>.json        a response, path slashes as dashes:
-                                          get-health.json, get-api-stocks.json
+examples/rest/<method>-<path>.json        a response, path slashes as dashes, a path
+                                          parameter by its name without braces:
+                                          get-health.json, get-api-stocks.json,
+                                          get-api-stocks-symbol-history.json
+                                          (GET /api/stocks/{symbol}/history)
 examples/rest/error-<code>.json           a REST error body, underscores as dashes:
                                           error-bad-request.json, error-not-found.json,
                                           error-internal-error.json
 examples/socket/client/<type>.json        what the web app sends
 examples/socket/server/<type>.json        what the server sends
 ```
+
+Examples may be shortened: a list in an example can hold fewer items than a real message or
+response (`get-api-stocks-symbol-history.json` has 6 points where a real `1D` answer has 288).
+Counts, limits and order come from the documents, never from an example. The fields and their
+types in an example are complete, so tests compare fields and types, not counts.

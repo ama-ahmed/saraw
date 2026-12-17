@@ -16,18 +16,30 @@ How the web app builds a REST address, here for `GET /api/stocks`:
 | empty (default) | The page's own origin plus the path. In development `http://localhost:5173/` gives `http://localhost:5173/api/stocks`; the Vite dev server proxies `/api` to the server unchanged |
 | a URL, for example `https://api.example.com` | That URL without a trailing slash, plus the path: `https://api.example.com/api/stocks`. If that is another origin than the page's, the server must allow the page's origin with `CORS_ORIGIN` (see [cross-origin requests](#cross-origin-requests)) |
 
+Every REST address is built the same way, path and query included: for the price history,
+`https://api.example.com/api/stocks/BRK.B/history?range=1D`.
+
 ## Endpoints
 
 | Method and path | Purpose | Example |
 |---|---|---|
 | [`GET /health`](#get-health) | Is the server up? Not called by the web app | [`rest/get-health.json`](examples/rest/get-health.json) |
 | [`GET /api/stocks`](#get-apistocks) | Every stock the server offers: symbol, company name, sector | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
+| [`GET /api/stocks/{symbol}/history?range={range}`](#get-apistockssymbolhistory) | One stock's simulated price history over a range, ending at its live price | [`rest/get-api-stocks-symbol-history.json`](examples/rest/get-api-stocks-symbol-history.json) |
+| `GET /api/stocks/{symbol}/history` with a symbol not in the universe, for example `NOPE` or `aapl` | The path names nothing: an [error](#errors) | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| `GET /api/stocks/{symbol}/history` with `range` missing or unusable, for example `range=2D` | A query parameter the server cannot use: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 | any other path under `/api` | No endpoint: an [error](#errors) | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | a path under `/api` that cannot be decoded, for example `GET /api/%zz` | A request the server cannot read: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 
 Responses are JSON (`Content-Type: application/json; charset=utf-8`), except a `304`, which
 has no body. Only the methods listed here are part of the contract. Paths outside `/api` other
-than `/health` and `/ws` are not part of the contract.
+than `/health` and `/ws` are not part of the contract. Query parameters an endpoint does not
+document are ignored: the answer is the same as without them.
+
+Examples may be shortened: an example can hold fewer items than a real response (a few history
+points instead of 288, five stocks instead of the whole universe). Counts, limits and order come
+from this document, never from an example. The fields and their types in an example are
+complete.
 
 ## GET /health
 
@@ -93,6 +105,118 @@ mode: the browser's HTTP cache adds the header, receives the `304` and hands the
 the web app as a `200`. A header set in code would make a cross-origin request need a CORS
 preflight, which the server does not support.
 
+## GET /api/stocks/{symbol}/history
+
+The simulated price history of one stock over a range: one point per interval, oldest first,
+the last one ending at the stock's live price, so that a chart of it agrees with the price the
+[price socket](socket.md) sends. The server keeps no stored history: it computes the points on
+each request (see [determinism](#determinism)).
+
+Request, for example `GET /api/stocks/AAPL/history?range=1D`:
+
+| Part | Name | Type | Meaning |
+|---|---|---|---|
+| path | `symbol` | string | A symbol of the universe: one of the `symbol` values of [`GET /api/stocks`](#get-apistocks) on the same server run, the same string the price socket uses (`AAPL`, `BRK.B`). Compared exactly, case included, after the path is decoded: `aapl` is not `AAPL`. Symbols need no percent-encoding, so clients put them in the path as they are |
+| query | `range` | `"1D"` \| `"1W"` \| `"1M"` \| `"1Y"` | Required, exactly once, one of the values of the [range table](#ranges), upper-case exactly (`1D`, not `1d`) |
+
+Other query parameters are ignored: `?range=1D&foo=bar` gets the same answer as `?range=1D`.
+
+Response `200`, example
+[`examples/rest/get-api-stocks-symbol-history.json`](examples/rest/get-api-stocks-symbol-history.json)
+(shortened to 6 points):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `symbol` | string | The symbol of the path |
+| `range` | `"1D"` \| `"1W"` \| `"1M"` \| `"1Y"` | The `range` of the request |
+| `intervalMs` | integer | The length of one interval in milliseconds, from the [range table](#ranges): `300000` for `1D` |
+| `points` | [Point](#point)[] | Exactly the range's point count from the [range table](#ranges), oldest first, one per interval, with no gap: each `ts` is `intervalMs` after the previous one |
+
+### Point
+
+Not a response: the shape of one entry in `points`. A point is one interval.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ts` | integer | Epoch milliseconds of the start of the interval: a multiple of `intervalMs`. Intervals are counted from the Unix epoch, so they are aligned in UTC (`1Y` points start at midnight UTC) |
+| `price` | number | The price in US dollars at the end of the interval, at least `0.01`, at most two decimals. For the last point, the interval still running, it is the current price (see [what the points mean](#what-the-points-mean)) |
+
+As for socket quotes, the server guarantees the decimals; readers check types and
+`price > 0`, and do not reject a point for having more decimals.
+
+### Ranges
+
+| `range` | `intervalMs` | Points | Covers | Step limit | Band around the last price | `Cache-Control` of the `200` |
+|---|---|---|---|---|---|---|
+| `1D` | `300000` (5 minutes) | 288 | 24 hours | 0.5 % | 5 % | `public, max-age=60` |
+| `1W` | `1800000` (30 minutes) | 336 | 7 days | 1 % | 10 % | `public, max-age=300` |
+| `1M` | `7200000` (2 hours) | 360 | 30 days | 2 % | 20 % | `public, max-age=900` |
+| `1Y` | `86400000` (1 day) | 365 | 365 days | 4 % | 50 % | `public, max-age=3600` |
+
+- **Covers:** points times `intervalMs`. The points are the intervals up to and including the
+  one that holds the time of the request; that last one is still running, so the history
+  reaches from the start of the first interval to the time of the request.
+- **Step limit:** between two consecutive points, the price moves by at most this share of
+  the earlier point's price (`|later / earlier − 1|`), allowing for rounding to cents.
+- **Band:** every point's price is within this share of the last point's price, apart from the
+  `0.01` floor.
+
+Within version 1 the server may add ranges (a new row here). A client only receives the range
+it asked for.
+
+### What the points mean
+
+- **The last point is now.** Its `ts` is the largest multiple of `intervalMs` that is not after
+  the time of the request, read from the server's clock. Its `price` is the stock's current
+  simulated price: the same `price` a [`snapshot`](socket.md#snapshot) sent at that moment
+  carries for the symbol. A chart of the history therefore ends at the live price.
+- **Earlier points** carry the price at the end of their interval.
+- **The simulated market trades around the clock:** no gaps for nights, weekends or holidays.
+- **Quotes and points share the server's clock.** A [quote](socket.md#quote) with time `ts`
+  falls in the interval that starts at `floor(ts / intervalMs) × intervalMs`. A client that
+  keeps a chart live moves the last point to each newer quote of the same interval, and adds a
+  point when a quote falls in a later interval.
+
+### Determinism
+
+- For the same symbol, range, interval of the request and current price, the server answers
+  the same points, on every request and on every server start.
+- The points are not stored: the whole series is scaled so that it ends at the current price.
+  Two answers can therefore carry different prices for the same `ts`. The relative step between
+  two given consecutive intervals (`later / earlier`) is the same in every answer that holds
+  both, to within rounding to cents: the past keeps its shape. A client replaces its points with
+  each answer and does not merge points of different answers.
+- Different stocks get different paths.
+- The four ranges are computed independently: the last day of a `1W` history is not the `1D`
+  history.
+
+### Headers
+
+Headers of the `200`:
+
+| Header | Value | Meaning |
+|---|---|---|
+| `Cache-Control` | `public, max-age=N`, with N from the [range table](#ranges): 60, 300, 900 or 3600 | Browsers and shared caches may reuse the response for N seconds without asking again. A client may treat a history as fresh for that long |
+
+- Error responses of this endpoint (`400`, `404`, `500`) carry no `Cache-Control` with a
+  `max-age`: they are not reused.
+- No `ETag`: once `max-age` has passed, a client fetches the history again in full.
+- The [CORS headers](#cross-origin-requests) are on every response, `200` and errors alike.
+
+### Errors of this endpoint
+
+The server checks the symbol before `range` (see the [order of checks](#order-of-checks)).
+
+| Case | Status | `code` | Example |
+|---|---|---|---|
+| The symbol is not in the universe, in any form: unknown (`NOPE`), not upper-case (`aapl`), or too long to be a symbol | 404 | `not_found` | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| The symbol is known and `range` is missing, empty (`range=`), not one of the values exactly (`range=1d`, `range=2D`), or given more than once (`range=1D&range=1W`) | 400 | `bad_request` | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
+| Both at once, for example `GET /api/stocks/NOPE/history?range=2D` | 404 | `not_found` | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| An unexpected failure | 500 | `internal_error` | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
+
+The bodies have exactly the fields of [errors](#errors). The `message` names the cause: the
+symbol for a `404`, `range` for a `400`.
+
 ## Cross-origin requests
 
 When the web app is served from another origin than the server (`VITE_API_URL` set), the
@@ -125,25 +249,34 @@ example, linked from the [error codes](#error-codes) table. Error responses carr
 | Field | Type | Meaning |
 |---|---|---|
 | `code` | string | One of the [error codes](#error-codes) below |
-| `message` | string | A short English explanation for developers and logs. Not for program logic; its wording can change. Never holds a stack trace or other internals |
+| `message` | string | A short English explanation for developers and logs. It describes the cause the [order of checks](#order-of-checks) found, not a generic one: for example it names the unknown symbol, or the query parameter that cannot be used. Not for program logic; its wording can change. Never holds a stack trace or other internals |
 
 ### Error codes
 
 | `code` | Status | Sent when | Example |
 |---|---|---|---|
-| `bad_request` | 400 | The server cannot read the request: its path under `/api` cannot be decoded (a `%` not followed by two hexadecimal digits, for example `GET /api/%zz`), or it has a body that cannot be parsed on an endpoint that exists for its method and path. No endpoint takes a body today | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
-| `not_found` | 404 | The request can be read, but there is no endpoint for this method and path under `/api`, for example `GET /api/nope`, or `OPTIONS /api/stocks`. Any other client error on a request with no endpoint (a body that cannot be parsed, too large, of an unknown media type) is also `not_found`: the missing endpoint is the answer | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| `bad_request` | 400 | The server cannot read or use the request: its path under `/api` cannot be decoded (a `%` not followed by two hexadecimal digits, for example `GET /api/%zz`); or a query parameter the endpoint needs is missing or unusable (for example `range` on [the history](#errors-of-this-endpoint): missing, empty, unknown, wrong case or repeated); or it has a body that cannot be parsed on an endpoint that exists for its method and path. No endpoint takes a body today. Query parameters an endpoint does not document are ignored, never an error | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
+| `not_found` | 404 | The request can be read, but there is no endpoint for this method and path under `/api`, for example `GET /api/nope`, or `OPTIONS /api/stocks`; or the path names something that does not exist, for example a symbol not in the universe in any form (`GET /api/stocks/NOPE/history`, `GET /api/stocks/aapl/history`, or a symbol too long to be one). Any other client error on a request with no endpoint (a body that cannot be parsed, too large, of an unknown media type) is also `not_found`: the missing endpoint is the answer | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | `internal_error` | 500 | An unexpected failure while answering, for example building the stock list threw. The body says nothing about the cause | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
 
-The server decides in this order: a path that cannot be decoded is `bad_request` (it cannot be
-matched to an endpoint); then a method and path with no endpoint is `not_found`; then a body
-that cannot be parsed is `bad_request`. No REST error code adds fields to `code` and `message`
-today.
+No REST error code adds fields to `code` and `message` today.
+
+### Order of checks
+
+The server checks a request under `/api` in this order. The first check that fails decides the
+answer, and its `message` describes that cause:
+
+| # | Check | When it fails |
+|---|---|---|
+| 1 | The path can be decoded | `bad_request` (it cannot be matched to an endpoint) |
+| 2 | An endpoint exists for the method and path | `not_found` |
+| 3 | The things the path names exist (the history's symbol) | `not_found` |
+| 4 | The query parameters the endpoint needs are usable (the history's `range`) | `bad_request` |
+| 5 | The body can be read | `bad_request` |
+
+So `GET /api/stocks/NOPE/history?range=2D` is `404 not_found`: the path is checked before the
+query. An unexpected failure at any point is `500 internal_error`.
 
 Within version 1 the server may add codes. A client that does not know a code goes by the
 HTTP status. Clients must not depend on an error body at all: a proxy in front of the server
 can answer with errors of its own (`502`, `504`) in another shape.
-
-## Coming next
-
-The price history endpoint is added under `/api` by the stock detail feature.

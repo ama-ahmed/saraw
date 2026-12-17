@@ -193,15 +193,22 @@ Markets never requests that chunk and the stock page does.
 
 ## Packages
 
-| Workspace | Package | Why |
-|---|---|---|
-| `apps/web` | `wouter` (^3.13) | Routing: matching, links and history for two screens plus a catch-all, at about 3 KB in the bundle (decision 0015) |
-| `apps/web` | `lightweight-charts` (^5.4) | The price chart: canvas, crosshair, scales, live `update()`; loaded on demand (decision 0016) |
-| `apps/web` | shadcn `tabs` component (copied in with `pnpm --filter @app/web exec shadcn add tabs`) | The range tabs, on `@base-ui/react`, already installed: no new npm package |
-| `apps/server`, root | none | |
+| Workspace | Package | Install as | Why |
+|---|---|---|---|
+| `apps/web` | `wouter` | `^3.13.0` (dependency) | Routing: matching, links and history for two screens plus a catch-all, at about 3 KB in the bundle (decision 0015) |
+| `apps/web` | `lightweight-charts` | `^5.4.0` (dependency) | The price chart: canvas, crosshair, scales, live `update()`; loaded on demand (decision 0016) |
+| `apps/web` | shadcn `tabs` component | copied in with `pnpm --filter @app/web exec shadcn add tabs`; no npm package | The range tabs. The `base-nova` item's file imports only `@base-ui/react/tabs`, `class-variance-authority` and `cn`, all already in `apps/web/package.json` |
+| `apps/server`, root | none | | |
 
-contract-agent confirms the exact versions with `pnpm view` and adds any peer the packages
-need.
+Checked with `pnpm view` and `shadcn view tabs` on 2026-12-17 (read-only; nothing installed):
+
+- `wouter@3.13.0` (latest; Unlicense). Runtime dependencies `regexparam` `^3.0.0` and
+  `use-sync-external-store` `^1.0.0` (1.7.0 resolves, peer `react ^16.8 || ^17 || ^18 || ^19`).
+  Peer: `react >=16.8.0`. The web app's `react ^19.3.1` satisfies both; no `react-dom` peer.
+- `lightweight-charts@5.4.0` (latest; Apache-2.0). One runtime dependency, `fancy-canvas`
+  `2.1.0` (pinned, no dependencies of its own). No peer dependencies: it does not depend on React.
+- `@base-ui/react@1.9.0`, installed, exports `@base-ui/react/tabs` with `Tabs.Root`, `List`,
+  `Tab`, `Panel` and `Indicator`.
 
 ## Risks / Trade-offs
 
