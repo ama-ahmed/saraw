@@ -603,4 +603,4 @@ lists was repo-relative.
     the review loop, then passed.
   - ui-reviewer suggested a visible header over the star column and a star nearer the title on
     the stock page; both are as designed (the header has a hidden label).
-- Merge into `main` when the user says so.
+- Merged into `main` (`--no-ff`) after the user's go-ahead in this session.
