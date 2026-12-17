@@ -43,7 +43,13 @@ if (!existsSync(resolve(root, 'node_modules'))) {
   process.exit(2);
 }
 
-const result = spawnSync('pnpm', ['-s', 'typecheck'], { cwd: root, encoding: 'utf8' });
+// The root `typecheck` script (`pnpm -r typecheck`), with two changes so the agent sees every
+// error in its one chance: no `-s`, which hid the tsc errors, and --no-bail, so one failing app
+// does not stop the others. It fails exactly when `pnpm typecheck` fails.
+const result = spawnSync('pnpm', ['-r', '--no-bail', 'typecheck'], {
+  cwd: root,
+  encoding: 'utf8',
+});
 
 if (result.status !== 0) {
   const output = `${result.stdout}\n${result.stderr}`.trim().split('\n').slice(-60).join('\n');
