@@ -630,17 +630,46 @@ test.describe('Only visible watchlist rows are subscribed', () => {
     page,
   }) => {
     const spy = await spyOnSocket(page);
+    // Timestamps are taken inside the page (one clock), so the 150 ms is not widened by polling.
+    await page.addInitScript(() => {
+      const w = window as unknown as {
+        __sends: Array<{ at: number; type?: string }>;
+        __clickAt: number;
+      };
+      w.__sends = [];
+      w.__clickAt = 0;
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data: Parameters<WebSocket['send']>[0]) {
+        try {
+          const type = (JSON.parse(String(data)) as { type?: string }).type;
+          w.__sends.push({ at: performance.now(), type });
+        } catch {
+          // not JSON: nothing to record
+        }
+        return send.call(this, data);
+      };
+      document.addEventListener('click', () => (w.__clickAt = performance.now()), true);
+    });
     await seedSymbols(page, ['AAPL', 'MSFT', 'ZTS']);
     await openMarkets(page);
     await expect.poll(() => spy.subscribed().length).toBeGreaterThan(3);
 
-    const clickedAt = Date.now();
     await watchTab(page).click();
     await expect
       .poll(() => [...spy.subscribed()].sort(), { timeout: 2000 })
       .toEqual(['AAPL', 'MSFT', 'ZTS']);
-    // 150 ms from the spec, plus the time the test needs to notice (poll interval and transport).
-    expect(Date.now() - clickedAt).toBeLessThan(150 + 250);
+    const lateness = await page.evaluate(() => {
+      const w = window as unknown as {
+        __sends: Array<{ at: number; type?: string }>;
+        __clickAt: number;
+      };
+      const after = w.__sends.filter(
+        (m) => m.at >= w.__clickAt && (m.type === 'subscribe' || m.type === 'unsubscribe'),
+      );
+      return after.length ? Math.max(...after.map((m) => m.at)) - w.__clickAt : null;
+    });
+    expect(lateness).not.toBeNull();
+    expect(lateness).toBeLessThan(150);
     expect(spy.connections).toBe(1);
   });
 });
