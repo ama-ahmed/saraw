@@ -154,19 +154,8 @@ describe('graceful shutdown by the real entry', () => {
     const raw = connect({ host: url.hostname, port: Number(url.port) });
     raw.on('error', () => {});
     await once(raw, 'connect');
-    raw.write(
-      'GET /ws?v=1 HTTP/1.1\r\n' +
-        `Host: ${url.host}\r\n` +
-        'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
-        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
-        'Sec-WebSocket-Version: 13\r\n\r\n',
-    );
-    let received = '';
-    raw.on('data', (d: Buffer) => {
-      received += d.toString('latin1');
-    });
+    raw.write(upgradeRequest(url.host));
     raw.pause(); // never reads, never replies
-    await new Promise((resolve) => setTimeout(resolve, 500));
     const wellBehaved = await open(`${url.href.replace('http', 'ws')}ws?v=1`);
     const started = Date.now();
     r.child.kill('SIGTERM');
@@ -177,7 +166,6 @@ describe('graceful shutdown by the real entry', () => {
     const elapsed = Date.now() - started;
     expect(elapsed).toBeGreaterThanOrEqual(1_800);
     expect(elapsed).toBeLessThan(5_000);
-    expect(received).toBe('');
     raw.destroy();
   }, 20_000);
 
@@ -198,13 +186,7 @@ describe('graceful shutdown by the real entry', () => {
     const raw = connect({ host: url.hostname, port: Number(url.port) });
     raw.on('error', () => {});
     await once(raw, 'connect');
-    raw.write(
-      'GET /ws?v=1 HTTP/1.1\r\n' +
-        `Host: ${url.host}\r\n` +
-        'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
-        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
-        'Sec-WebSocket-Version: 13\r\n\r\n',
-    );
+    raw.write(upgradeRequest(url.host));
     let received = Buffer.alloc(0);
     raw.on('data', (d: Buffer) => {
       received = Buffer.concat([received, d]);

@@ -37,7 +37,15 @@ test('the build command writes the server entry and the web page, and leaves app
   const rootPackage = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
     scripts: Record<string, string>;
   };
-  expect(rootPackage.scripts.build).toBeTruthy();
+  // The repository's build command runs the `build` script of every workspace package ...
+  expect(rootPackage.scripts.build).toBe('pnpm -r build');
+  // ... so each app must have one, and each is run below into its own scratch folder.
+  for (const app of ['apps/server', 'apps/web']) {
+    const appPackage = JSON.parse(readFileSync(join(root, app, 'package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    };
+    expect(appPackage.scripts.build, `${app} has a build script`).toBeTruthy();
+  }
 
   const serverOut = join(scratch, 'server');
   const webOut = join(scratch, 'web');

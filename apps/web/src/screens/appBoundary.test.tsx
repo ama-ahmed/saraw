@@ -11,7 +11,19 @@ import { createHarness, type Harness, jsonResponse, waitFor } from '@/testing/ha
 vi.mock('lightweight-charts', async () => (await import('@/testing/fakeCharts.ts')).fakeLib);
 
 // The star sits in the stock page's title row: when `starFails` is set it throws while rendering.
-const flags = vi.hoisted(() => ({ starFails: false }));
+const flags = vi.hoisted(() => ({ starFails: false, fallbackRenders: 0 }));
+
+// The fallback draws this link, so its render count is the fallback's render count.
+vi.mock('@/routing/GoToMarkets.tsx', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/routing/GoToMarkets.tsx')>();
+  return {
+    ...real,
+    GoToMarkets: (props: object) => {
+      flags.fallbackRenders += 1;
+      return (real.GoToMarkets as (p: object) => unknown)(props);
+    },
+  };
+});
 vi.mock('@/watchlist/WatchStar.tsx', () => ({
   WatchStar: () => {
     if (flags.starFails) throw new Error('title row failed');
@@ -40,6 +52,7 @@ async function open(path: string) {
 
 beforeEach(() => {
   flags.starFails = false;
+  flags.fallbackRenders = 0;
   fake.reset();
   resetRouting();
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -121,9 +134,14 @@ describe('A screen that fails to render shows an error, not a blank page', () =>
     await failedStockPage();
     const first = logged();
     expect(first).toBeGreaterThan(0);
+    // Reset before render: the new address is tried at once. React renders the failing screen
+    // and then the fallback, retrying once (2 fallback renders); the old reset-after-commit code
+    // drew the fallback once more for the old failure first (3).
+    const rendersBefore = flags.fallbackRenders;
     act(() => navigateTo('/stocks/MSFT'));
     await waitFor(() => expect(text()).toContain('Something went wrong'));
     expect(logged()).toBe(first * 2);
+    expect(flags.fallbackRenders - rendersBefore).toBeLessThanOrEqual(2);
     flags.starFails = false;
     act(() => navigateTo('/'));
     await waitFor(() => expect(text()).toContain('2 stocks'));
