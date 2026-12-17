@@ -8,8 +8,8 @@ How this app was built with Claude Code, and a log of every run.
 |---|---|---|
 | Project rules | `CLAUDE.md` | Layout, commands, rules every agent follows, quality targets |
 | API contract | `docs/api/` | What the two apps agree on, with JSON examples; the apps share no code |
-| Agents | `.claude/agents/` | contract, backend, frontend, code review, UI review, tests, scripted checks; each with its own model, effort, tools and preloaded skills |
-| Workflows | `.claude/workflows/` | `build-feature` (parallel build) and `evaluate-optimize` (review-and-fix loop) |
+| Agents | `.claude/agents/` | contract, backend, frontend, code review, UI review, test writing, test review, scripted checks; each with its own model, effort, tools and preloaded skills; reviewers are read-only |
+| Workflows | `.claude/workflows/`, `.claude/scripts/` | `build-feature` (parallel build, then tests) and `evaluate-optimize` (review-and-fix loop); their git steps run `workflow-git.mjs`, which writes the commit attribution itself |
 | Skills | `.claude/skills/`, `.agents/skills/` | 6 external (vetted, pinned), 4 written here, 7 from OpenSpec; see `docs/ai-setup/skills.md` |
 | Hooks and permissions | `.claude/settings.json`, `.claude/hooks/` | Block global installs, format every edit, no finishing on type errors; see `docs/ai-setup/permissions.md` |
 | Specs | `openspec/` | One change per feature: proposal, design, tasks, scenarios |
@@ -22,10 +22,14 @@ How this app was built with Claude Code, and a log of every run.
 2. Contract (docs/api) + list of new packages ............... user approves   [contract-agent, Opus]
    ── one workflow run: build-feature ───────────────────────────────────────────
 3. Build: backend-agent ∥ frontend-agent, then test-engineer (Tests tasks)   [Sonnet]
-4. evaluate-optimize (up to 4 rounds)
-     evaluate: scripted checks [Haiku] + routed reviewers [Opus/Sonnet] + spec check [Opus] + scenario-to-test check [Sonnet]
-     optimize: each blocking finding → the agent that owns that code
-     stop:     clean │ stuck │ cap reached │ needs a decision
+   then tick tasks and commit [Haiku], always
+   stop here only for a question to the user; failing tests go on to step 4
+4. evaluate-optimize (up to 4 rounds, from a clean tree)
+     evaluate: scripted checks [Haiku] + routed read-only reviewers [Opus/Sonnet]:
+               code, spec check [Opus], scenario-to-test check (test-reviewer) [Sonnet], UI
+               then git status [Haiku]: a file changed during review is a blocking finding
+     optimize: each blocking finding → the agent that owns that code, then commit [Haiku]
+     stop:     clean │ stuck │ cap reached, never with uncommitted changes
    ───────────────────────────────────────────────────────────────────────────────
 5. Report to the user: status, rounds, fixes, nits, open decisions .... user approves
 6. Commit, archive the OpenSpec change, add the run to the log below
@@ -258,12 +262,12 @@ Roughly 1.6M agent tokens in the four workflow runs and 0.45M in direct subagent
 - Stock detail feature: settle how client errors map under `/api` once a route takes a
   parameter or a body (0013). Today every client error on an existing route becomes
   `bad_request`, and every framework error is described as an invalid URL.
-- Workflows:
-  - Split the Tests step's `needsDecision` into "decision for the user" and "bug for a
-    builder", and commit the build before stopping.
-  - Make the build commit not depend on an LLM keeping the trailer: run git from the script,
-    or check the trailer after the commit.
-  - Reviewers must not edit, or the loop must commit what they change.
+- Workflows: done in Session 3 (branch `chore/workflow-fixes-2`).
+  - ~~Split the Tests step's `needsDecision` into "decision for the user" and "bug for a
+    builder", and commit the build before stopping.~~
+  - ~~Make the build commit not depend on an LLM keeping the trailer: run git from the
+    script, or check the trailer after the commit.~~
+  - ~~Reviewers must not edit, or the loop must commit what they change.~~
 - Left as nits:
   - The perf floor of 50 messages per second has little headroom (56–59 measured).
   - The flash is tested only against a stubbed `Element.animate`.
@@ -272,4 +276,66 @@ Roughly 1.6M agent tokens in the four workflow runs and 0.45M in direct subagent
   - The empty state's dashed border has low contrast.
   - A phone card's name narrows when the first price arrives.
   - One server test failed once ("expected snapshot") and did not fail again in 10 runs.
-- Merge `feat/stock-list` into `main` when the user says so.
+- ~~Merge `feat/stock-list` into `main` when the user says so.~~ Merged as `59d621d`.
+
+### Session 3: workflow fixes from features 1 and 2 (2026-12-17)
+
+Branch `chore/workflow-fixes-2`, run by a session started from the orchestrator session, before
+feature 3, so that the stock detail run needs no rescues by hand. Nothing in the apps changed.
+
+**Problems and fixes.**
+
+| Problem | Fix |
+|---|---|
+| A failing test stopped `build-feature` before it ticked, committed or reviewed (Session 2, twice) | test-engineer returns failing tests under `failing`, with the output and the owner of the code at fault, apart from `needsDecision`. The build is always ticked and committed. Failing tests join round 1 of `evaluate-optimize` as blocking findings for that owner. Only a question for the user stops the run, after the commit. |
+| The Haiku commit agent replaced the co-author line, again after the prompt fix in `41e6bf1` (Sessions 1 and 2) | Commits run `node .claude/scripts/workflow-git.mjs commit "<subject>"`. The script refuses `main`, stages everything and writes the message: subject, blank line, the project's co-author line. It refuses a subject that carries its own co-author line, and it checks the commit it made. The agent never types attribution, so it has nothing to reword. |
+| test-engineer, as a reviewer, edited `e2e/stock-list.spec.ts`; the loop ended clean and left it uncommitted (Session 2) | A new read-only `test-reviewer` does the scenario-to-test check and runs the tests. Missing tests become blocking findings, and test-engineer writes them in the fix step. After each review round, `workflow-git.mjs status` lists every changed file. Each one is a blocking finding for its owner, who keeps or undoes the change; it is then committed with the fixes and checked again next round. The loop refuses to start with uncommitted changes. If it stops (stuck or cap) with such files pending, it commits them on their own as `wip(...)` and names them in the report. |
+| A scenario reworded mid-run made a test flaky (Session 2) | A rule in `CLAUDE.md`: check the new wording against the rest of its spec, then run the affected tests 10 times in a row before accepting it. |
+
+**What the user chose.**
+- Commit line: the script. The alternative, a hook that refuses commits, would also refuse the
+  user's own sessions when they use another model, and it reads only the command text.
+- Test review: a separate read-only reviewer. When tests are missing, this costs one more
+  round (review, write, re-check), where before the reviewer wrote them in place, unreviewed.
+- Files changed during review: a blocking finding. The alternatives were to commit them
+  unchecked, or to revert them.
+
+**Found on the way, also fixed.**
+- A failing unit test from `pnpm check` went to test-engineer, which may not change app code,
+  so a plain bug would have left the loop stuck. A failing check now goes to the owner of the
+  file's folder; the fix prompt says the test is the spec.
+- When a reviewer said its own earlier finding was not fixed but did not list it again, the
+  loop counted it as fixed. Now it stays blocking.
+- Files changed during review do not count when the stuck rule compares this round's
+  findings with the last round's. The same file changing again after it was handled counts
+  as stuck.
+- New stop statuses: `dirty-start` and `git-failed` in `evaluate-optimize`, `commit-failed` in
+  `build-feature`. A builder that needs a decision now gets its finished work ticked and
+  committed before the stop.
+- code-reviewer, ui-reviewer and contract-agent (when checking) now say they change nothing.
+  contract-agent still has edit tools for its writing job. The git status check covers it.
+
+**Dry run.** No harness was in the repo; the earlier dry runs (9 and 14 cases) were scratch
+files. This one, `dryrun.mjs` in the session scratchpad (outside the repo), works like this:
+- It loads each workflow script as an async function and passes fake `agent`, `parallel`,
+  `phase`, `log` and `workflow`. A fake git tree records which files the fake agents "edit",
+  and the fake git agents answer as the script would: status lists the tree, commit empties it.
+- The commit script runs for real, against throwaway git repos.
+
+40 cases pass:
+- 9 for `build-feature`: normal build; prompts; a builder needing a decision; a builder
+  returning nothing; failing tests handed on; a real decision from test-engineer; missing
+  answers; a refused commit.
+- 23 for `evaluate-optimize`: clean, fix then clean, stuck, came back, cap, downgrade to nit,
+  routing, `noUi`; findings from the build; failing checks to the folder owner; files changed
+  during review (clean round, stuck rule, at stuck, at cap, coming back); dirty start; git
+  failures; a finding not fixed but not relisted.
+- 1 for both together: a failing test from the build fixed inside the loop.
+- 7 for the commit script: refuses `main`; exact message and trailer; refuses an injected
+  co-author line, a second line or extra arguments; nothing to commit; status hashes and
+  ignored files; a git hook that rewrites the message is caught.
+
+Run against `main`'s scripts, every new case fails. `pnpm check` passes (334 tests). Not yet
+tried in a real run: feature 3 is the first.
+
+**Cost.** One more Haiku call at the start of the loop and one per round (git status).

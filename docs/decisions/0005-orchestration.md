@@ -16,6 +16,11 @@ A for the steps that need the user (spec, contract, final review), and B for the
 with no approval in between: `build-feature` (backend and frontend in parallel) followed by
 `evaluate-optimize` (see 0003). The scripts call the same agent definitions.
 
+Git steps in the workflows (commits, and the tree check after each review round) run a
+committed script, `.claude/scripts/workflow-git.mjs`, through a small agent: a workflow script
+cannot run commands itself. The script writes the commit message and its co-author line,
+because twice an agent given the full `git commit` command replaced that line with its own.
+
 ## Why
 - A workflow runs to completion in the background and cannot stop to ask; the approvals
   therefore sit before and after it.
@@ -30,13 +35,13 @@ with no approval in between: `build-feature` (backend and frontend in parallel) 
 | contract-agent | Opus | high |
 | backend-agent, frontend-agent | Sonnet | medium |
 | code-reviewer | Opus in round 1 (fresh eyes, different model than builders), Sonnet for re-checks | high |
-| ui-reviewer, test-engineer | Sonnet | medium |
-| checks-runner, commits | Haiku | low |
+| ui-reviewer, test-reviewer (read-only), test-engineer (writes tests) | Sonnet | medium |
+| checks-runner, task ticks, commits, git status | Haiku | low |
 
 Other cost controls: reviewers that do not apply are skipped, later rounds are smaller,
 the UI reviewer is skipped when no UI changed.
 
 ## Trade-offs
 C gives the user the most control but the most coordination work. Pure A is cheaper per
-feature but less repeatable. Typical cost per feature: about 12-15 agents; worst case at
-the round cap about 35.
+feature but less repeatable. Typical cost per feature: about 12-20 agents, a few of them
+cheap Haiku steps (ticks, commits, git status); worst case at the round cap about 40.

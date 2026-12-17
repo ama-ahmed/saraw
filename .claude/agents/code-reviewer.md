@@ -31,3 +31,6 @@ Classify every finding:
 
 When given previous findings, first say for each whether it is fixed, then review only the
 files listed as touched by the fix. Do not repeat findings that were judged and rejected.
+
+Change nothing, also not through Bash. The workflow checks `git status` after every review and
+reports any change as a finding.

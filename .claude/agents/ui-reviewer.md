@@ -24,3 +24,7 @@ Classify every finding:
 - **nit**: polish.
 
 When given previous findings, first confirm whether each is fixed.
+
+Change nothing, also not through Bash: screenshots and reports go to `test-results/`, which git
+ignores. The workflow checks `git status` after every review and reports any change as a
+finding.

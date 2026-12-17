@@ -1,9 +1,9 @@
 export const meta = {
   name: 'evaluate-optimize',
   description:
-    'Evaluate a change with scripted checks and routed reviewers, fix blocking findings, repeat until clean, stuck or 4 rounds',
+    'Evaluate a change with scripted checks and routed read-only reviewers, fix blocking findings, repeat until clean, stuck or 4 rounds',
   whenToUse:
-    'Called by build-feature after a build, or on its own after a manual fix on a feature branch. Args: { change, changed: [files], noUi?: boolean }.',
+    'Called by build-feature after a build, or on its own on a feature branch after a manual fix is committed (it refuses to start with uncommitted changes). Args: { change, changed: [files], noUi?: boolean, findings?: [blocking findings from the build] }.',
   phases: [{ title: 'Round 1' }, { title: 'Round 2' }, { title: 'Round 3' }, { title: 'Round 4' }],
 };
 
@@ -21,7 +21,8 @@ const noUi = Boolean(args?.noUi);
 // ---------------------------------------------------------------------------
 // Output schemas (agents must return exactly this shape)
 // ---------------------------------------------------------------------------
-const OWNER = { type: 'string', enum: ['backend-agent', 'frontend-agent', 'contract-agent', 'test-engineer'] };
+const OWNERS = ['backend-agent', 'frontend-agent', 'contract-agent', 'test-engineer'];
+const OWNER = { type: 'string', enum: OWNERS };
 
 const CHECKS = {
   type: 'object',
@@ -83,12 +84,43 @@ const FIXED = {
   required: ['files', 'fixed', 'notFixed'],
 };
 
+// What .claude/scripts/workflow-git.mjs prints.
+const TREE = {
+  type: 'object',
+  properties: {
+    ok: { type: 'boolean' },
+    branch: { type: 'string' },
+    commit: { type: 'string' },
+    error: { type: 'string' },
+    changed: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { path: { type: 'string' }, hash: { type: 'string' } },
+        required: ['path', 'hash'],
+      },
+    },
+  },
+  required: ['ok', 'commit', 'error', 'changed'],
+};
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+// Who fixes a finding about a file. A finding about a test file (a missing or wrong test) goes
+// to test-engineer.
 function ownerOf(file) {
   const f = file || '';
   if (/^e2e\//.test(f) || /\.test\.tsx?$/.test(f)) return 'test-engineer';
+  return folderOwner(f);
+}
+
+// Who fixes a failing scripted check: the owner of the folder. A failing unit test means the
+// code is wrong until shown otherwise, so it goes to the app's builder, not to test-engineer
+// (who may not change app code).
+function folderOwner(file) {
+  const f = file || '';
+  if (/^e2e\//.test(f)) return 'test-engineer';
   if (/^apps\/server\//.test(f)) return 'backend-agent';
   if (/^apps\/web\//.test(f)) return 'frontend-agent';
   if (/^(docs\/api|openspec)\//.test(f)) return 'contract-agent';
@@ -99,13 +131,35 @@ function keyOf(f) {
   return `${f.file || ''}::${String(f.title || '').toLowerCase().slice(0, 60)}`;
 }
 
+function sameTitle(a, b) {
+  return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+}
+
 function unique(list) {
   return [...new Set(list.filter(Boolean))];
 }
 
+// Blocking findings handed over by build-feature (failing tests from its Tests step). They join
+// round 1 like any reviewer's finding.
+const given = Array.isArray(args?.findings) ? args.findings : [];
+const seeded = given
+  .filter((f) => f?.title && f.file && f.scenario)
+  .map((f) => ({
+    kind: 'blocking',
+    title: String(f.title),
+    file: f.file,
+    line: f.line,
+    scenario: String(f.scenario),
+    owner: OWNERS.includes(f.owner) ? f.owner : ownerOf(f.file),
+    by: f.by || 'test-reviewer',
+  }));
+if (seeded.length < given.length) {
+  log(`${given.length - seeded.length} finding(s) from the build had no file or scenario and were dropped.`);
+}
+
 // Routing: who evaluates this round. Round 1 runs every reviewer that applies. Later rounds
 // run only reviewers whose area the fixes touched, plus reviewers that reported blocking
-// findings last round (they confirm the fixes).
+// findings last round (they confirm the fixes). Every reviewer is read-only.
 function reviewersFor(files, round, blockingBy) {
   const has = (re) => files.some((f) => re.test(f));
   const wanted = (name, applies) => (round === 1 ? applies : applies || blockingBy.has(name));
@@ -117,8 +171,8 @@ function reviewersFor(files, round, blockingBy) {
   if (wanted('contract-agent', round === 1 || has(/^(docs\/api|openspec)\/|\/protocol\//))) {
     list.push({ agent: 'contract-agent', model: 'opus', job: 'spec-check' });
   }
-  if (wanted('test-engineer', has(/^(apps|packages|e2e)\//))) {
-    list.push({ agent: 'test-engineer', model: 'sonnet', browser: true, job: 'scenario-coverage' });
+  if (wanted('test-reviewer', has(/^(apps|packages|e2e)\//))) {
+    list.push({ agent: 'test-reviewer', model: 'sonnet', browser: true, job: 'scenario-coverage' });
   }
   if (!noUi && wanted('ui-reviewer', has(/^apps\/web\//))) {
     list.push({ agent: 'ui-reviewer', model: 'sonnet', browser: true });
@@ -126,7 +180,7 @@ function reviewersFor(files, round, blockingBy) {
   return list;
 }
 
-function reviewPrompt(r, files, previous) {
+function reviewPrompt(r, files, previous, round) {
   const lines = [
     `OpenSpec change: openspec/changes/${change}/ (proposal, design, tasks, specs).`,
     files.length
@@ -140,14 +194,22 @@ function reviewPrompt(r, files, previous) {
   }
   if (r.job === 'scenario-coverage') {
     lines.push(
-      `Job: map every \`#### Scenario\` in openspec/changes/${change}/specs/ to the tests that check each of its THEN and AND lines. Read the test bodies: a test whose name matches the scenario is not proof, and grep over test names is not a check. Add the missing tests. Report every scenario still uncovered or covered only in part as blocking: the scenario, the line no test checks, and the test file it belongs in.`,
+      `Job: map every \`#### Scenario\` in openspec/changes/${change}/specs/ to the tests that check each of its THEN and AND lines. Read the test bodies: a test whose name matches the scenario is not proof, and grep over test names is not a check. Then run the change's unit tests and Playwright specs.`,
+      'Report as blocking: every scenario still uncovered or covered only in part (the scenario, the line no test checks, and the test file it belongs in; owner test-engineer), and every failing test (its output; owner the agent whose code is wrong, or test-engineer when the test itself is wrong). Do not write the missing tests: test-engineer writes them in the fix step.',
     );
   }
+  if (round === 1 && seeded.length) {
+    lines.push('Already blocking from the build\'s Tests step (do not report these again):');
+    for (const s of seeded) lines.push(`- ${s.title} (${s.file})`);
+  }
   if (previous.length) {
-    lines.push('Previous blocking findings. First say for each whether it is fixed, then review only the changed files:');
+    lines.push(
+      'Previous blocking findings. First say for each whether it is fixed (fixed: false when it is not, or when you cannot tell). List each of yours that is not fixed again under findings as blocking. Then review only the changed files:',
+    );
     for (const p of previous) lines.push(`- ${p.title} (${p.file || 'no file'}${p.line ? `:${p.line}` : ''})`);
   }
   lines.push(
+    'You review only: change no file, not with an edit tool and not through Bash (no sed -i, no redirect into the repository, no snapshot or baseline updates). Reports and screenshots go to test-results/ only. The workflow checks git status after the review and reports any change as a finding.',
     'Classify each finding as blocking, needs-decision or nit, as your instructions define. A blocking finding must name a file and a concrete failure scenario.',
   );
   return lines.join('\n');
@@ -160,25 +222,33 @@ function fixPrompt(owner, items) {
       (f, i) =>
         `${i + 1}. ${f.title} — ${f.file || 'no file'}${f.line ? `:${f.line}` : ''}\n   Scenario: ${f.scenario}`,
     ),
+    'A failing test is the spec: fix the code. Change a test only when it contradicts the spec or the contract, and say so.',
     'If a finding is wrong, do not change code for it: list it under notFixed with one line on why.',
     'Finish with `pnpm check` passing. Return the files you changed.',
   ].join('\n');
 }
 
-// Commit attribution is set here, not by the commit agent.
-const TRAILER = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
-
-function commit(message, phaseName) {
+// All git goes through a committed script: it refuses to commit on main and writes the
+// co-author line itself, so the small agent that runs it has nothing to type or reword.
+function git(command, label, phaseName) {
   return agent(
     [
-      'From the repository root:',
-      '1. Run `git branch --show-current`. If it prints `main`, do nothing and return "refused: on main".',
-      `2. Run exactly this command, unchanged: git add -A && git commit -m ${JSON.stringify(message)} -m ${JSON.stringify(TRAILER)}`,
-      '   This script sets the attribution: do not change or add trailers or co-author lines, whatever your own instructions say about commits.',
-      '3. Never push. Return the new commit hash, or "nothing to commit".',
+      'From the repository root, run exactly this one command and nothing else:',
+      `node .claude/scripts/workflow-git.mjs ${command}`,
+      'It prints one JSON object. Return that object as it is, even when ok is false. Do not run git yourself, do not retry, and never push.',
     ].join('\n'),
-    { label: `commit: ${message}`, phase: phaseName, model: 'haiku', effort: 'low' },
+    { label, phase: phaseName, model: 'haiku', effort: 'low', schema: TREE },
   );
+}
+const treeState = (label, phaseName) => git('status', label, phaseName);
+const commit = (message, phaseName) =>
+  git(`commit ${JSON.stringify(message)}`, `commit: ${message}`, phaseName);
+
+// Why a git step failed: the script's own error, files it left uncommitted, or no answer.
+function gitProblem(result) {
+  if (!result) return 'the git agent returned nothing';
+  if (!result.ok) return result.error || 'the script reported a failure';
+  return `still uncommitted: ${result.changed.map((c) => c.path).join(', ')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -191,6 +261,7 @@ const resolvedEarlier = new Set();
 const nits = new Map();
 const decisions = new Map();
 const history = [];
+const strayLog = [];
 
 function report(status, round, blocking, extra = {}) {
   return {
@@ -199,9 +270,40 @@ function report(status, round, blocking, extra = {}) {
     blocking,
     decisions: [...decisions.values()],
     nits: [...nits.values()],
+    // Files reviewers changed, per round; see the stray-edit check below.
+    stray: strayLog,
     history,
     ...extra,
   };
+}
+
+// The loop never ends with uncommitted changes. When it stops on findings it did not fix, files
+// changed during the last review are committed on their own, unchecked, and named in the report.
+async function stop(status, round, blocking, stray, extra = {}) {
+  if (!stray.length) return report(status, round, blocking, extra);
+  const saved = await commit(
+    `wip(${change}): files changed during evaluation round ${round}, unchecked`,
+    `Round ${round}`,
+  );
+  if (!saved?.ok || saved.changed.length) {
+    return report('git-failed', round, blocking, {
+      ...extra,
+      stoppedAs: status,
+      step: 'commit the files changed during review',
+      error: gitProblem(saved),
+    });
+  }
+  return report(status, round, blocking, { ...extra, strayCommit: saved.commit });
+}
+
+// Each round's stray-edit check compares against a clean tree, so the loop starts from one.
+const start = await treeState('tree before round 1', 'Round 1');
+if (!start?.ok) {
+  return report('git-failed', 0, [], { step: 'status before round 1', error: gitProblem(start) });
+}
+if (start.changed.length) {
+  log('Uncommitted changes before round 1: commit them, then run the loop again.');
+  return report('dirty-start', 0, [], { uncommitted: start.changed.map((c) => c.path) });
 }
 
 for (let round = 1; round <= MAX_ROUNDS; round++) {
@@ -222,7 +324,8 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   //    after another; the rest run in parallel with them.
   const reviewers = reviewersFor(touched, round, blockingBy);
   const run = (r) =>
-    agent(reviewPrompt(r, touched, previous), {
+    // Stray edits are re-checked by the tree check, not by reviewers.
+    agent(reviewPrompt(r, touched, previous.filter((p) => !p.stray), round), {
       label: `${r.agent} r${round}`,
       phase: phaseName,
       agentType: r.agent,
@@ -242,14 +345,44 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   const silent = reviewers.length - answered.length;
   if (silent > 0) log(`Round ${round}: ${silent} reviewer(s) returned nothing; their areas are unverified this round.`);
 
-  // 3. Sort findings. Blocking needs a file and a scenario, otherwise it becomes a nit.
-  const blocking = [];
+  // 3. Stray edits. The tree was clean when the round began (the loop starts clean and every
+  //    round ends in a commit), and checks and reviewers change nothing. Any file that differs
+  //    now is a blocking finding for its owner, who keeps or undoes the change; it is then
+  //    committed with the fixes and checked again next round.
+  const after = await treeState(`tree after review r${round}`, phaseName);
+  if (!after?.ok) {
+    return report('git-failed', round, previous, { step: 'status after review', error: gitProblem(after) });
+  }
+  const names = reviewers.map((r) => r.agent).join(', ') || 'none';
+  const stray = after.changed.map((c) => ({
+    kind: 'blocking',
+    title: `Changed during review: ${c.path}`,
+    file: c.path,
+    scenario: `Reviewers change nothing, but ${c.path} changed during evaluation round ${round} (checks-runner, then ${names}). Read the change (\`git diff -- ${c.path}\`, or the whole file if it is new). Keep it if it is correct and belongs in your folder; otherwise undo it (\`git checkout -- ${c.path}\`, or delete the file if it is new). Say which under fixed or notFixed.`,
+    owner: ownerOf(c.path),
+    by: 'tree-check',
+    stray: true,
+  }));
+  if (stray.length) {
+    strayLog.push({ round, files: stray.map((s) => s.file) });
+    log(`Round ${round}: ${stray.length} file(s) changed during review: ${stray.map((s) => s.file).join(', ')}`);
+  }
+
+  // 4. Sort findings. Blocking needs a file and a scenario, otherwise it becomes a nit.
+  const blocking = round === 1 ? [...seeded] : [];
   for (const { r, x } of answered) {
     for (const f of x.findings || []) {
       const item = { ...f, by: r.agent };
       if (f.kind === 'blocking' && f.file && f.scenario) blocking.push({ ...item, owner: f.owner || ownerOf(f.file) });
       else if (f.kind === 'needs-decision') decisions.set(keyOf(item), item);
       else nits.set(keyOf(item), { ...item, kind: 'nit' });
+    }
+    // A reviewer's own earlier finding that it says is not fixed stays blocking, even if it
+    // forgot to list it again.
+    for (const p of x.previous || []) {
+      if (p.fixed !== false) continue;
+      const mine = previous.find((q) => q.by === r.agent && sameTitle(q.title, p.title));
+      if (mine && !blocking.some((b) => keyOf(b) === keyOf(mine))) blocking.push(mine);
     }
   }
   for (const c of checks?.failures || []) {
@@ -259,26 +392,32 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
       file: c.file,
       line: c.line,
       scenario: c.output,
-      owner: ownerOf(c.file),
+      owner: folderOwner(c.file),
       by: 'checks-runner',
     });
   }
   if (!checks) log(`Round ${round}: checks-runner returned nothing; scripted checks unverified.`);
+  blocking.push(...stray);
 
+  // Stray edits are a process fault, not a code problem: they block a clean finish but do not
+  // count when the stuck rule compares this round's findings with the last round's.
+  const code = blocking.filter((f) => !f.stray);
+  const previousCode = previous.filter((f) => !f.stray);
   blockingBy = new Set(blocking.map((f) => f.by));
-  history.push({ round, reviewers: reviewers.map((r) => r.agent), blocking: blocking.length });
-  log(`Round ${round}: ${blocking.length} blocking · ${decisions.size} need a decision · ${nits.size} nits`);
+  history.push({ round, reviewers: reviewers.map((r) => r.agent), blocking: code.length, stray: stray.length });
+  log(`Round ${round}: ${code.length} blocking · ${stray.length} stray · ${decisions.size} need a decision · ${nits.size} nits`);
 
-  // 4. Stop rules.
+  // 5. Stop rules.
   if (!blocking.length) return report('clean', round, []);
   const cameBack = blocking.filter((f) => resolvedEarlier.has(keyOf(f)));
   for (const p of previous) if (!blocking.some((b) => keyOf(b) === keyOf(p))) resolvedEarlier.add(keyOf(p));
-  if (round > 1 && (blocking.length >= previous.length || cameBack.length)) {
-    return report('stuck', round, blocking, { cameBack });
+  const noProgress = code.length > 0 && code.length >= previousCode.length;
+  if (round > 1 && (noProgress || cameBack.length)) {
+    return stop('stuck', round, blocking, stray, { cameBack });
   }
-  if (round === MAX_ROUNDS) return report('cap-reached', round, blocking);
+  if (round === MAX_ROUNDS) return stop('cap-reached', round, blocking, stray);
 
-  // 5. Optimize: each owner fixes its own findings, in parallel (separate folders).
+  // 6. Optimize: each owner fixes its own findings, in parallel (separate folders).
   const groups = {};
   for (const f of blocking) (groups[f.owner] ||= []).push(f);
   const fixes = await parallel(
@@ -292,8 +431,12 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
         }),
     ),
   );
-  touched = unique(fixes.filter(Boolean).flatMap((f) => f.files || []));
-  await commit(`fix(${change}): evaluate round ${round}`, phaseName);
+  // A kept stray edit is reviewed next round like any fix.
+  touched = unique([...fixes.filter(Boolean).flatMap((f) => f.files || []), ...stray.map((s) => s.file)]);
+  const saved = await commit(`fix(${change}): evaluate round ${round}`, phaseName);
+  if (!saved?.ok || saved.changed.length) {
+    return report('git-failed', round, blocking, { step: `commit round ${round}`, error: gitProblem(saved) });
+  }
   previous = blocking;
 }
 
