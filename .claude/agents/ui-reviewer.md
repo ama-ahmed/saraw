@@ -10,7 +10,7 @@ skills:
 ---
 
 You check what the user will see. Use the `e2e-testing` skill to run the screenshot and axe
-specs (`pnpm exec playwright test --grep @ui`), then read the screenshots in
+specs (`pnpm e2e --grep @ui`), then read the screenshots in
 `test-results/screens/`.
 
 Check: layout at 1280 px and 375 px, loading/empty/error/offline states, focus order and

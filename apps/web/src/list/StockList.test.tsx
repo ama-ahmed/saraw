@@ -79,6 +79,38 @@ describe('Only the visible rows exist in the page', () => {
   });
 });
 
+describe('A phone card keeps its layout when prices arrive', () => {
+  // happy-dom has no layout: the name column's width follows the price block's, so the test
+  // checks that the block has one fixed width, whatever it holds. Playwright measures the pixels.
+  const block = () => q('ul li [data-slot="card-price"]') as HTMLElement;
+  const fixed = () =>
+    block()
+      .className.split(' ')
+      .filter((c) => /^w-/.test(c));
+
+  it('gives the price block one fixed width before and after prices, short or long', async () => {
+    setViewport(375, 812);
+    await show(5);
+    const before = fixed();
+    expect(before).toEqual(['w-[11ch]']);
+    expect(block().className).toContain('shrink-0');
+    expect(block().className).toContain('tabular-nums');
+    act(() => FakeSocket.last.hello());
+    for (const price of [9.99, 1234.56]) {
+      act(() =>
+        FakeSocket.last.receive({
+          type: 'snapshot',
+          quotes: [{ symbol: 'AAPL', price, change: 1, changePercent: 0.5, ts: 1 }],
+        }),
+      );
+      h.frame();
+      expect(block().textContent).toContain(price === 9.99 ? '$9.99' : '$1,234.56');
+      expect(fixed()).toEqual(before);
+    }
+    expect((q('ul li') as HTMLElement).style.height).toBe('68px');
+  });
+});
+
 describe('Live price per visible row', () => {
   it('shows an em dash before the first quote, then the formatted quote', async () => {
     await show(5);

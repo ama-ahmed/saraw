@@ -201,7 +201,8 @@ Headers of the `200`:
 - Error responses of this endpoint (`400`, `404`, `500`) carry no `Cache-Control` with a
   `max-age`: they are not reused.
 - No `ETag`: once `max-age` has passed, a client fetches the history again in full.
-- The [CORS headers](#cross-origin-requests) are on every response, `200` and errors alike.
+- The [CORS headers](#cross-origin-requests) are on every response, `200` and errors alike,
+  for any request within the [request size limit](#request-size-limit).
 
 ### Errors of this endpoint
 
@@ -209,10 +210,11 @@ The server checks the symbol before `range` (see the [order of checks](#order-of
 
 | Case | Status | `code` | Example |
 |---|---|---|---|
-| The symbol is not in the universe, in any form: unknown (`NOPE`), not upper-case (`aapl`), or too long to be a symbol | 404 | `not_found` | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| The symbol is not in the universe, in any form: unknown (`NOPE`), not upper-case (`aapl`), or too long to be a symbol, for any request within the [request size limit](#request-size-limit) | 404 | `not_found` | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | The symbol is known and `range` is missing, empty (`range=`), not one of the values exactly (`range=1d`, `range=2D`), or given more than once (`range=1D&range=1W`) | 400 | `bad_request` | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 | Both at once, for example `GET /api/stocks/NOPE/history?range=2D` | 404 | `not_found` | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | An unexpected failure | 500 | `internal_error` | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
+| The request line and headers are over the [request size limit](#request-size-limit), for example a symbol of about 20,000 characters | 431 | none: the server never reads the request | none |
 
 The bodies have exactly the fields of [errors](#errors). The `message` names the cause: the
 symbol for a `404`, `range` for a `400`.
@@ -222,7 +224,8 @@ symbol for a `404`, `range` for a `400`.
 When the web app is served from another origin than the server (`VITE_API_URL` set), the
 browser checks REST responses for CORS. The server allows one origin, set with `CORS_ORIGIN`
 (see [README.md](README.md#running-each-app-on-its-own) for its format). These headers are on
-every response under `/api`, including `304` and errors:
+every response under `/api`, including `304` and errors, for any request within the
+[request size limit](#request-size-limit):
 
 | Header | Sent when | Value |
 |---|---|---|
@@ -242,8 +245,9 @@ every response under `/api`, including `304` and errors:
 
 ## Errors
 
-Every error response under `/api` is a JSON object with these fields. Each code has its own
-example, linked from the [error codes](#error-codes) table. Error responses carry the
+Every error response under `/api`, for any request within the
+[request size limit](#request-size-limit), is a JSON object with these fields. Each code has
+its own example, linked from the [error codes](#error-codes) table. Error responses carry the
 [CORS headers](#cross-origin-requests) like any other response under `/api`.
 
 | Field | Type | Meaning |
@@ -256,7 +260,7 @@ example, linked from the [error codes](#error-codes) table. Error responses carr
 | `code` | Status | Sent when | Example |
 |---|---|---|---|
 | `bad_request` | 400 | The server cannot read or use the request: its path under `/api` cannot be decoded (a `%` not followed by two hexadecimal digits, for example `GET /api/%zz`); or a query parameter the endpoint needs is missing or unusable (for example `range` on [the history](#errors-of-this-endpoint): missing, empty, unknown, wrong case or repeated); or it has a body that cannot be parsed on an endpoint that exists for its method and path. No endpoint takes a body today. Query parameters an endpoint does not document are ignored, never an error | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
-| `not_found` | 404 | The request can be read, but there is no endpoint for this method and path under `/api`, for example `GET /api/nope`, or `OPTIONS /api/stocks`; or the path names something that does not exist, for example a symbol not in the universe in any form (`GET /api/stocks/NOPE/history`, `GET /api/stocks/aapl/history`, or a symbol too long to be one). Any other client error on a request with no endpoint (a body that cannot be parsed, too large, of an unknown media type) is also `not_found`: the missing endpoint is the answer | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| `not_found` | 404 | The request can be read, but there is no endpoint for this method and path under `/api`, for example `GET /api/nope`, or `OPTIONS /api/stocks`; or the path names something that does not exist, for example a symbol not in the universe in any form (`GET /api/stocks/NOPE/history`, `GET /api/stocks/aapl/history`, or a symbol too long to be one, for any request within the [request size limit](#request-size-limit)). Any other client error on a request with no endpoint (a body that cannot be parsed, too large, of an unknown media type) is also `not_found`: the missing endpoint is the answer | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | `internal_error` | 500 | An unexpected failure while answering, for example building the stock list threw. The body says nothing about the cause | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
 
 No REST error code adds fields to `code` and `message` today.
@@ -280,3 +284,20 @@ query. An unexpected failure at any point is `500 internal_error`.
 Within version 1 the server may add codes. A client that does not know a code goes by the
 HTTP status. Clients must not depend on an error body at all: a proxy in front of the server
 can answer with errors of its own (`502`, `504`) in another shape.
+
+### Request size limit
+
+The server's HTTP layer reads at most 16 KB (16,384 bytes, Node's default) of a request's
+request line and headers together; the path and query are part of the request line. A request
+over that limit is answered `431 Request Header Fields Too Large` before the server reads it, on
+any path, so none of the [order of checks](#order-of-checks) applies:
+
+- The body is the HTTP layer's own, not the [error](#errors) body: it has no `code`.
+- It carries no [CORS headers](#cross-origin-requests), so a page on another origin sees a
+  failed request, not the `431`.
+- The server closes the connection after the answer.
+
+Every request within the limit is read and answered as this document says: an unknown symbol,
+however long, gets `404 not_found` (see [errors of the history](#errors-of-this-endpoint)). A
+symbol of about 20,000 characters is over the limit and gets this `431`. A symbol of the
+documented format (at most 10 characters) never comes near it.

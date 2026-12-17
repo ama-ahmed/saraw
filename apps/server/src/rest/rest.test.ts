@@ -335,14 +335,32 @@ describe('GET /api/stocks/{symbol}/history', () => {
     ['NOPE', 'NOPE'],
     ['aapl', 'aapl'],
     ['a symbol of 101 letters', 'A'.repeat(101)],
+    ['a symbol of 1,001 letters', 'A'.repeat(1_001)],
+    ['a symbol of 5,000 letters', 'A'.repeat(5_000)],
   ])('answers 404 not_found for %s', async (_name, symbol) => {
     const app = build();
     const res = await get(app, `/api/stocks/${symbol}/history?range=1D`);
     expect(res.statusCode).toBe(404);
     const body = res.json<{ code: string; message: string }>();
     expect(body.code).toBe('not_found');
+    expect(body.message.startsWith(`No stock with the symbol ${symbol.slice(0, 4)}`)).toBe(true);
+    expect(body.message).not.toMatch(/endpoint/i);
     expect(shapeOf(body)).toEqual(shapeOf(example('error-not-found.json')));
     expect(res.headers['cache-control'] ?? '').not.toMatch(/max-age/);
+    await app.close();
+  });
+
+  it('names a symbol of 101 letters in the 404 message, not an endpoint', async () => {
+    const app = build();
+    const symbol = 'A'.repeat(101);
+    const res = await get(app, `/api/stocks/${symbol}/history?range=1D`);
+    expect(res.statusCode).toBe(404);
+    const body = res.json<{ code: string; message: string }>();
+    expect(body.code).toBe('not_found');
+    expect(body.message.startsWith('No stock with the symbol AAAA')).toBe(true);
+    expect(body.message).toBe(`No stock with the symbol ${symbol}`);
+    expect(body.message).not.toMatch(/endpoint/i);
+    expect(shapeOf(body)).toEqual(shapeOf(example('error-not-found.json')));
     await app.close();
   });
 

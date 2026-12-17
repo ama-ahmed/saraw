@@ -14,6 +14,8 @@ import { CARD_HEIGHT, TABLE_ROW_HEIGHT } from './StockList.tsx';
 import { useIsDesktop } from './useIsDesktop.ts';
 
 const SURFACE = 'overflow-clip rounded-2xl border border-border bg-card';
+/** The empty states' dashed outline: the `line-outline` colour, dark enough to see (3:1). */
+const OUTLINED = 'overflow-clip rounded-2xl border border-line-outline bg-card';
 const PLACEHOLDER_ROWS = 8;
 
 /** Placeholder rows in the shape of the list: table rows, or cards on a phone. */
@@ -79,7 +81,7 @@ export function NoMatch({
   buttonRef?: Ref<HTMLButtonElement>;
 }) {
   return (
-    <Empty className={`${SURFACE} py-12`}>
+    <Empty className={`${OUTLINED} py-12`}>
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <SearchXIcon aria-hidden="true" />
@@ -123,7 +125,7 @@ export function EmptyWatchlist({
   buttonRef: Ref<HTMLButtonElement>;
 }) {
   return (
-    <Empty className={`${SURFACE} py-12`}>
+    <Empty className={`${OUTLINED} py-12`}>
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <StarIcon aria-hidden="true" />

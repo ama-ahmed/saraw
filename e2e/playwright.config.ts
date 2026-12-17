@@ -9,8 +9,13 @@ import { defineConfig, devices } from '@playwright/test';
 const HOST = '127.0.0.1';
 const root = new URL('..', import.meta.url).pathname;
 
+// The server runs from source (`tsx`), so these tests need no server build; the build is tested
+// by `pnpm e2e:smoke`.
 const api = (port: number, extra = '') =>
-  `PORT=${port} HOST=${HOST} ${extra} pnpm --filter @app/server start`.replace(/\s+/g, ' ');
+  `PORT=${port} HOST=${HOST} ${extra} pnpm --filter @app/server exec tsx src/index.ts`.replace(
+    /\s+/g,
+    ' ',
+  );
 const dev = (apiPort: number, port: number) =>
   `DEV_CACHE_DIR=node_modules/.vite-e2e API_PROXY_TARGET=http://${HOST}:${apiPort} pnpm --filter @app/web exec vite --host ${HOST} --port ${port} --strictPort`;
 const preview = (apiPort: number, port: number) =>

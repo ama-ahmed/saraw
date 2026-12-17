@@ -72,7 +72,8 @@ A request whose `If-None-Match` holds the current `ETag` SHALL get status 304 wi
 - **THEN** the response has `Cache-Control: no-cache`
 
 ### Requirement: Cross-origin access
-When `CORS_ORIGIN` is set, every response under `/api` (including `304` and errors) SHALL carry
+When `CORS_ORIGIN` is set, every response under `/api` (including `304` and errors) to a request
+within `rest.md`'s request size limit SHALL carry
 `Vary: Origin`, and `Access-Control-Allow-Origin` with that origin when the request's `Origin`
 header equals it. Requests from any other
 origin, and every request while `CORS_ORIGIN` is not set, SHALL get no
@@ -101,8 +102,8 @@ origin, and every request while `CORS_ORIGIN` is not set, SHALL get no
   `https://app.example.com`
 
 ### Requirement: REST errors use the documented shape
-REST error responses under `/api` SHALL be JSON objects with a string `code` and a string
-`message`: `not_found` (404) for a path that does not exist or names a thing that does not
+REST error responses under `/api` to a request within `rest.md`'s request size limit SHALL be
+JSON objects with a string `code` and a string `message`: `not_found` (404) for a path that does not exist or names a thing that does not
 exist, such as a symbol not in the universe; `bad_request` (400) for a request the server cannot
 read: a malformed URL, a missing or unusable query parameter, or a body that cannot be parsed on
 a route that exists; `internal_error` (500) for an unexpected failure.
@@ -136,7 +137,8 @@ a route that exists; `internal_error` (500) for an unexpected failure.
 - **AND** the body has the same fields and types as `docs/api/examples/rest/error-bad-request.json`
 
 ### Requirement: REST errors follow one order and name their cause
-The server SHALL check a request under `/api` in this order: the path can be decoded, an
+The server SHALL check a request under `/api` within `rest.md`'s request size limit in this
+order: the path can be decoded, an
 endpoint exists for the method and path, the things the path names exist, the query parameters
 are usable, the body can be read. The first check that fails decides the answer, and the
 `message` SHALL describe that cause rather than a generic one.

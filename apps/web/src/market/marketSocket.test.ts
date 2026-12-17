@@ -118,6 +118,20 @@ describe('reconnect with backoff and jitter', () => {
     }
   });
 
+  it('a server close with code 1001 gives reconnecting and then a new socket', () => {
+    const { socket } = setup(0);
+    socket.start();
+    FakeSocket.last.hello();
+    const count = FakeSocket.instances.length;
+    FakeSocket.last.serverClose(1001);
+    expect(socket.getState()).toBe('reconnecting');
+    vi.advanceTimersByTime(249);
+    expect(FakeSocket.instances).toHaveLength(count);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.instances).toHaveLength(count + 1);
+    socket.dispose();
+  });
+
   it('resets the delay after reaching live', () => {
     const { socket } = setup(1);
     socket.start();

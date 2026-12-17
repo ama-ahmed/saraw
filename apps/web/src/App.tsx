@@ -4,6 +4,7 @@ import { TooltipProvider } from '@/components/ui/tooltip.tsx';
 import { StockPage } from '@/detail/StockPage.tsx';
 import { initRouting } from '@/routing/entries.ts';
 import { useAppLocation } from '@/routing/location.ts';
+import { AppBoundary } from '@/screens/AppBoundary.tsx';
 import { Markets } from '@/screens/Markets.tsx';
 import { NotFound } from '@/screens/NotFound.tsx';
 import { Announcer } from '@/watchlist/announcer.tsx';
@@ -25,15 +26,17 @@ export function App() {
   return (
     <Router hook={useAppLocation}>
       <TooltipProvider>
-        <Switch>
-          <Route path="/">
-            <Markets />
-          </Route>
-          <Route path="/stocks/:symbol">{(params) => <StockRoute raw={params.symbol} />}</Route>
-          <Route>
-            <NotFound />
-          </Route>
-        </Switch>
+        <AppBoundary>
+          <Switch>
+            <Route path="/">
+              <Markets />
+            </Route>
+            <Route path="/stocks/:symbol">{(params) => <StockRoute raw={params.symbol} />}</Route>
+            <Route>
+              <NotFound />
+            </Route>
+          </Switch>
+        </AppBoundary>
         <Announcer />
       </TooltipProvider>
     </Router>

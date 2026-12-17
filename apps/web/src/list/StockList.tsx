@@ -262,7 +262,7 @@ const CardRow = memo(function CardRow({
           </span>
         </StockLink>
       </div>
-      <div className="shrink-0 text-right">
+      <div className="w-[11ch] shrink-0 text-right tabular-nums" data-slot="card-price">
         <div className="text-[15px] leading-5">
           <PriceValue symbol={stock.symbol} />
         </div>

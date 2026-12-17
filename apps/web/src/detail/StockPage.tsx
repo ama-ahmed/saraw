@@ -20,6 +20,7 @@ import { historyQuery } from './historyQuery.ts';
 import { LivePrice, PriceBlockEmpty } from './LivePrice.tsx';
 import { RangeTabs, readRange } from './RangeTabs.tsx';
 import { APP_STARTED_AT, resolveStock } from './resolveStock.ts';
+import { withParam } from './withParam.ts';
 
 const MAIN = 'mx-auto min-h-screen w-full max-w-[1120px] px-4 py-6 sm:px-8 sm:py-8';
 const H1 =
@@ -105,9 +106,7 @@ export function StockPage({ symbol }: { symbol: string }) {
   // An unusable `range` is removed from the address (replacing the entry).
   useEffect(() => {
     if (!dirty) return;
-    const params = new URLSearchParams(search);
-    params.delete('range');
-    const rest = params.toString();
+    const rest = withParam(search, 'range', null);
     navigate(`/stocks/${encodeURIComponent(symbol)}${rest ? `?${rest}` : ''}`, { replace: true });
   }, [dirty, search, symbol, navigate]);
 
@@ -167,9 +166,9 @@ export function StockPage({ symbol }: { symbol: string }) {
       range={range}
       history={history}
       onRange={(next) => {
-        const params = new URLSearchParams(search);
-        params.set('range', next);
-        navigate(`/stocks/${encodeURIComponent(symbol)}?${params.toString()}`, { replace: true });
+        navigate(`/stocks/${encodeURIComponent(symbol)}?${withParam(search, 'range', next)}`, {
+          replace: true,
+        });
       }}
     />
   );
