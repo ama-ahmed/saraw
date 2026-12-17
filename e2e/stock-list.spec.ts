@@ -58,9 +58,12 @@ async function visibleRows(page: Page): Promise<Array<{ index: number; symbol: s
 }
 
 /**
- * 'ok' when the symbols subscribed for the list are one run of rows, from one screen above the
- * visible rows to one screen below, in display order. One row of tolerance at each end, because
- * the page counts rows that are only partly in view.
+ * 'ok' when the symbols subscribed for the list are one run of rows in display order.
+ * 'exact': the run is the rows on screen plus as many rows again above and below. Rows on
+ * screen exclude those under the content above the list and under the sticky table header, so
+ * they are computed from the page: the list body's position, the header height, the row height.
+ * 'covers' (after a fast scroll, when the page keeps the window it set a moment earlier): the
+ * run holds every row on screen and reaches at most one screen of rows above and below them.
  */
 async function windowProblem(
   page: Page,
@@ -68,24 +71,23 @@ async function windowProblem(
   order: readonly string[],
   mode: 'exact' | 'covers' = 'exact',
 ) {
-  // The page's range is the rows overlapping a viewport-high stretch of the list, measured from
-  // where the list starts on the page. Rows hidden behind the heading above the list count.
   const geometry = await page.evaluate(() => {
     const body = document.querySelector('tbody, ul[aria-label="Stocks"]');
     const row = document.querySelector('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li');
     if (!body || !row) return null;
+    const head = document.querySelector('thead');
     return {
       top: body.getBoundingClientRect().top + window.scrollY,
       rowHeight: row.getBoundingClientRect().height,
+      sticky: head ? head.getBoundingClientRect().height : 0,
       scrollY: window.scrollY,
       height: window.innerHeight,
     };
   });
   if (!geometry) return 'no list';
-  const { top, rowHeight, scrollY, height } = geometry;
-  const from = Math.max(0, scrollY - top);
-  const first = Math.min(order.length - 1, Math.floor(from / rowHeight));
-  const last = Math.min(order.length - 1, Math.ceil((from + height) / rowHeight) - 1);
+  const { top, rowHeight, sticky, scrollY, height } = geometry;
+  const first = Math.max(0, Math.floor((scrollY + sticky - top) / rowHeight));
+  const last = Math.min(order.length - 1, Math.ceil((scrollY + height - top) / rowHeight) - 1);
   const screen = last - first + 1;
   const start = Math.max(0, first - screen);
   const end = Math.min(order.length - 1, last + screen);
@@ -97,20 +99,12 @@ async function windowProblem(
   const lo = have[0] as number;
   const hi = have.at(-1) as number;
   const contiguous = hi - lo + 1 === have.length;
-  if (contiguous && Math.abs(lo - start) <= 1 && Math.abs(hi - end) <= 1) return 'ok';
-  // After the rows stop inside the window that was set a moment earlier, the page keeps that
-  // window (it changes subscriptions only when the visible rows leave it). Then the window need
-  // only hold the visible rows, and stay within three screens.
-  if (
-    mode === 'covers' &&
-    contiguous &&
-    lo <= first &&
-    hi >= last &&
-    have.length <= 3 * screen + 3
-  ) {
-    return 'ok';
-  }
-  return `range ${first}-${last}, wanted ${start}-${end}, subscribed ${lo}-${hi} (${have.length} symbols, contiguous: ${contiguous})`;
+  const ok =
+    mode === 'exact'
+      ? contiguous && lo === start && hi === end
+      : contiguous && lo <= first && hi >= last && lo >= start && hi <= end;
+  if (ok) return 'ok';
+  return `${mode}: on screen ${first}-${last}, wanted ${start}-${end}, subscribed ${lo}-${hi} (${have.length} symbols, contiguous: ${contiguous})`;
 }
 
 async function waitForRows(page: Page) {
@@ -880,6 +874,8 @@ test.describe('Desktop table and phone cards', () => {
       await search(page).fill('BRK.B');
       const card = page.locator('ul[aria-label="Stocks"] > li').filter({ hasText: 'BRK.B' });
       await expect(card).toHaveCount(1);
+      // The price column's width sets the room left for the name, so measure once a price shows.
+      await expect(card.getByText(PRICE)).toBeVisible();
       const info = await card.evaluate((li) => {
         const name = li.querySelectorAll('div.truncate')[1] as HTMLElement;
         const style = getComputedStyle(name);

@@ -7,9 +7,37 @@ import type { VisibleRange } from './subscriptionWindow.ts';
 /** Rows rendered beyond the viewport. Subscriptions are decided separately. */
 const OVERSCAN = 4;
 
+export interface OnScreenInput {
+  scrollTop: number;
+  viewportHeight: number;
+  /** Page offset of the first row. */
+  scrollMargin: number;
+  /** Height of a sticky header that covers the top of the viewport. */
+  stickyHeight: number;
+  rowHeight: number;
+  count: number;
+}
+
+/**
+ * The rows actually on screen, from the scroll position and fixed row height: not those under
+ * the content above the list or under the sticky header. Null when none is on screen.
+ * No layout reads.
+ */
+export function onScreenRange(input: OnScreenInput): VisibleRange | null {
+  const { scrollTop, viewportHeight, scrollMargin, stickyHeight, rowHeight, count } = input;
+  if (count <= 0 || rowHeight <= 0) return null;
+  const first = Math.max(0, Math.floor((scrollTop + stickyHeight - scrollMargin) / rowHeight));
+  const last = Math.min(
+    count - 1,
+    Math.ceil((scrollTop + viewportHeight - scrollMargin) / rowHeight) - 1,
+  );
+  return last >= first ? { first, last } : null;
+}
+
 /** Where the rows start on the page, kept up to date when the page above them changes. */
-function useScrollMargin(bodyRef: RefObject<HTMLElement | null>): number {
-  const [margin, setMargin] = useState(0);
+/** Null until measured: no subscription window may be decided before the margin is known. */
+function useScrollMargin(bodyRef: RefObject<HTMLElement | null>): number | null {
+  const [margin, setMargin] = useState<number | null>(null);
   useLayoutEffect(() => {
     const element = bodyRef.current;
     if (!element) return;
@@ -34,8 +62,10 @@ export function useListVirtualizer(
   rows: readonly Stock[],
   rowHeight: number,
   bodyRef: RefObject<HTMLElement | null>,
+  stickyHeight = 0,
 ) {
-  const scrollMargin = useScrollMargin(bodyRef);
+  const measuredMargin = useScrollMargin(bodyRef);
+  const scrollMargin = measuredMargin ?? 0;
   const estimateSize = useCallback(() => rowHeight, [rowHeight]);
   const getItemKey = useCallback((index: number) => rows[index]?.symbol ?? index, [rows]);
   const virtualizer = useWindowVirtualizer({
@@ -60,14 +90,26 @@ export function useListVirtualizer(
     [],
   );
 
-  const startIndex = virtualizer.range?.startIndex;
-  const endIndex = virtualizer.range?.endIndex;
+  const hasOffset = virtualizer.scrollOffset ?? 0;
+  const onScreen =
+    measuredMargin === null
+      ? null
+      : onScreenRange({
+          scrollTop: hasOffset,
+          viewportHeight: virtualizer.scrollRect?.height ?? window.innerHeight,
+          scrollMargin,
+          stickyHeight,
+          rowHeight,
+          count: rows.length,
+        });
+  const firstOnScreen = onScreen?.first;
+  const lastOnScreen = onScreen?.last;
   const visible = useMemo<VisibleRange | null>(
     () =>
-      startIndex === undefined || endIndex === undefined
+      firstOnScreen === undefined || lastOnScreen === undefined
         ? null
-        : { first: startIndex, last: endIndex },
-    [startIndex, endIndex],
+        : { first: firstOnScreen, last: lastOnScreen },
+    [firstOnScreen, lastOnScreen],
   );
 
   return { items, paddingTop, paddingBottom, scrollState, visible };

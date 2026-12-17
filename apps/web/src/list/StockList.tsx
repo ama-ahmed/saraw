@@ -12,6 +12,8 @@ import { useIsDesktop } from './useIsDesktop.ts';
 import { useListVirtualizer } from './useListVirtualizer.ts';
 
 export const TABLE_ROW_HEIGHT = 60;
+/** The sticky header is `h-10`. Rows under it are not visible. */
+export const TABLE_HEADER_HEIGHT = 40;
 export const CARD_HEIGHT = 68;
 
 export interface StockListProps {
@@ -154,6 +156,7 @@ function DesktopTable({ rows, symbols, sort, onSort }: StockListProps) {
     rows,
     TABLE_ROW_HEIGHT,
     bodyRef,
+    TABLE_HEADER_HEIGHT,
   );
   useSubscriptionWindow(symbols, visible);
 

@@ -37,7 +37,7 @@ export const PriceValue = memo(function PriceValue({ symbol }: { symbol: string 
   );
 });
 
-/** Change or change percent, with sign, icon and color. The direction comes from `change`. */
+/** Change or change percent, with sign, icon and color. Each takes its direction from its own value as shown. */
 export const ChangeValue = memo(function ChangeValue({
   symbol,
   kind,
@@ -47,9 +47,9 @@ export const ChangeValue = memo(function ChangeValue({
 }) {
   probeRender(kind === 'change' ? 'ChangeValue' : 'PercentValue', symbol);
   const quote = useQuote(symbol, { retain: false });
-  const dir = direction(quote?.change);
-  const text =
-    kind === 'change' ? formatChange(quote?.change) : formatChangePercent(quote?.changePercent);
+  const value = kind === 'change' ? quote?.change : quote?.changePercent;
+  const dir = direction(value);
+  const text = kind === 'change' ? formatChange(value) : formatChangePercent(value);
   return (
     <span
       className={cn(

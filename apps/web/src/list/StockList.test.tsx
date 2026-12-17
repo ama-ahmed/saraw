@@ -179,4 +179,12 @@ describe('Up and down shown three ways', () => {
       expect(cell.className).toContain('text-muted-foreground');
     }
   });
+
+  it('each cell takes its direction from its own value as shown', async () => {
+    const cells = await withChange(-0.01, -0.004);
+    expect(cells.map((c) => c.textContent)).toEqual(['−0.01', '0.00%']);
+    expect(cells[0]?.className).toContain('text-loss');
+    expect(cells[1]?.className).toContain('text-muted-foreground');
+    expect(cells[1]?.querySelector('svg')).toBeNull();
+  });
 });

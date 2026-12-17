@@ -2,16 +2,17 @@ import { defineConfig, devices } from '@playwright/test';
 
 // The tests run their own copies of both apps on their own ports, so they never touch the
 // servers a developer runs on 8080 and 5173. `reuseExistingServer: false` and `--strictPort`
-// make a busy port fail loudly instead of testing someone else's server. `--bypass-lock` is
-// needed because Vite 8 refuses a second dev server in the same project, and a developer's
-// `pnpm dev` on 5173 holds that lock.
+// make a busy port fail loudly instead of testing someone else's server. Vite 8 refuses a
+// second dev server that shares a cache directory (its lock is `cacheDir/lock`), and a
+// developer's `pnpm dev` on 5173 holds the default one, so the 5180 server gets its own
+// through `DEV_CACHE_DIR` (relative to `apps/web`).
 const HOST = '127.0.0.1';
 const root = new URL('..', import.meta.url).pathname;
 
 const api = (port: number, extra = '') =>
   `PORT=${port} HOST=${HOST} ${extra} pnpm --filter @app/server start`.replace(/\s+/g, ' ');
 const dev = (apiPort: number, port: number) =>
-  `API_PROXY_TARGET=http://${HOST}:${apiPort} pnpm --filter @app/web exec vite --host ${HOST} --port ${port} --strictPort --bypass-lock`;
+  `DEV_CACHE_DIR=node_modules/.vite-e2e API_PROXY_TARGET=http://${HOST}:${apiPort} pnpm --filter @app/web exec vite --host ${HOST} --port ${port} --strictPort`;
 const preview = (apiPort: number, port: number) =>
   `pnpm --filter @app/web build && API_PROXY_TARGET=http://${HOST}:${apiPort} pnpm --filter @app/web exec vite preview --host ${HOST} --port ${port} --strictPort`;
 

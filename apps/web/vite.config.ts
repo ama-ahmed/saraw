@@ -11,6 +11,14 @@ export function proxyTarget(value: string | undefined): string {
   return value && value.trim() !== '' ? value : DEFAULT_API_PROXY_TARGET;
 }
 
+/**
+ * Vite's cache folder, which also holds its process lock. Unset or empty gives Vite's default.
+ * A second dev server (for example Playwright's) sets its own to run next to the first.
+ */
+export function devCacheDir(value: string | undefined): string | undefined {
+  return value && value.trim() !== '' ? value : undefined;
+}
+
 const target = proxyTarget(process.env.API_PROXY_TARGET);
 const proxy = {
   '/api': target,
@@ -22,6 +30,7 @@ const pkg = JSON.parse(
 ) as { version: string };
 
 export default defineConfig({
+  cacheDir: devCacheDir(process.env.DEV_CACHE_DIR),
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
