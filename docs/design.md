@@ -1,0 +1,288 @@
+# Design
+
+The look and the rules for every screen of the Mini Trading App. Feature 2 (the live stock list)
+is the first screen; the detail page and the watchlist follow these rules too.
+
+- Mockup: [design/mockup.html](design/mockup.html) (open in a browser; `?state=` picks a state:
+  `live`, `loading`, `empty`, `error`, `reconnecting`, `offline`, `outdated`; `?stats=0` hides
+  the stats panel). Phone views side by side: [design/phone-board.html](design/phone-board.html).
+- Screenshots: [design/screens/](design/screens/).
+
+## Who it is for, and the job
+
+People who invest from their phone and sometimes from a laptop: they want to see how their
+stocks are doing at a glance and find one quickly. The screen's job is **scan, then find**:
+a calm list where the numbers are easy to read and the live movement is visible without being
+noisy. A second audience is the reviewer of this take-home, who wants to push the list hard
+(5,000 rows, 60 updates a second) and see that it holds up: the tick-rate control and the stats
+panel are for them.
+
+## Tone
+
+Taken from Sarwa's public website, for tone only (no logo, name, colors or other brand assets):
+short plain sentences, the reader addressed as "you", numbers stated plainly, risk and errors
+said directly. In this app:
+
+- Sentence case everywhere. No all-caps labels, no exclamation marks.
+- Say what happened and what to do: "Couldn't load the stock list. The server didn't answer.
+  Check that it's running, then try again." Errors do not apologize.
+- Name things the way an investor would: "Updates per second", not "tick rate";
+  "Simulated prices", not "mock data".
+
+## Principles
+
+1. **The numbers are the content.** Prices are the heaviest text on the screen, always in
+   tabular figures, right-aligned, so a column can be read top to bottom.
+2. **Color is never the only signal.** Up and down carry a sign and an icon as well as color;
+   connection states carry a word as well as a dot.
+3. **One place for color: the letter avatars.** Each sector has its own soft tint, which gives
+   the list rhythm. Everything else is ink on white, with green and red reserved for change.
+4. **Movement only where something changed.** The price flash is the only motion that is not
+   started by the user, and it stops for reduced motion, while disconnected and during fast
+   scrolling.
+5. **Never a blank screen.** Loading shows the shape of the list; a lost connection keeps the
+   last prices and says so.
+
+## Color
+
+| Token | Hex | Use | Contrast |
+|---|---|---|---|
+| `paper` | `#F5F7F8` | Page background | |
+| `surface` | `#FFFFFF` | The list, inputs, chips | |
+| `ink` | `#132330` | Text, prices, the stats panel background | 16.0:1 on surface |
+| `ink-muted` | `#566573` | Company names, sector, labels, placeholders | 6.0:1 on surface, 5.5:1 on paper |
+| `line` | `#E2E7EA` | Row dividers, card and chip borders | |
+| `line-strong` | `#CDD5DA` | Input and button borders | |
+| `accent` | `#2251B8` | Primary buttons, focus ring, selected sort | 7.2:1 on surface |
+| `gain` | `#0B7A4B` | Up: text, icon, live dot | 5.4:1 on surface |
+| `gain-tint` | `#E3F6EC` | Up flash background | gain text on it 4.8:1 |
+| `loss` | `#C23A2E` | Down: text, icon | 5.3:1 on surface |
+| `loss-tint` | `#FDECEA` | Down flash background | loss text on it 4.7:1 |
+| `warn` / `warn-tint` | `#7A4F00` / `#FFF4DB` | Reconnecting banner | 6.5:1 |
+| `skeleton` | `#E9EDF0` | Loading placeholders | |
+
+Light theme only for now. Every text color meets WCAG AA (4.5:1) on the background it sits on,
+including during a flash.
+
+### Sector tints (letter avatars)
+
+The letter is drawn in the deep tone on the tint; every pair is above 5.5:1.
+
+| Sector | Tint | Letter |
+|---|---|---|
+| Technology | `#E4EBFB` | `#2443A0` |
+| Communication Services | `#EFE6FA` | `#6531A8` |
+| Consumer Discretionary | `#FCE8F0` | `#A3245C` |
+| Consumer Staples | `#FFF0DD` | `#8F4F00` |
+| Financials | `#E2F1F5` | `#0F5F73` |
+| Health Care | `#E3F4F1` | `#116254` |
+| Industrials | `#ECEEF1` | `#3D4A57` |
+| Energy | `#FFF5CC` | `#7A5B00` |
+| Utilities | `#E8F0E0` | `#46612A` |
+| Real Estate | `#F6E9E1` | `#8A4524` |
+| Materials | `#EEEAE4` | `#5E5246` |
+| Any other sector | `#ECEEF1` | `#3D4A57` |
+
+## Type
+
+One family: the system UI font (`system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+Roboto, sans-serif`; SF Pro on Apple devices). Why not a web font: no download, no layout shift
+while it loads, and SF Pro and Segoe UI both have proper tabular figures, which matter more on
+this screen than a distinctive face. The character comes from weight and size instead.
+
+| Role | Size / line height | Weight | Notes |
+|---|---|---|---|
+| Page title ("Markets") | 32/38 (phone 26/32) | 700 | Letter spacing -0.02em |
+| Empty and error headings | 18/26 | 700 | |
+| Body, inputs, buttons | 15/22 (buttons 14) | 400 (buttons 600) | |
+| Symbol | 15/20 | 650 | |
+| Price | 15/20 | 650 | Tabular figures |
+| Change, change % | 15/20 (phone 13/18) | 600 | Tabular figures |
+| Company name, sector, labels | 13/18 to 14/20 | 400 | `ink-muted` |
+| Chips, stats panel | 13/20 | 600 | Stats values in tabular figures |
+
+**Every number uses `font-variant-numeric: tabular-nums`** (Tailwind `tabular-nums`): prices,
+changes, counts, the tick-rate buttons and the stats panel, so digits never jump as they change.
+
+## Numbers
+
+Formatters are created once at module level (`Intl.NumberFormat`, locale `en-US`).
+
+| Value | Format | Examples |
+|---|---|---|
+| Price | US dollars, 2 decimals, thousands separator | `$231.04`, `$4,512.30` |
+| Change | Sign, 2 decimals, no currency | `+1.24`, `−2.13`, `0.00` |
+| Change % | Sign, 2 decimals, `%` without a space | `+0.54%`, `−1.29%`, `0.00%` |
+| Counts | Thousands separator | `5,000 stocks`, `12 of 151 stocks` |
+| Missing or not a finite number | Em dash | `—` |
+
+The minus sign is the real minus `−` (U+2212), which lines up with `+` and is read as "minus"
+by screen readers. Zero has no sign and no icon.
+
+## Up and down
+
+| Direction | Color | Icon | Sign |
+|---|---|---|---|
+| Up (change > 0) | `gain` | Small filled triangle pointing up | `+` |
+| Down (change < 0) | `loss` | Small filled triangle pointing down | `−` |
+| Unchanged | `ink-muted` | none | none |
+
+The direction comes from `change`, and Change and Change % always agree. The price itself stays
+`ink`; only its flash is tinted. Icons are decorative (`aria-hidden`): the sign carries the
+meaning for screen readers.
+
+## Letter avatars
+
+A 36 px circle (40 px column on phone) with the first character of the symbol, 15 px bold, in the
+sector's colors. Decorative (`aria-hidden`), since the symbol is written next to it.
+
+## Layout
+
+Content width at most 1,120 px, centered, 32 px side padding (16 px on phone). The page scrolls,
+not an inner box, so the phone's address bar can collapse.
+
+### Desktop (640 px and wider): a table
+
+```
+Markets                                         (i) Simulated prices   (●) Live
+151 stocks
+
+[ Search by name or symbol        ]       Updates per second [1|10|30|60] [Stats]
+
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Symbol ▲                   Sector               Price     Change   Change %  │  sticky
+├──────────────────────────────────────────────────────────────────────────────┤
+│ (A) AAPL                   Technology         $231.04    ▲ +1.24   ▲ +0.54%  │  60 px
+│     Apple Inc.                                                               │
+│ (M) MSFT                   Technology         $413.07    ▼ −2.13   ▼ −0.51%  │
+│     Microsoft Corporation                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Columns: the stock (avatar, symbol, company name) 38 %, Sector 20 %, then Price, Change and
+  Change %, right-aligned. The first column's header reads "Symbol", the key it sorts by.
+- **Rows are exactly 60 px**: text never wraps (ellipsis instead), so the virtualizer can use a
+  fixed size.
+- The header row sticks to the top of the viewport while the page scrolls.
+- Sortable headers (Symbol, Sector) are buttons with an arrow for the current direction and
+  `aria-sort` on the header cell. The price columns are not sortable (see the proposal).
+
+### Phone (below 640 px): cards
+
+```
+Markets
+151 stocks
+(i) Simulated prices                    (●) Live
+[ Search by name or symbol                     ]
+[ Symbol, A to Z  v ]                    [Stats]
+Updates per second               [1|10|30|60]
+┌──────────────────────────────────────────────┐
+│ (A)  AAPL                          $231.04   │  68 px
+│      Apple Inc.                  ▲ +0.54%    │
+├──────────────────────────────────────────────┤
+│ (B)  BRK.B                         $458.90   │
+│      Berkshire Hathaway Inc. Cl…  ▼ −0.24%   │
+└──────────────────────────────────────────────┘
+```
+
+- One white surface with hairline dividers, not a separate floating card per stock.
+- **Cards are exactly 68 px**; the company name is cut with an ellipsis.
+- Sector and Change are left out on phone; sorting moves to a select ("Symbol, A to Z").
+- Everything works at 375 px wide without sideways scrolling.
+
+## Parts of the screen
+
+- **Title and count.** "Markets", then the number of stocks: `151 stocks`, or `12 of 151 stocks`
+  while a search is active.
+- **Simulated prices.** A quiet outlined chip with an info icon, always visible next to the
+  connection state. Its tooltip and accessible description: "Prices come from a simulator, not a
+  real market feed."
+- **Connection state.** A chip with a dot and a word, announced politely (`role="status"`):
+
+  | State | Dot | Word |
+  |---|---|---|
+  | `connecting` | Hollow, `ink-muted` | Connecting |
+  | `live` | `gain` | Live |
+  | `reconnecting` | Amber `#D08A00` | Reconnecting |
+  | `offline` | `ink-muted` | Offline |
+
+- **Search.** One input, label "Search stocks" (visually hidden), placeholder "Search by name or
+  symbol". Matches the symbol or the company name, ignoring case, as you type.
+- **Sort.** By symbol or by sector, A to Z or Z to A; stocks in the same sector keep symbol
+  order. Desktop: the Symbol and Sector header buttons; clicking the active one reverses it.
+  Phone: a select with "Symbol, A to Z", "Symbol, Z to A", "Sector, A to Z", "Sector, Z to A".
+  Default: symbol A to Z. Company names are found with search rather than sorted.
+- **Updates per second.** A segmented control (radio group) with 1, 10, 30 and 60. The selected
+  option is the rate this connection asked for; it starts at the server's default (10).
+- **Stats.** A toggle button that shows a small dark panel fixed to the bottom right (a full-width
+  strip on phone) with frames per second, socket messages per second and rows updated per
+  second. Off by default, because it covers part of the list; the choice is kept for the browser
+  session.
+
+## States
+
+| State | What you see | Screenshot |
+|---|---|---|
+| Loading the list | "Loading stocks" under the title, 8 skeleton rows (or cards) in the list's shape, `aria-busy` on the list. Skeletons pulse gently, not at all for reduced motion | `desktop-loading.png`, phone board |
+| Live | Prices, the green Live chip, flashes on change | `desktop-live.png`, phone board |
+| No price yet for a row | Em dash in Price, Change and Change %, until the snapshot arrives | |
+| No search results | "No stocks match "zzz"", "Try a symbol like AAPL or part of a company name.", button "Clear search" | `desktop-empty.png`, phone board |
+| List failed to load | "Couldn't load the stock list", "The server didn't answer. Check that it's running, then try again.", primary button "Try again". The rest of the page keeps working | `desktop-error.png` |
+| Reconnecting | Amber banner under the header: "**Reconnecting to live prices.** You're seeing the last prices received." Prices stay, flashes stop | `desktop-reconnecting.png` |
+| Offline (browser) | Grey banner: "**You're offline.** Prices will update when your connection is back." Prices stay, flashes stop | phone board |
+| Page out of date (server refused the version) | Grey banner: "**This page is out of date.** Reload it to keep getting prices." with a "Reload" button | `desktop-outdated.png` |
+| Offline before the list ever loaded | The error state, with the offline banner above it | |
+
+A cached list (see decision 0008) shows at once, even while offline; the live state then comes
+from the connection chip, never from the list.
+
+## Motion: the price flash
+
+- When a row's price changes while it is on screen, its price cell gets a short background
+  flash: `gain-tint` for up, `loss-tint` for down, fading to transparent over 700 ms (ease-out).
+- Done with the Web Animations API on the cell element from a ref, never with React state.
+  A new change restarts the animation instead of stacking.
+- Skipped when `prefers-reduced-motion: reduce` is set, when the connection is not `live`, and
+  while the list is scrolling fast. Rows that scroll into view do not flash for their first value.
+
+## Accessibility
+
+- The desktop list is a real table (`<table>`, `<th scope="col">`). Because it is virtualized,
+  the table carries `aria-rowcount` (all rows plus the header) and each rendered row its
+  `aria-rowindex`. On phone the cards are a list (`<ul>`/`<li>`) with each item's text readable
+  in order: symbol, company, price, change.
+- Prices are not live regions: announcing 60 updates a second would make the page unusable with
+  a screen reader. The connection chip is the only live region (polite).
+- Keyboard: Tab reaches search, sort, the updates control (arrow keys move inside it), the stats
+  toggle and the retry buttons. Focus is always visible: a 2 px `accent` outline with 2 px
+  offset.
+- Touch targets at least 40 px high on phone.
+- Zero serious or critical axe violations at 1280 x 800 and 375 x 812, in the live, loading,
+  empty and error states.
+
+## How this maps to shadcn/ui and Tailwind
+
+Set in the web app's global stylesheet as shadcn theme variables, so shadcn components pick them
+up without overrides:
+
+| shadcn variable | Value |
+|---|---|
+| `--background` | paper |
+| `--foreground` | ink |
+| `--card`, `--popover`, `--input` background | surface |
+| `--muted`, `--muted-foreground` | `#E8ECEF`, ink-muted |
+| `--border`, `--input` | line, line-strong |
+| `--primary`, `--primary-foreground` | accent, white |
+| `--ring` | accent |
+| `--destructive` | loss |
+| `--radius` | 10 px (cards and the list surface 16 px, chips fully round) |
+
+Extra variables for this app: `--gain`, `--gain-tint`, `--loss`, `--loss-tint`, `--warn`,
+`--warn-tint`, and one tint/letter pair per sector. shadcn components used on this screen:
+`Input`, `Button`, `ToggleGroup` (updates per second), `Select` (phone sort), `Badge` (chips),
+`Skeleton`, `Alert` (banners), `Tooltip` (simulated prices), `Table`.
+
+## Not in this design yet
+
+Dark theme; the stock detail page and its chart (feature 3); the watchlist (feature 4); rows
+linking to the detail page arrive with feature 3.

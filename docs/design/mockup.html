@@ -1,0 +1,352 @@
+<!doctype html>
+<!--
+  Static mockup of the stock list (feature 2), for design approval and as a visual reference
+  for docs/design.md. Not app code. Open it in a browser; pick a state with ?state=:
+  live (default), loading, empty, error, reconnecting, offline, outdated. ?stats=0 hides the
+  stats panel. The layout switches to phone cards below 640 px.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Markets (mockup)</title>
+    <style>
+      :root {
+        --paper: #f5f7f8;
+        --surface: #ffffff;
+        --ink: #132330;
+        --ink-muted: #566573;
+        --line: #e2e7ea;
+        --line-strong: #cdd5da;
+        --accent: #2251b8;
+        --accent-tint: #e8eefb;
+        --gain: #0b7a4b;
+        --gain-tint: #e3f6ec;
+        --loss: #c23a2e;
+        --loss-tint: #fdecea;
+        --warn: #7a4f00;
+        --warn-tint: #fff4db;
+        --skeleton: #e9edf0;
+        --radius-lg: 16px;
+        --radius-md: 10px;
+        --radius-sm: 8px;
+        --font: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
+          Arial, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html { background: var(--paper); color: var(--ink); font-family: var(--font); }
+      body { margin: 0; font-size: 15px; line-height: 22px; -webkit-font-smoothing: antialiased; }
+      .num { font-variant-numeric: tabular-nums; }
+      [hidden] { display: none !important; }
+      .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      button, input, select { font: inherit; color: inherit; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+      .page { max-width: 1120px; margin: 0 auto; padding: 32px 32px 96px; }
+
+      /* Header */
+      .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+      h1 { margin: 0; font-size: 32px; line-height: 38px; font-weight: 700; letter-spacing: -0.02em; }
+      .count { margin: 4px 0 0; color: var(--ink-muted); }
+      .meta { display: flex; align-items: center; gap: 8px; }
+      .sim { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px;
+             background: var(--surface); border: 1px solid var(--line); color: var(--ink-muted); font-size: 13px; }
+      .conn { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: 999px;
+              font-size: 13px; font-weight: 600; background: var(--surface); border: 1px solid var(--line); }
+      .dot { width: 8px; height: 8px; border-radius: 50%; }
+      .conn[data-state='live'] .dot { background: var(--gain); }
+      .conn[data-state='connecting'] .dot { background: transparent; border: 2px solid var(--ink-muted); }
+      .conn[data-state='reconnecting'] .dot { background: #d08a00; }
+      .conn[data-state='offline'] .dot { background: var(--ink-muted); }
+
+      /* Banner for non-live states */
+      .banner { display: flex; align-items: center; gap: 12px; margin-top: 20px; padding: 12px 16px; border-radius: var(--radius-md);
+                font-size: 14px; }
+      .banner[data-tone='warn'] { background: var(--warn-tint); color: var(--warn); }
+      .banner[data-tone='quiet'] { background: #eceff2; color: var(--ink); }
+      .banner p { margin: 0; flex: 1; }
+      .banner strong { font-weight: 600; }
+
+      /* Toolbar */
+      .toolbar { display: flex; align-items: center; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
+      .search { position: relative; flex: 1 1 320px; max-width: 420px; }
+      .search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ink-muted); }
+      .search input { width: 100%; height: 40px; padding: 0 12px 0 38px; border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+                      background: var(--surface); }
+      .search input::placeholder { color: var(--ink-muted); }
+      .spacer { flex: 1; }
+      .rate { display: inline-flex; align-items: center; gap: 10px; }
+      .rate-label { color: var(--ink-muted); font-size: 14px; }
+      .seg { display: inline-flex; padding: 3px; border-radius: var(--radius-md); background: #e8ecef; }
+      .seg button { min-width: 40px; height: 32px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; cursor: pointer;
+                    font-size: 14px; font-weight: 600; color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+      .seg button[aria-checked='true'] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(19, 35, 48, 0.12); }
+      .btn { height: 40px; padding: 0 14px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--surface);
+             font-size: 14px; font-weight: 600; cursor: pointer; }
+      .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+      .sort-select { display: none; }
+
+      /* List surface */
+      .list { margin-top: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+      table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+      thead th { position: sticky; top: 0; height: 44px; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+                 font-size: 13px; font-weight: 600; color: var(--ink-muted); text-align: left; }
+      th.r, td.r { text-align: right; }
+      th button { all: unset; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; border-radius: 4px; }
+      th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      th[aria-sort] button { color: var(--ink); }
+      col.c-company { width: 38%; }
+      col.c-sector { width: 20%; }
+      tbody tr { height: 60px; border-bottom: 1px solid var(--line); }
+      tbody tr:last-child { border-bottom: 0; }
+      td { padding: 0 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .company { display: flex; align-items: center; gap: 12px; min-width: 0; }
+      .avatar { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+                font-size: 15px; font-weight: 700; }
+      .names { min-width: 0; }
+      .sym { display: block; font-weight: 650; font-size: 15px; line-height: 20px; }
+      .name { display: block; color: var(--ink-muted); font-size: 13px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; }
+      .sector { color: var(--ink-muted); font-size: 14px; }
+      .price { font-weight: 650; font-variant-numeric: tabular-nums; }
+      .price span { display: inline-block; padding: 2px 6px; margin-right: -6px; border-radius: 6px; }
+      .price span.flash-up { background: var(--gain-tint); }
+      .price span.flash-down { background: var(--loss-tint); }
+      .chg { font-variant-numeric: tabular-nums; font-weight: 600; }
+      .chg svg { vertical-align: -1px; margin-right: 4px; }
+      .up { color: var(--gain); }
+      .down { color: var(--loss); }
+      .flat { color: var(--ink-muted); }
+
+      /* Sector tints for letter avatars: background tint, letter in the deep tone */
+      .s-tech { background: #e4ebfb; color: #2443a0; }
+      .s-comm { background: #efe6fa; color: #6531a8; }
+      .s-disc { background: #fce8f0; color: #a3245c; }
+      .s-stap { background: #fff0dd; color: #8f4f00; }
+      .s-fin { background: #e2f1f5; color: #0f5f73; }
+      .s-health { background: #e3f4f1; color: #116254; }
+      .s-ind { background: #eceef1; color: #3d4a57; }
+      .s-energy { background: #fff5cc; color: #7a5b00; }
+      .s-util { background: #e8f0e0; color: #46612a; }
+      .s-real { background: #f6e9e1; color: #8a4524; }
+      .s-mat { background: #eeeae4; color: #5e5246; }
+
+      /* Skeleton */
+      .sk { display: block; background: var(--skeleton); border-radius: 6px; }
+      .sk-circle { width: 36px; height: 36px; border-radius: 50%; }
+      @media (prefers-reduced-motion: no-preference) {
+        .sk { animation: pulse 1.6s ease-in-out infinite; }
+        @keyframes pulse { 50% { opacity: 0.55; } }
+      }
+
+      /* Empty and error */
+      .message { display: grid; justify-items: center; gap: 8px; padding: 72px 24px; text-align: center; }
+      .message h2 { margin: 0; font-size: 18px; line-height: 26px; }
+      .message p { margin: 0 0 8px; color: var(--ink-muted); max-width: 44ch; }
+
+      /* Stats panel */
+      .stats { position: fixed; right: 24px; bottom: 24px; width: 200px; padding: 12px 14px; border-radius: var(--radius-md);
+               background: var(--ink); color: #fff; font-size: 13px; line-height: 20px; box-shadow: 0 8px 24px rgba(19, 35, 48, 0.24); }
+      .stats h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #b8c4cc; }
+      .stats dl { margin: 0; display: grid; grid-template-columns: 1fr auto; row-gap: 2px; }
+      .stats dt { color: #d5dde2; }
+      .stats dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+
+      /* Phone: cards instead of the table */
+      .cards { display: none; list-style: none; margin: 0; padding: 0; }
+      .card { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; column-gap: 12px; height: 68px;
+              padding: 0 16px; border-bottom: 1px solid var(--line); }
+      .card:last-child { border-bottom: 0; }
+      .card .names { overflow: hidden; }
+      .card .name { white-space: nowrap; }
+      .card .right { text-align: right; white-space: nowrap; }
+      .card .chg { font-size: 13px; line-height: 18px; }
+
+      @media (max-width: 639px) {
+        .page { padding: 20px 16px 120px; }
+        h1 { font-size: 26px; line-height: 32px; }
+        .top { align-items: flex-start; }
+        .meta { width: 100%; justify-content: space-between; }
+        .toolbar { gap: 10px; margin-top: 16px; }
+        .search { flex-basis: 100%; max-width: none; }
+        .sort-select { display: block; height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+                       background: var(--surface); font-size: 14px; }
+        .spacer { display: none; }
+        .sort-select { order: 1; }
+        .stats-toggle { order: 2; margin-left: auto; }
+        .rate { order: 3; width: 100%; justify-content: space-between; }
+        table { display: none; }
+        .cards { display: block; }
+        .stats { left: 16px; right: 16px; bottom: 16px; width: auto; display: grid; grid-template-columns: auto 1fr; column-gap: 16px; align-items: center; }
+        .stats h2 { margin: 0; }
+        .stats dl { grid-template-columns: repeat(3, auto); column-gap: 12px; justify-content: end; }
+        .stats dt { font-size: 11px; line-height: 14px; grid-row: 2; text-align: right; }
+        .stats dd { grid-row: 1; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="top">
+        <div>
+          <h1>Markets</h1>
+          <p class="count num" id="count">151 stocks</p>
+        </div>
+        <div class="meta">
+          <span class="sim" title="Prices come from a simulator, not a real market feed.">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+            Simulated prices
+          </span>
+          <span class="conn" id="conn" role="status" data-state="live"><span class="dot" aria-hidden="true"></span><span id="conn-text">Live</span></span>
+        </div>
+      </header>
+
+      <div id="banner"></div>
+
+      <div class="toolbar">
+        <label class="search">
+          <span class="sr-only">Search stocks</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="search" type="search" placeholder="Search by name or symbol" autocomplete="off" />
+        </label>
+        <select class="sort-select" aria-label="Sort stocks">
+          <option>Symbol, A to Z</option>
+          <option>Symbol, Z to A</option>
+          <option>Sector, A to Z</option>
+          <option>Sector, Z to A</option>
+        </select>
+        <span class="spacer"></span>
+        <div class="rate">
+          <span class="rate-label" id="rate-label">Updates per second</span>
+          <div class="seg" role="radiogroup" aria-labelledby="rate-label">
+            <button role="radio" aria-checked="false">1</button>
+            <button role="radio" aria-checked="true">10</button>
+            <button role="radio" aria-checked="false">30</button>
+            <button role="radio" aria-checked="false">60</button>
+          </div>
+        </div>
+        <button class="btn stats-toggle" aria-pressed="true">Stats</button>
+      </div>
+
+      <section class="list" aria-label="Stocks" id="list"></section>
+    </div>
+
+    <aside class="stats" id="stats" aria-label="Performance stats">
+      <h2>Stats</h2>
+      <dl>
+        <dt>Frames/s</dt><dd>118</dd>
+        <dt>Messages/s</dt><dd>10</dd>
+        <dt>Rows updated/s</dt><dd>142</dd>
+      </dl>
+    </aside>
+
+    <script>
+      const SECTOR = {
+        Technology: 's-tech', 'Communication Services': 's-comm', 'Consumer Discretionary': 's-disc',
+        'Consumer Staples': 's-stap', Financials: 's-fin', 'Health Care': 's-health', Industrials: 's-ind',
+        Energy: 's-energy', Utilities: 's-util', 'Real Estate': 's-real', Materials: 's-mat',
+      };
+      // symbol, name, sector, price, change, changePercent, flash
+      const ROWS = [
+        ['AAPL', 'Apple Inc.', 'Technology', 231.04, 1.24, 0.54, 'up'],
+        ['AMZN', 'Amazon.com, Inc.', 'Consumer Discretionary', 201.37, 1.37, 0.69],
+        ['BRK.B', 'Berkshire Hathaway Inc. Class B', 'Financials', 458.9, -1.1, -0.24],
+        ['CAT', 'Caterpillar Inc.', 'Industrials', 382.64, 2.64, 0.69],
+        ['GOOGL', 'Alphabet Inc.', 'Communication Services', 175.0, 0, 0],
+        ['JNJ', 'Johnson & Johnson', 'Health Care', 154.58, -0.42, -0.27],
+        ['JPM', 'JPMorgan Chase & Co.', 'Financials', 231.12, 1.12, 0.49],
+        ['KO', 'The Coca-Cola Company', 'Consumer Staples', 62.81, -0.19, -0.3, 'down'],
+        ['LIN', 'Linde plc', 'Materials', 468.2, -1.8, -0.38],
+        ['META', 'Meta Platforms', 'Communication Services', 574.18, -5.82, -1.0],
+        ['MSFT', 'Microsoft Corporation', 'Technology', 413.07, -2.13, -0.51],
+        ['NEE', 'NextEra Energy', 'Utilities', 79.65, -0.35, -0.44],
+        ['NVDA', 'NVIDIA Corporation', 'Technology', 138.92, 2.52, 1.85, 'up'],
+        ['PLD', 'Prologis, Inc.', 'Real Estate', 125.3, 0.3, 0.24],
+        ['TSLA', 'Tesla, Inc.', 'Consumer Discretionary', 248.06, -3.24, -1.29],
+        ['XOM', 'Exxon Mobil Corporation', 'Energy', 115.85, 0.85, 0.74],
+      ];
+
+      const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+      const two = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const MINUS = '−';
+      const signed = (n, suffix = '') => (n > 0 ? '+' : n < 0 ? MINUS : '') + two.format(Math.abs(n)) + suffix;
+      const dir = (n) => (n > 0 ? 'up' : n < 0 ? 'down' : 'flat');
+      const ICON = {
+        up: '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1.5 9 8.5H1z" fill="currentColor"/></svg>',
+        down: '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 8.5 1 1.5h8z" fill="currentColor"/></svg>',
+        flat: '',
+      };
+      const change = (n, suffix) => `<span class="chg ${dir(n)}">${ICON[dir(n)]}${signed(n, suffix)}</span>`;
+      const avatar = (sym, sector) => `<span class="avatar ${SECTOR[sector]}" aria-hidden="true">${sym[0]}</span>`;
+
+      function tableRow([sym, name, sector, price, chg, pct, flash]) {
+        return `<tr>
+          <td><div class="company">${avatar(sym, sector)}<span class="names"><span class="sym">${sym}</span><span class="name">${name}</span></span></div></td>
+          <td class="sector">${sector}</td>
+          <td class="r price"><span class="${flash ? `flash-${flash}` : ''}">${usd.format(price)}</span></td>
+          <td class="r">${change(chg)}</td>
+          <td class="r">${change(pct, '%')}</td>
+        </tr>`;
+      }
+      function card([sym, name, sector, price, chg, pct, flash]) {
+        return `<li class="card">${avatar(sym, sector)}
+          <span class="names"><span class="sym">${sym}</span><span class="name">${name}</span></span>
+          <span class="right"><span class="price"><span class="${flash ? `flash-${flash}` : ''}">${usd.format(price)}</span></span><br>${change(pct, '%')}</span>
+        </li>`;
+      }
+      const head = `<colgroup><col class="c-company"><col class="c-sector"><col><col><col></colgroup>
+        <thead><tr>
+          <th scope="col" aria-sort="ascending"><button>Symbol <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5 10 8H2z" fill="currentColor"/></svg></button></th>
+          <th scope="col"><button>Sector</button></th>
+          <th scope="col" class="r">Price</th>
+          <th scope="col" class="r">Change</th>
+          <th scope="col" class="r">Change %</th>
+        </tr></thead>`;
+      const skeletonRow = () => `<tr><td><div class="company"><span class="sk sk-circle"></span><span class="names"><span class="sk" style="width:56px;height:14px;margin-bottom:6px"></span><span class="sk" style="width:140px;height:12px"></span></span></div></td>
+          <td><span class="sk" style="width:110px;height:12px"></span></td><td class="r"><span class="sk" style="width:72px;height:14px;margin-left:auto"></span></td>
+          <td class="r"><span class="sk" style="width:52px;height:14px;margin-left:auto"></span></td><td class="r"><span class="sk" style="width:56px;height:14px;margin-left:auto"></span></td></tr>`;
+      const skeletonCard = () => `<li class="card"><span class="sk sk-circle"></span><span><span class="sk" style="width:56px;height:14px;margin-bottom:6px"></span><span class="sk" style="width:120px;height:12px"></span></span><span><span class="sk" style="width:70px;height:14px;margin-bottom:6px"></span><span class="sk" style="width:52px;height:12px;margin-left:auto"></span></span></li>`;
+
+      const params = new URLSearchParams(location.search);
+      const state = params.get('state') || 'live';
+      if (params.get('stats') === '0') document.getElementById('stats').hidden = true;
+      const list = document.getElementById('list');
+      const banner = document.getElementById('banner');
+      const conn = document.getElementById('conn');
+      const setConn = (s, text) => { conn.dataset.state = s; document.getElementById('conn-text').textContent = text; };
+
+      function rows(data) {
+        return `<table>${head}<tbody>${data.map(tableRow).join('')}</tbody></table><ul class="cards">${data.map(card).join('')}</ul>`;
+      }
+
+      if (state === 'loading') {
+        setConn('connecting', 'Connecting');
+        document.getElementById('count').textContent = 'Loading stocks';
+        list.setAttribute('aria-busy', 'true');
+        list.innerHTML = `<table>${head}<tbody>${Array.from({ length: 8 }, skeletonRow).join('')}</tbody></table><ul class="cards">${Array.from({ length: 8 }, skeletonCard).join('')}</ul>`;
+      } else if (state === 'empty') {
+        document.getElementById('search').value = 'zzz';
+        document.getElementById('count').textContent = '0 of 151 stocks';
+        list.innerHTML = `<div class="message"><h2>No stocks match “zzz”</h2><p>Try a symbol like AAPL or part of a company name.</p><button class="btn">Clear search</button></div>`;
+      } else if (state === 'error') {
+        setConn('reconnecting', 'Reconnecting');
+        document.getElementById('count').textContent = 'Stocks not loaded';
+        list.innerHTML = `<div class="message"><h2>Couldn’t load the stock list</h2><p>The server didn’t answer. Check that it’s running, then try again.</p><button class="btn btn-primary">Try again</button></div>`;
+      } else {
+        list.innerHTML = rows(ROWS);
+        if (state === 'reconnecting') {
+          setConn('reconnecting', 'Reconnecting');
+          banner.innerHTML = `<div class="banner" data-tone="warn" role="status"><p><strong>Reconnecting to live prices.</strong> You’re seeing the last prices received.</p></div>`;
+          list.querySelectorAll('.flash-up,.flash-down').forEach((e) => (e.className = ''));
+        } else if (state === 'offline') {
+          setConn('offline', 'Offline');
+          banner.innerHTML = `<div class="banner" data-tone="quiet" role="status"><p><strong>You’re offline.</strong> Prices will update when your connection is back.</p></div>`;
+          list.querySelectorAll('.flash-up,.flash-down').forEach((e) => (e.className = ''));
+        } else if (state === 'outdated') {
+          setConn('offline', 'Offline');
+          banner.innerHTML = `<div class="banner" data-tone="quiet" role="status"><p><strong>This page is out of date.</strong> Reload it to keep getting prices.</p><button class="btn btn-primary">Reload</button></div>`;
+          list.querySelectorAll('.flash-up,.flash-down').forEach((e) => (e.className = ''));
+        }
+      }
+    </script>
+  </body>
+</html>

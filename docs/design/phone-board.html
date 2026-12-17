@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- Phone views of mockup.html side by side, each in a 375 x 812 frame. For screenshots only. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Markets mockup: phone views</title>
+    <style>
+      body { margin: 0; padding: 32px; background: #dfe5e9; font-family: system-ui, -apple-system, sans-serif; }
+      .row { display: flex; gap: 32px; }
+      figure { margin: 0; }
+      figcaption { margin-bottom: 10px; font-size: 15px; font-weight: 600; color: #132330; }
+      iframe { display: block; width: 375px; height: 812px; border: 0; border-radius: 28px; background: #f5f7f8;
+               box-shadow: 0 0 0 8px #132330; }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <figure><figcaption>Live, stats on</figcaption><iframe title="Live" src="mockup.html?state=live"></iframe></figure>
+      <figure><figcaption>Loading</figcaption><iframe title="Loading" src="mockup.html?state=loading&amp;stats=0"></iframe></figure>
+      <figure><figcaption>No search results</figcaption><iframe title="Empty" src="mockup.html?state=empty&amp;stats=0"></iframe></figure>
+      <figure><figcaption>Offline</figcaption><iframe title="Offline" src="mockup.html?state=offline&amp;stats=0"></iframe></figure>
+    </div>
+  </body>
+</html>
