@@ -25,8 +25,9 @@ const BUILT = {
 function buildPrompt(side) {
   return [
     `Do the ${side} tasks in openspec/changes/${change}/tasks.md and tick each one off.`,
-    'The proposal, design, spec scenarios and the contract in packages/contracts are approved.',
-    'Do not change the contract. If it cannot express what you need, add that to needsDecision and skip the task.',
+    'The proposal, design, spec scenarios and the written contract in docs/api are approved.',
+    'Write your own types for the contract inside your app. Never import from the other app.',
+    'Do not change docs/api. If it cannot express what you need, add that to needsDecision and skip the task.',
     'Finish with `pnpm check` passing. Return the files you changed (paths from the repo root).',
   ].join('\n');
 }

@@ -2,17 +2,19 @@ schema: spec-driven
 skillsScope: project
 
 context: |
-  Take-home: a mini trading app. Vite + React 19 SPA (apps/web), Fastify server (apps/server),
-  zod contract package (packages/contracts) shared by both. Prices are simulated.
+  Take-home: a mini trading app. Vite + React 19 SPA (apps/web) and Fastify server (apps/server),
+  deployed separately and sharing no code. Their only shared artifact is the written contract in
+  docs/api (documents plus JSON examples); each app keeps its own types. Prices are simulated.
   Each change is built by separate agents per folder, so tasks must say which side they belong to.
 
 rules:
   design:
     - Include a "Packages" section listing every new npm package per workspace, with one line on why
-    - Name the socket messages and REST endpoints the change adds or changes
+    - Name the socket messages and REST endpoints the change adds or changes, and say whether
+      the change only adds (same protocol version) or breaks compatibility (new version)
   tasks:
     - Group tasks under the headings "Contract", "Backend", "Frontend" and "Tests"
-    - Each task must be doable by one agent in its own folder
+    - Each task must be doable by one agent in its own folder; "Contract" tasks edit docs/api only
   specs:
     - Write scenarios that a test can check (given, when, then), including failure and offline cases
 

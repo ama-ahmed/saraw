@@ -7,6 +7,7 @@ How this app was built with Claude Code, and a log of every run.
 | Piece | Where | What it does |
 |---|---|---|
 | Project rules | `CLAUDE.md` | Layout, commands, rules every agent follows, quality targets |
+| API contract | `docs/api/` | What the two apps agree on, with JSON examples; the apps share no code |
 | Agents | `.claude/agents/` | contract, backend, frontend, code review, UI review, tests, scripted checks; each with its own model, effort, tools and preloaded skills |
 | Workflows | `.claude/workflows/` | `build-feature` (parallel build) and `evaluate-optimize` (review-and-fix loop) |
 | Skills | `.claude/skills/`, `.agents/skills/` | 6 external (vetted, pinned), 4 written here, 7 from OpenSpec; see `docs/ai-setup/skills.md` |
@@ -18,7 +19,7 @@ How this app was built with Claude Code, and a log of every run.
 
 ```
 1. Spec (OpenSpec proposal) ................................ user approves   [orchestrator, Opus]
-2. Contract + list of new packages .......................... user approves   [contract-agent, Opus]
+2. Contract (docs/api) + list of new packages ............... user approves   [contract-agent, Opus]
    ── one workflow run: build-feature ───────────────────────────────────────────
 3. Build: backend-agent ∥ frontend-agent                                     [Sonnet]
 4. evaluate-optimize (up to 4 rounds)
@@ -43,7 +44,7 @@ for a 16-row viewport), a detail page that never updated past stock 61, stale pr
 persisted forever, and a worker pipeline that copied each message four times. The user
 corrected one point (the 61-row window is intended buffer) and decided on each finding.
 
-**Decisions taken together:** decisions 0001 to 0010. Points the user drove:
+**Decisions taken together:** decisions 0001 to 0011. Points the user drove:
 - Vite + React; mention Next.js for SEO but skip it for a take-home.
 - Watchlist in localStorage, not the backend.
 - A ticks-per-second control on the list for performance testing.
@@ -65,3 +66,9 @@ corrected one point (the 61-row window is intended buffer) and decided on each f
   files; Markdown is excluded.
 - The UI reviewer and test engineer both start the app through Playwright on the same
   ports, so the loop runs them one after the other instead of in parallel.
+- After the first setup was committed, the user challenged the shared `packages/contracts`
+  package: it ties the two apps together, while they should be deployable on their own.
+  Claude first argued for keeping a shared, enforced schema; the user held that independent
+  deployment matters more. The package was replaced with a written contract (`docs/api`),
+  separate types per app, example tests, a boundary check and compatibility rules
+  (decision 0011).

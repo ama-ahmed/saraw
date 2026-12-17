@@ -7,26 +7,29 @@ detail page with a history chart, and a watchlist. Prices are simulated.
 
 - `apps/server`: Node + Fastify. Simulates prices, serves REST and the price socket.
 - `apps/web`: Vite + React 19 + TypeScript. The UI.
-- `packages/contracts`: zod schemas and types for every REST response and socket message.
-  Both apps import it. It is the single source of truth for what crosses the wire.
+- `docs/api`: the written contract between the two apps: documents plus one JSON example per
+  request, response and message. The apps are deployed separately and share **no code**;
+  each keeps its own types (`apps/server/src/protocol/`, `apps/web/src/market/protocol/`).
 - `openspec/`: specs and changes. Every feature starts as an OpenSpec change.
 - `docs/decisions/`: one note per decision, with the trade-offs. `docs/ai-workflow.md`: run log.
 
 ## Commands
 
-- `pnpm dev` runs server (8080) and web (5173). `pnpm check` runs lint, typecheck and tests.
+- `pnpm dev` runs server (8080) and web (5173). `pnpm check` runs lint, the app boundary
+  check (no app imports another app), typecheck and tests.
 - `pnpm -s openspec <args>` runs the OpenSpec CLI. The skills say `openspec ...`; always use
   this form instead, because the CLI is a local dev dependency, not a global one.
 - `pnpm --filter @app/web exec shadcn <args>` runs the shadcn CLI (pinned). Never `shadcn@latest`.
 
 ## Rules for every agent
 
-1. **Contract first.** Never change a socket message or REST response without changing its
-   schema in `packages/contracts` first. Validate incoming data with the schema at the
-   boundary (socket client, REST client, server handlers).
+1. **Contract first, no shared code.** Never change a socket message or REST endpoint
+   before `docs/api` documents it (read `docs/api/README.md`). Each app writes its own types
+   from the document and validates what it receives at the boundary. Never import from the
+   other app or create a shared package. Within a protocol version, only add.
 2. **Stay in your folder.** backend-agent edits `apps/server`, frontend-agent edits
-   `apps/web`, contract-agent edits `packages/contracts` and `openspec/`, test-engineer edits
-   test files and `e2e/`. Reviewers edit nothing.
+   `apps/web`, contract-agent edits `docs/api` and `openspec/`, test-engineer edits test
+   files and `e2e/`. Reviewers edit nothing.
 3. **No new packages without approval.** Packages for a feature are listed in its OpenSpec
    design and installed when the user approves the contract. Builders never run `pnpm add`.
 4. **Everything stays in this project.** No global installs (`-g`, `--global`, `brew`,
@@ -45,7 +48,8 @@ detail page with a history chart, and a watchlist. Prices are simulated.
 Each feature is one OpenSpec change. The orchestrator (main session) runs it:
 
 1. `/openspec-propose` writes the proposal, design, tasks and spec scenarios. User approves.
-2. contract-agent writes the schemas and lists new packages. User approves; packages installed.
+2. contract-agent writes the contract in `docs/api` (documents and examples) and lists new
+   packages. User approves; packages installed.
 3. The `build-feature` workflow runs backend-agent and frontend-agent in parallel, then the
    `evaluate-optimize` loop (see `.claude/workflows/`). It commits each round on the feature
    branch. It never commits to `main` and never pushes.

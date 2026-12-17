@@ -19,7 +19,8 @@ The earlier prototype (`stocks/`, kept as reference) sent row indices (`startInd
   connection and pushes batched changes at the connection's tick rate.
 
 ## Decision
-C. Messages are defined in `packages/contracts` (see the `market-data-contract` skill).
+C. Messages are documented in `docs/api/socket.md` (see 0011 and the `market-data-contract`
+skill).
 The server sends a snapshot immediately on every subscribe. The client reference-counts
 subscriptions, so the list, detail page and watchlist can watch the same symbol.
 

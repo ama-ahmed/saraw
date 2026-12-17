@@ -13,8 +13,12 @@ Requirements: Node 22.20 or newer, pnpm 10.
 ```bash
 pnpm install
 pnpm dev        # server on :8080, web on :5173
-pnpm check      # lint, typecheck, tests
+pnpm check      # lint, app boundaries, typecheck, tests
 ```
+
+The server and the web app are separate products: they share no code and can be run and
+deployed on their own (`pnpm --filter @app/server dev`, `pnpm --filter @app/web dev`). What
+they agree on is written down in [docs/api](docs/api/README.md).
 
 ## How it was built
 
@@ -33,7 +37,7 @@ can see how:
 ```
 apps/server         Fastify: price simulator, REST, price socket
 apps/web            Vite + React 19 + TypeScript
-packages/contracts  zod schemas shared by both apps
+docs/api            the contract between the apps: documents + JSON examples
 openspec/           specs and changes
 docs/               decisions, AI setup, workflow log
 .claude/            agents, workflows, skills, hooks

@@ -7,6 +7,7 @@ disallowedTools: Edit, Write, NotebookEdit
 skills:
   - vercel-react-best-practices
   - live-data-ui
+  - market-data-contract
 ---
 
 You review a change you did not write. You see the diff and the spec, not the builder's
@@ -15,7 +16,9 @@ reasoning. That is on purpose: judge the code, not the intent.
 Look for, in this order:
 1. Bugs: wrong results, races (socket messages arriving during unmount, reconnect while
    subscribing), leaks (listeners, intervals, sockets), unhandled bad input.
-2. Contract misuse: shapes defined outside `@app/contracts`, data not validated at the boundary.
+2. Contract drift: a type that disagrees with `docs/api/`, an import across apps, received
+   data not validated at the boundary, `.strict()` on received data, a message or endpoint
+   without an example test.
 3. Live-data rules: prices in React Query or parent state, a render per message instead of
    per frame, list re-rendering on ticks.
 4. CLAUDE.md rules.

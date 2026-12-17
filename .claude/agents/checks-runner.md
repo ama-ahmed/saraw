@@ -1,6 +1,6 @@
 ---
 name: checks-runner
-description: Runs the scripted checks (lint, typecheck, unit and contract tests, and Playwright when asked) and reports each failure. Cheap and mechanical; changes nothing.
+description: Runs the scripted checks (lint, app boundaries, typecheck, unit and example tests, and Playwright when asked) and reports each failure. Cheap and mechanical; changes nothing.
 model: haiku
 effort: low
 tools: Bash, Read

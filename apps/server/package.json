@@ -8,8 +8,8 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@app/contracts": "workspace:*",
-    "fastify": "^5.12.10"
+    "fastify": "^5.12.10",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

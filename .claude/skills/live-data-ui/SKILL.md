@@ -16,7 +16,8 @@ re-renders only the cells whose price changed, never the list.
   - Reconnect with exponential backoff and jitter (0.5 s, 1 s, 2 s ... max ~15 s).
   - Treat ~2 missed heartbeats as a dead connection and reconnect.
   - On reconnect, resend every active subscription.
-  - All incoming data goes through `decode()` from the `market-data-contract` skill.
+  - All incoming data goes through one `decode()` function (see the `market-data-contract`
+    skill), using the web app's own schemas in `src/market/protocol/`.
 - **Quote store** outside React: `Map<symbol, Quote>` plus listeners per symbol.
   - Buffer incoming quotes and notify listeners once per animation frame.
   - `useQuote(symbol)` reads it with `useSyncExternalStore`, subscribing to that symbol only.

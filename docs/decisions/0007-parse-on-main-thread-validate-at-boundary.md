@@ -9,7 +9,7 @@ break the view.
 
 ## Decision
 Parse on the main thread inside one `decode(raw)` function: `JSON.parse` in try/catch, then
-zod `safeParse` against the contract. Invalid messages are dropped, counted and logged, so
+zod `safeParse` against the web app's own schema for the message (see 0011). Invalid messages are dropped, counted and logged, so
 they never reach the store or React. Each area has its own error boundary; formatters
 render a dash for missing numbers.
 

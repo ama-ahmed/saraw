@@ -25,5 +25,5 @@ What we give up: Next.js would be the better choice for a public, SEO-facing pla
 as server-rendered stock pages that search engines index. That is not this take-home.
 
 ## When to revisit
-If the product needs public, indexable pages. The contract package and data layer do not
-depend on the framework, so moving the web app stays contained.
+If the product needs public, indexable pages. The written contract (`docs/api`) and the
+data layer do not depend on the framework, so moving the web app stays contained.

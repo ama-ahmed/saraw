@@ -91,7 +91,7 @@ function ownerOf(file) {
   if (/^e2e\//.test(f) || /\.test\.tsx?$/.test(f)) return 'test-engineer';
   if (/^apps\/server\//.test(f)) return 'backend-agent';
   if (/^apps\/web\//.test(f)) return 'frontend-agent';
-  if (/^(packages\/contracts|openspec)\//.test(f)) return 'contract-agent';
+  if (/^(docs\/api|openspec)\//.test(f)) return 'contract-agent';
   return 'frontend-agent';
 }
 
@@ -114,7 +114,7 @@ function reviewersFor(files, round, blockingBy) {
     // Fresh eyes on a different model than the builders in round 1; cheaper re-checks after.
     list.push({ agent: 'code-reviewer', model: round === 1 ? 'opus' : 'sonnet', effort: 'high' });
   }
-  if (wanted('contract-agent', round === 1 || has(/^(packages\/contracts|openspec)\//))) {
+  if (wanted('contract-agent', round === 1 || has(/^(docs\/api|openspec)\/|\/protocol\//))) {
     list.push({ agent: 'contract-agent', model: 'opus', job: 'spec-check' });
   }
   if (wanted('test-engineer', has(/^(apps|packages|e2e)\//))) {
@@ -135,7 +135,7 @@ function reviewPrompt(r, files, previous) {
   ];
   if (r.job === 'spec-check') {
     lines.push(
-      'Job: check that every spec scenario of the change is met by the code, and that both apps use the contract correctly.',
+      'Job: check that every spec scenario of the change is met by the code, and that both apps\' own types and example tests match the contract in docs/api (no drift, compatibility kept).',
     );
   }
   if (previous.length) {

@@ -1,6 +1,6 @@
 ---
 name: test-engineer
-description: Writes and runs tests for a change - Vitest unit and contract tests, Playwright end-to-end, accessibility and performance specs. Reports failures with evidence.
+description: Writes and runs tests for a change - Vitest unit and example (contract) tests, Playwright end-to-end, accessibility and performance specs. Reports failures with evidence.
 model: sonnet
 effort: medium
 tools: Read, Grep, Glob, Edit, Write, Bash

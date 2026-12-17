@@ -1,6 +1,6 @@
 ---
 name: e2e-testing
-description: How tests are written and run in this repo - Vitest unit and contract tests, Playwright end-to-end, screenshot, accessibility (axe) and performance specs, all with browsers kept inside the project. Use when writing, running or reviewing tests.
+description: How tests are written and run in this repo - Vitest unit and example (contract) tests, Playwright end-to-end, screenshot, accessibility (axe) and performance specs, all with browsers kept inside the project. Use when writing, running or reviewing tests.
 ---
 
 # Testing in this repo
@@ -10,7 +10,7 @@ description: How tests are written and run in this repo - Vitest unit and contra
 | Layer | Tool | Where | Runs in |
 |---|---|---|---|
 | Unit | Vitest | next to the code, `*.test.ts(x)` | `pnpm test` |
-| Contract | Vitest + fixtures from `packages/contracts` | `packages/contracts`, server and web | `pnpm test` |
+| Contract (examples) | Vitest + JSON examples from `docs/api/examples` | each app tests its own side | `pnpm test` |
 | End-to-end | `@playwright/test` | `e2e/*.spec.ts` | `pnpm exec playwright test` |
 | UI review | Playwright screenshots, tagged `@ui` | `e2e/ui/*.spec.ts` | `--grep @ui` |
 | Accessibility | `@axe-core/playwright` | inside the `@ui` specs | `--grep @ui` |

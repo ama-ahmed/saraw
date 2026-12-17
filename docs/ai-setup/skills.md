@@ -56,7 +56,7 @@ whatever version is newest. We changed three lines in `SKILL.md`:
 
 | Skill | Used by | Purpose |
 |---|---|---|
-| `market-data-contract` | contract, backend, frontend agents | How data crosses the wire: schema first, validate at the boundary, socket protocol baseline. |
+| `market-data-contract` | contract, backend, frontend agents, code-reviewer | How the apps agree on data without sharing code: the written contract in `docs/api`, each app's own types, validation at the boundary, example tests, compatibility rules. |
 | `live-data-ui` | frontend-agent, code-reviewer | One socket, quote store, per-symbol subscriptions, render per frame, flashes, failure handling. |
 | `e2e-testing` | test-engineer, ui-reviewer | Test layers, Playwright inside the project, screenshots, axe, performance spec. |
 | `decision-record` | everyone | When and how to write a decision note. |
@@ -73,7 +73,7 @@ rule 5 tells agents to use only this project's skills.
 | contract-agent | market-data-contract, openspec | none |
 | backend-agent | market-data-contract | none |
 | frontend-agent | vercel-react-best-practices, live-data-ui, market-data-contract | shadcn, frontend-design |
-| code-reviewer | vercel-react-best-practices, live-data-ui | market-data-contract |
+| code-reviewer | vercel-react-best-practices, live-data-ui, market-data-contract | none |
 | ui-reviewer | web-design-guidelines, frontend-design | e2e-testing |
 | test-engineer | e2e-testing | market-data-contract |
 | checks-runner | none | none |

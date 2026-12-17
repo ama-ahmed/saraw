@@ -42,7 +42,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "backend-agent|frontend-agent|contract-agent|test-engineer",
+        "matcher": "backend-agent|frontend-agent|test-engineer",
         "hooks": [
           {
             "type": "command",
