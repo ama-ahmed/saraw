@@ -63,7 +63,8 @@ async function visibleRows(page: Page): Promise<Array<{ index: number; symbol: s
  * screen exclude those under the content above the list and under the sticky table header, so
  * they are computed from the page: the list body's position, the header height, the row height.
  * 'covers' (after a fast scroll, when the page keeps the window it set a moment earlier): the
- * run holds every row on screen and reaches at most one screen of rows above and below them.
+ * run holds every row on screen and numbers at most three screens of rows (the window keeps its
+ * place while the visible rows stay inside it, so it can reach two screens past them on one side).
  */
 async function windowProblem(
   page: Page,
@@ -102,7 +103,7 @@ async function windowProblem(
   const ok =
     mode === 'exact'
       ? contiguous && lo === start && hi === end
-      : contiguous && lo <= first && hi >= last && lo >= start && hi <= end;
+      : contiguous && lo <= first && hi >= last && have.length <= 3 * screen;
   if (ok) return 'ok';
   return `${mode}: on screen ${first}-${last}, wanted ${start}-${end}, subscribed ${lo}-${hi} (${have.length} symbols, contiguous: ${contiguous})`;
 }
@@ -301,6 +302,36 @@ test.describe('The list is cached, prices are not', () => {
     await expect(page.getByTestId('list-skeleton')).toHaveCount(0);
   });
 
+  test('a cached list with no valid stock shows placeholders, never "No stocks to show"', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await waitForRows(page);
+    await waitForCache(page);
+    await page.route('**/api/stocks', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await route.continue();
+    });
+    for (const data of [[], [null, { symbol: 1 }, 'x']]) {
+      await page.evaluate(
+        ([key, value]) => {
+          const stored = JSON.parse(localStorage.getItem(key as string) ?? '{}');
+          stored.clientState.queries[0].state.data = value;
+          localStorage.setItem(key as string, JSON.stringify(stored));
+        },
+        [CACHE_KEY, data],
+      );
+      await page.reload();
+      await expect(page.getByTestId('list-skeleton')).toBeVisible();
+      await expect(rows(page)).toHaveCount(0);
+      await expect(page.getByText('No stocks to show')).toHaveCount(0);
+      await waitForRows(page);
+      await expect(page.getByTestId('list-skeleton')).toHaveCount(0);
+      await expect(page.getByText('No stocks to show')).toHaveCount(0);
+      await waitForCache(page);
+    }
+  });
+
   test('no stored value holds a price, change or change percent', async ({ page }) => {
     const spy = await spyOnSocket(page);
     await page.goto('/');
@@ -326,7 +357,8 @@ test.describe('Live price per visible row', () => {
     await waitForRows(page);
     const visible = await visibleRows(page);
     expect(visible.length).toBeGreaterThan(5);
-    for (const { symbol } of visible.slice(0, 8)) {
+    // Each visible row, not a sample of them.
+    for (const { symbol } of visible) {
       const row = page.getByRole('row', { name: new RegExp(`^${symbol} `) });
       await expect(row.getByRole('cell').nth(2)).toHaveText(PRICE);
     }
@@ -337,10 +369,14 @@ test.describe('Live price per visible row', () => {
     await page.goto('/');
     await waitForRows(page);
     await expect(chip(page)).toHaveText('Connecting');
-    const first = rows(page).first();
-    await expect(first.getByRole('cell').nth(2)).toHaveText('—');
-    await expect(first.getByRole('cell').nth(3)).toHaveText('—');
-    await expect(first.getByRole('cell').nth(4)).toHaveText('—');
+    const total = await rows(page).count();
+    expect(total).toBeGreaterThan(5);
+    for (let i = 0; i < total; i++) {
+      const row = rows(page).nth(i);
+      await expect(row.getByRole('cell').nth(2)).toHaveText('—');
+      await expect(row.getByRole('cell').nth(3)).toHaveText('—');
+      await expect(row.getByRole('cell').nth(4)).toHaveText('—');
+    }
   });
 
   test('a row returning into view shows its last price before any new price arrives', async ({
@@ -598,11 +634,29 @@ test.describe('Subscriptions follow the visible rows', () => {
     const big = await serveStressList(page, request);
     const order = bySymbol(big).map((s) => s.symbol);
     const spy = await spyOnSocket(page);
+    // The moments the page itself sends its subscription frames. The test process hears the
+    // frames later and in bursts when the page is busy, which would shrink the gaps it measures.
+    await page.addInitScript(() => {
+      const sends: Array<{ at: number; type: string }> = [];
+      (window as unknown as { __sends: typeof sends }).__sends = sends;
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        try {
+          const type = JSON.parse(String(data)).type;
+          if (type === 'subscribe' || type === 'unsubscribe') {
+            sends.push({ at: performance.now(), type });
+          }
+        } catch {}
+        return send.call(this, data);
+      };
+    });
     await page.goto('/');
     await expect(page.getByText(stocksText(big.length))).toBeVisible();
     await waitForRows(page);
     await expect.poll(() => windowProblem(page, spy, order)).toBe('ok');
-    const before = spy.sent.length;
+    const before = await page.evaluate(
+      () => (window as unknown as { __sends: unknown[] }).__sends.length,
+    );
 
     // 20,000 px in one second, more than 300 rows.
     await page.evaluate(
@@ -627,8 +681,11 @@ test.describe('Subscriptions follow the visible rows', () => {
     expect(settledIn).toBeLessThan(150 + 250);
 
     // Group the frames of one change (an unsubscribe and a subscribe sent together).
+    const sends = await page.evaluate(
+      () => (window as unknown as { __sends: Array<{ at: number }> }).__sends,
+    );
     const changes: number[] = [];
-    for (const frame of spy.sent.slice(before)) {
+    for (const frame of sends.slice(before)) {
       const last = changes.at(-1);
       if (last === undefined || frame.at - last > 25) changes.push(frame.at);
     }
@@ -858,7 +915,7 @@ test.describe('Disconnected banners keep the last prices', () => {
   async function expectLastPrices(page: Page, spy: SocketSpy) {
     await expect
       .poll(async () => {
-        const visible = (await visibleRows(page)).slice(0, 6);
+        const visible = await visibleRows(page);
         const shown = await page.evaluate(
           (symbols) =>
             symbols.map(
@@ -986,7 +1043,7 @@ test.describe('Desktop table and phone cards', () => {
       for (let i = 0; i < optionCount; i++) controls[`rate option ${i}`] = options.nth(i);
 
       for (const [name, locator] of Object.entries(controls)) {
-        if ((await locator.count()) === 0) continue;
+        await expect(locator, `${name} exists`).toHaveCount(1);
         await locator.scrollIntoViewIfNeeded();
         // The tap area is what answers a tap: probe points above and below the center and
         // count how far up and down the control (or a part of it) is the element hit.

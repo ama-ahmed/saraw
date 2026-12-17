@@ -1,12 +1,11 @@
 import { readFileSync } from 'node:fs';
-import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../app.ts';
 import { buildUniverse, parseStockCount } from '../market/universe.ts';
 import { SYMBOL_PATTERN } from '../protocol/index.ts';
 import { TestClient } from '../socket/test-client.ts';
 import { parseCorsOrigin } from './cors.ts';
-import { matchesEtag, registerRest } from './routes.ts';
+import { matchesEtag } from './routes.ts';
 
 function example(name: string): unknown {
   const url = new URL(`../../../../docs/api/examples/rest/${name}`, import.meta.url);
@@ -275,20 +274,22 @@ describe('REST errors', () => {
     await app.close();
   });
 
-  it('answers an unreadable body on an existing endpoint with bad_request', async () => {
+  it('answers an unreadable body on an existing endpoint with bad_request, matching its example and with CORS headers', async () => {
     // No endpoint takes a body today, so a test-only POST route stands in for one.
-    const app = Fastify({ logger: false });
-    registerRest(app, { catalog: () => [] });
+    const origin = 'https://app.example.com';
+    const app = buildApp({ corsOrigin: origin });
     app.post('/api/echo', async () => ({ ok: true }));
     const res = await app.inject({
       method: 'POST',
       url: '/api/echo',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', origin },
       payload: '{bad',
     });
     expect(res.statusCode).toBe(400);
-    expect(Object.keys(res.json()).sort()).toEqual(['code', 'message']);
     expect(res.json<{ code: string }>().code).toBe('bad_request');
+    expect(shapeOf(res.json())).toEqual(shapeOf(example('error-bad-request.json')));
+    expect(res.headers['access-control-allow-origin']).toBe(origin);
+    expect(res.headers.vary).toMatch(/Origin/);
     await app.close();
   });
 

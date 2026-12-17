@@ -4,6 +4,7 @@ import {
   persistQueryClientSave,
 } from '@tanstack/react-query-persist-client';
 import { describe, expect, it, vi } from 'vitest';
+import { restStats } from '@/market/protocol/rest.ts';
 import {
   CACHE_KEY,
   createPersistOptions,
@@ -109,12 +110,19 @@ describe('restored cache is checked', () => {
       name: 'N',
       sector: 'Technology',
     }));
+    const before = restStats.invalidStocks;
     const data = (await restoreWith([...list, null])) as unknown[];
     expect(data).toHaveLength(150);
+    expect(restStats.invalidStocks).toBe(before + 1);
   });
 
   it('Unreadable cache: a list that is not an array is ignored', async () => {
     expect(await restoreWith({ not: 'an array' })).toBeUndefined();
     expect(await restoreWith('text')).toBeUndefined();
+  });
+
+  it('Cache with no valid stock: an empty list or only invalid entries is not restored', async () => {
+    expect(await restoreWith([])).toBeUndefined();
+    expect(await restoreWith([null, null])).toBeUndefined();
   });
 });

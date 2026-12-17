@@ -40,7 +40,9 @@ export function sanitizeRestored(client: PersistedClient): PersistedClient {
     if (query?.queryKey?.[0] !== STOCKS_KEY[0]) continue;
     try {
       const data = (query.state as { data?: unknown }).data;
-      kept.push({ ...query, state: { ...query.state, data: parseStocks({ stocks: data }) } });
+      const stocks = parseStocks({ stocks: data });
+      if (stocks.length === 0) continue;
+      kept.push({ ...query, state: { ...query.state, data: stocks } });
     } catch {
       // not a usable list: ignored
     }
