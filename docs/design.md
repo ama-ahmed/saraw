@@ -2,7 +2,7 @@
 
 The look and the rules for every screen of the Mini Trading App. Feature 2 (the live stock list)
 is the first screen and sets the rules; the stock page (feature 3, [below](#stock-page-feature-3))
-and the watchlist follow them.
+and the watchlist (feature 4, [below](#watchlist-feature-4)) follow them.
 
 - Mockup: [design/mockup.html](design/mockup.html) (open in a browser; `?state=` picks a state:
   `live`, `loading`, `empty`, `error`, `reconnecting`, `offline`, `outdated`; `?stats=0` hides
@@ -253,7 +253,8 @@ from the connection chip, never from the list.
   `aria-rowindex`. On phone the cards are a list (`<ul>`/`<li>`) with each item's text readable
   in order: symbol, company, price, change.
 - Prices are not live regions: announcing 60 updates a second would make the page unusable with
-  a screen reader. The connection chip is the only live region (polite).
+  a screen reader. The connection chip is the only visible live region (polite); the watchlist
+  adds one visually hidden region that speaks only after the user presses a star (see below).
 - Keyboard: Tab reaches search, sort, the updates control (arrow keys move inside it), the stats
   toggle and the retry buttons. Focus is always visible: a 2 px `accent` outline with 2 px
   offset.
@@ -392,6 +393,97 @@ cursor; the focus outline goes around the whole row (desktop) or card (phone).
 - Zero serious or critical axe violations at 1280 x 800 and 375 x 812 in the live, loading,
   history error and not-found states.
 
+## Watchlist (feature 4)
+
+The job: **keep the stocks you follow one tap away.** The watchlist is a view of Markets, not a
+new screen: the same list, header and controls, showing only the stocks you starred.
+
+### Layout
+
+```
+Desktop (640 px and wider)
+Markets                                         (i) Simulated prices   (●) Live
+3 stocks in your watchlist
+
+[ All | Watchlist  3 ]
+[ Search by name or symbol        ]       Updates per second [1|10|30|60] [Stats]
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ Symbol ▲                Sector             Price    Change  Change %         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ (A) AAPL                Technology       $231.04   ▲ +1.24  ▲ +0.54%    ★    │
+│     Apple Inc.                                                               │
+│ (M) MSFT                Technology       $413.07   ▼ −2.13  ▼ −0.51%    ★    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+```
+Phone (below 640 px)
+Markets
+3 stocks in your watchlist
+(i) Simulated prices                    (●) Live
+[      All      |     Watchlist  3     ]       full width
+[ Search by name or symbol                     ]
+[ Symbol, A to Z  v ]                    [Stats]
+Updates per second               [1|10|30|60]
+┌──────────────────────────────────────────────┐
+│ (A)  AAPL                     $231.04    ★   │  68 px
+│      Apple Inc.             ▲ +0.54%         │
+└──────────────────────────────────────────────┘
+```
+
+- **The switch.** "All" and "Watchlist" as a segmented control in the style of the range tabs
+  (shadcn `Tabs`), directly under the header and above the search box: `w-fit` and 32 px high
+  on desktop, full width and 40 px high on phone. "Watchlist" carries the count of saved stocks
+  in 13/20 600 tabular figures, `ink-muted` (`ink` when selected), 6 px after the word.
+- **The star column (desktop).** A last column 56 px wide with no visible header (its header
+  cell is named "Watchlist" for screen readers). Every other column keeps its share.
+- **The star on a card (phone).** At the very end of the card, after the price block, with
+  4 px between. The company name gives up the width.
+- **Header subtitle in the Watchlist view.** `3 stocks in your watchlist`, `1 stock in your
+  watchlist`, `1 of 3 stocks in your watchlist` while searching. The title stays "Markets".
+
+### The star
+
+- A 40 x 40 px button with a 20 px star icon (lucide `Star`, 2 px stroke) in its center, round
+  hover background `muted`, the usual 2 px `accent` focus outline.
+- **Off**: outlined star in `ink-muted`. **On**: star filled and stroked in `accent`. Shape and
+  fill say the state as well as color; `aria-pressed` says it to assistive technology.
+- Its accessible name is always "Watch AAPL"; the state is `aria-pressed`, never the name.
+- On the stock page it sits in the 40 x 40 px slot at the end of the title row (kept empty while
+  the stock is not known yet, and absent on "No stock called").
+- No motion: the star changes at once. A press answers itself; nothing to draw attention to.
+
+### States
+
+| State | What you see |
+|---|---|
+| Watchlist with stocks | The list as on All, only the starred stocks |
+| Empty watchlist | In the list area: a star icon, "Your watchlist is empty", "Press the star next to a stock to add it here.", outline button "Show all stocks" (switches to All) |
+| Search with no match in the watchlist | As on All: "No stocks match “zzz”" and "Clear search" |
+| Storage not available | Under the switch, in the Watchlist view only, one muted line (13/18, `ink-muted`): "Your watchlist can't be saved in this browser. It lasts until you reload or close the page." No banner |
+| Loading, list failed, connection banners | As on All |
+
+A starred stock that the server's list no longer has (for example after a change of
+`STOCK_COUNT`) is not shown or counted, and stays saved for when the list has it again.
+
+### Removing from the Watchlist view
+
+Pressing a star in the Watchlist view takes the row out at once. If the star had focus, focus
+moves to the star of the row now in its place, or of the row above if it was the last, or to
+"Show all stocks" when the watchlist is empty.
+
+### Accessibility
+
+- After each press of a star, a visually hidden polite live region says "AAPL added to your
+  watchlist." or "AAPL removed from your watchlist.". Changes from another tab are not
+  announced.
+- Tab order on Markets: the selected view option, the search box, the updates per second
+  control, "Stats", the sort headers, then per row the row's link and its star. The arrow keys
+  move between "All" and "Watchlist".
+- Touch targets on phone: both view options and every star at least 40 px high.
+- Zero serious or critical axe violations at 1280 x 800 and 375 x 812 in the Watchlist view
+  with stocks, the empty watchlist and the stock page with its star.
+
 ## Not in this design yet
 
-Dark theme; the watchlist (feature 4).
+Dark theme.
