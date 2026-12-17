@@ -67,8 +67,9 @@ documented defaults.
 
 ### Requirement: Graceful shutdown
 On `SIGTERM` or `SIGINT` the server SHALL stop accepting connections, close every open price
-socket with close code 1001, stop the simulator and exit with code 0. If the shutdown has not
-finished within 5 seconds, it SHALL exit with code 1.
+socket with close code 1001, stop the simulator and exit with code 0. A socket still open 2
+seconds after its 1001 close SHALL be dropped, so a client that never answers the close does not
+hold up the exit. If the shutdown has not finished within 5 seconds, it SHALL exit with code 1.
 
 #### Scenario: Shutdown with clients connected
 - **GIVEN** a running server with two price sockets open and subscribed
@@ -79,6 +80,12 @@ finished within 5 seconds, it SHALL exit with code 1.
 #### Scenario: Shutdown with no clients
 - **GIVEN** a running server with no socket open
 - **WHEN** the server process receives `SIGINT`
+- **THEN** the process exits with code 0 within 5 seconds
+
+#### Scenario: A client that does not answer the close
+- **GIVEN** a running server with one price socket open whose client never answers the close
+  handshake
+- **WHEN** the server process receives `SIGTERM`
 - **THEN** the process exits with code 0 within 5 seconds
 
 #### Scenario: New connections refused while shutting down

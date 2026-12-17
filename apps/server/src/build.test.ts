@@ -1,11 +1,19 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const serverDir = new URL('..', import.meta.url).pathname;
-const RUNTIME_PACKAGES = new Set(['fastify', '@fastify/websocket', 'zod', 'ws']);
+const RUNTIME_PACKAGES = new Set(
+  Object.keys(
+    (
+      JSON.parse(readFileSync(join(serverDir, 'package.json'), 'utf8')) as {
+        dependencies: Record<string, string>;
+      }
+    ).dependencies,
+  ),
+);
 
 let outDir = '';
 const files: string[] = [];
@@ -63,39 +71,4 @@ describe('server build output', () => {
     }
     expect(bad).toEqual([]);
   });
-});
-
-// Scenario "One build command for both apps" (deployment spec): the repository's build command
-// leaves the server's output and the web app's output. The root `build` script is run as it is,
-// with `--outDir` appended (pnpm hands it to each app's build), so both apps write into a scratch
-// folder and the developer's apps/*/dist stay untouched.
-
-const rootDir = resolve(serverDir, '..', '..');
-const mtime = (path: string): number | null => (existsSync(path) ? statSync(path).mtimeMs : null);
-
-describe('the repository build command', () => {
-  let scratch = '';
-
-  beforeAll(() => {
-    scratch = mkdtempSync(join(tmpdir(), 'root-build-'));
-  });
-
-  afterAll(() => {
-    if (scratch) rmSync(scratch, { recursive: true, force: true });
-  });
-
-  it('writes the server entry (index.js) and the web page (index.html)', () => {
-    const rootPackage = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8')) as {
-      scripts: Record<string, string>;
-    };
-    expect(rootPackage.scripts.build).toBeTruthy();
-    const dists = ['apps/server/dist', 'apps/web/dist'].map((p) => join(rootDir, p));
-    const before = dists.map(mtime);
-
-    execFileSync('pnpm', ['build', '--outDir', scratch], { cwd: rootDir, stdio: 'pipe' });
-
-    expect(existsSync(join(scratch, 'index.js'))).toBe(true);
-    expect(existsSync(join(scratch, 'index.html'))).toBe(true);
-    expect(dists.map(mtime)).toEqual(before);
-  }, 180_000);
 });

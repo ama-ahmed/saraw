@@ -37,22 +37,25 @@ interface Props {
 
 interface State {
   failed: boolean;
+  /** The address the state was last derived for. */
+  location: string;
 }
 
 class Boundary extends Component<Props, State> {
-  override state: State = { failed: false };
+  override state: State = { failed: false, location: this.props.location };
 
-  static getDerivedStateFromError(): State {
+  /** A new address clears a shown error before rendering, so the next screen is tried once. */
+  static getDerivedStateFromProps(props: Props, state: State): State | null {
+    if (props.location === state.location) return null;
+    return { failed: false, location: props.location };
+  }
+
+  static getDerivedStateFromError(): Pick<State, 'failed'> {
     return { failed: true };
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
     console.error('[app] a screen failed to render', error, info.componentStack);
-  }
-
-  override componentDidUpdate(prev: Props): void {
-    if (this.state.failed && prev.location !== this.props.location)
-      this.setState({ failed: false });
   }
 
   override render(): ReactNode {

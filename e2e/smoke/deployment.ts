@@ -40,18 +40,21 @@ export async function startServer(env: Record<string, string> = {}): Promise<Run
   );
   const running: Running = { child, output: () => text, exited };
   const deadline = Date.now() + 20_000;
+  // Wait for this child's own line, so a server already on 8280 is never taken for the new one.
   while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`the server exited at start: ${text}`);
-    try {
-      const response = await fetch(`${API}/health`);
-      if (response.ok) return running;
-    } catch {
-      // not listening yet
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`the server exited at start: ${text}`);
+    }
+    if (/server listening on/.test(text)) {
+      const response = await fetch(`${API}/health`).catch(() => undefined);
+      if (response?.ok) return running;
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   child.kill('SIGKILL');
-  throw new Error(`the server did not answer /health within 20 s: ${text}`);
+  throw new Error(
+    `the server did not print its listening line and answer /health within 20 s: ${text}`,
+  );
 }
 
 /** Stops the process if it still runs, and waits for it. */

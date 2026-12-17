@@ -220,6 +220,7 @@ near this limit: 1,000 symbols of at most 10 characters take about 13 KB.
 | Slow-client threshold | 1 MiB (1,048,576 bytes) of unsent data on the connection |
 | Close code after `unsupported_version` | 4000 |
 | Close code when the server shuts down | 1001 (going away), reason `server shutting down` |
+| Wait for the close handshake when the server shuts down | 2 s after the 1001 close; a socket still open then is dropped |
 
 ## Ordering guarantees
 
@@ -285,6 +286,12 @@ between *base* / 2 and *base*, where *base* = min(0.5 s × 2^*n*, 15 s), so the 
 0.25–0.5 s, 0.5–1 s, 1–2 s, 2–4 s, 4–8 s, then 7.5–15 s. The delay starts again from attempt
 0 once a connection receives `hello`. While the browser reports it is offline, the client
 makes no attempts, and tries again at once when it is back online.
+
+During a shutdown the server waits for each client to answer its 1001 close. A socket whose
+close handshake has not finished 2 seconds after the 1001 close (its client's network is gone,
+for example) is dropped: the server ends the connection without waiting any longer, so one such
+client cannot hold up the shutdown. That client may never see the 1001; it finds the
+connection gone as after any network loss (see [liveness](#liveness)) and reconnects.
 
 ## Reading tolerantly
 

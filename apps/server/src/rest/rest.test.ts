@@ -343,6 +343,8 @@ describe('GET /api/stocks/{symbol}/history', () => {
     expect(res.statusCode).toBe(404);
     const body = res.json<{ code: string; message: string }>();
     expect(body.code).toBe('not_found');
+    expect(body.message.startsWith(`No stock with the symbol ${symbol.slice(0, 4)}`)).toBe(true);
+    expect(body.message).not.toMatch(/endpoint/i);
     expect(shapeOf(body)).toEqual(shapeOf(example('error-not-found.json')));
     expect(res.headers['cache-control'] ?? '').not.toMatch(/max-age/);
     await app.close();

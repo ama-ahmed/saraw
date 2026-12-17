@@ -69,9 +69,20 @@ describe('The chart credit is shown with the chart', () => {
     );
     await waitFor(() => expect(text()).toContain('Apple Inc.'));
     expect(text()).not.toContain(CREDIT);
+    // The fallback keeps an empty, hidden block of the credit line's size under the card.
+    const space = h.container.querySelector('[data-testid="credit-space"]') as HTMLElement;
+    expect(space.getAttribute('aria-hidden')).toBe('true');
+    expect(space.textContent).toBe('');
+    expect(space.previousElementSibling).toBe(
+      h.container.querySelector('[data-testid="chart-card"]'),
+    );
+    const classes = space.className.split(' ');
     await act(async () => gate.release());
     await waitFor(() => expect(fake.charts.length).toBeGreaterThan(0));
     expect(text()).toContain(CREDIT);
+    const credit = h.container.querySelector('[data-testid="chart-card"]')?.nextElementSibling;
+    expect(credit?.tagName).toBe('P');
+    for (const name of classes) expect(credit?.classList.contains(name)).toBe(true);
   });
 
   it('is absent when the history failed', async () => {

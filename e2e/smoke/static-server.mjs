@@ -25,7 +25,13 @@ const types = {
 };
 
 async function fileFor(pathname) {
-  const path = normalize(join(root, decodeURIComponent(pathname)));
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return undefined; // a malformed percent-encoding is a path no file has: answer index.html
+  }
+  const path = normalize(join(root, decoded));
   if (path !== root && !path.startsWith(root + sep)) return undefined;
   try {
     return (await stat(path)).isFile() ? path : undefined;

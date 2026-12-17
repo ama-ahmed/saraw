@@ -4,8 +4,8 @@
 
 ### Requirement: The not-found message names the stock
 A history request for a symbol not in the universe SHALL get the message "No stock with the
-symbol" followed by the symbol as it was asked for, whatever its form or length, never a message
-about a missing endpoint.
+symbol" followed by the symbol as it was asked for, whatever its form, for any request the server
+can read (see the request size limit in `rest.md`), never a message about a missing endpoint.
 
 #### Scenario: Unknown symbol
 - **WHEN** a client sends `GET /api/stocks/NOPE/history?range=1D`

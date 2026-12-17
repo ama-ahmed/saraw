@@ -24,6 +24,10 @@ describe('devCacheDir', () => {
 });
 
 describe('checkApiUrl', () => {
+  it('returns the trimmed value it checked', () => {
+    expect(checkApiUrl(' https://api.example.com ')).toBe('https://api.example.com');
+  });
+
   const form = 'https://api.example.com';
   it.each([
     'api.example.com',

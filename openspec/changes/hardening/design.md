@@ -72,6 +72,10 @@ Additions only; protocol version 1 is unchanged and no REST endpoint or socket m
     query or fragment; anything else stops the web build.
 - The not-found message for a long symbol is not part of the contract: messages are free text,
   and `error-not-found.json` keeps its fields.
+- Added after the run report: `docs/api/rest.md` "Request size limit" (a request line and headers
+  over 16 KB get `431` before the server reads them, without the error body or CORS headers), and
+  in `docs/api/socket.md` the 2 s wait after the 1001 close, after which a socket still open is
+  dropped (a paragraph after the close codes, a row in the limits table).
 
 ## Packages
 
@@ -105,12 +109,15 @@ checks. `PORT` accepts whole numbers 0 to 65535 written as plain digits only (`8
 (port in use, an address the host does not have) prints one line, `Cannot listen on
 <host>:<port>: <reason>`, and exits 1, instead of the stack trace it prints today.
 
-### 3. Shutdown: our own `preClose`, a 5 s cap
+### 3. Shutdown: our own `preClose`, a 2 s wait for the close, a 5 s cap
 
 `registerPriceSocket` passes `@fastify/websocket` a `preClose` that closes every client with
 `1001` and reason `server shutting down`, removes the upgrade listener and closes the socket
-server, as the default does apart from the code. `index.ts` runs one shutdown for the first
-signal: log a line, `app.close()`, exit 0; a timer (`unref`ed) exits 1 after 5 seconds if close
+server, as the default does apart from the code. A client whose network vanished never answers
+the close, and the socket server waits for every handshake, so 2 seconds after the 1001 close
+the server terminates every socket still open (added after the run report: the review found a
+non-answering client held the shutdown until the 5 s cap exited 1). `index.ts` runs one
+shutdown for the first signal: log a line, `app.close()`, exit 0; a timer (`unref`ed) exits 1 after 5 seconds if close
 has not finished. A second signal during shutdown is ignored, so a double Ctrl-C cannot exit 0
 halfway. `onClose` already stops the simulator, and each connection already disposes its timers
 on `close`.
@@ -118,13 +125,23 @@ on `close`.
 - *Default `preClose`*: works, but the browser sees 1005 (no code), which says nothing.
 - *Close with 1012 (service restart)*: closer to "restart", but a shutdown is not always one.
   Browsers and the web app treat both the same.
+- *No 2 s wait, only the 5 s cap*: less code, but one vanished client turns every shutdown into
+  exit 1 after 5 s, which a supervisor reads as a failure.
 
 ### 4. The long symbol: let the route see it
 
 Raise Fastify's `maxParamLength` (to 1,000) so a long symbol reaches the history handler, which
-already answers "No stock with the symbol …" for anything not in the universe. Remove the dead
-`FST_ERR_MAX_PARAM_LENGTH` branch. The alternative, matching the path again inside the
-not-found handler, would duplicate the route.
+already answers "No stock with the symbol …" for anything not in the universe. The
+`FST_ERR_MAX_PARAM_LENGTH` branch stays: round 1 of the review found that a symbol over 1,000
+characters still reaches it (and got `400`), so it now answers the same 404 message for a history
+path. The alternative, matching the path again inside the not-found handler, would duplicate the
+route.
+
+This holds for every request the server can read. A request whose request line and headers are
+over Node's `maxHeaderSize` (16 KB by default; a symbol of about 20,000 characters) is answered
+`431` by the HTTP layer with Fastify's default body, before any handler runs. Decided after the
+run report: document the limit in `docs/api/rest.md` ("Request size limit") and add no code for
+it; no symbol of the documented format comes near it.
 
 ### 5. The web build checks `VITE_API_URL` in `vite.config.ts`
 
@@ -185,10 +202,16 @@ and the evaluate loop's test review name it.
 
 - [`tsc` emit in TypeScript 7 is newer than in 5.x] → The smoke test runs the emitted files for
   real, and the build is checked by a test that imports nothing outside the runtime packages.
-- [The 5 s cap could cut a slow client's close handshake] → The process exits 1 so a supervisor
-  sees it; clients reconnect either way.
+- [The 2 s wait drops a client whose close is only slow, not lost] → It is dropped without
+  seeing the 1001 and reconnects as after any network loss; 2 s is far above a close handshake
+  on a working network.
+- [The 5 s cap could still cut a shutdown that hangs elsewhere] → The process exits 1 so a
+  supervisor sees it; clients reconnect either way.
 - [Raising `maxParamLength` lets longer path parts reach handlers] → Only the history route has
   a parameter, it answers 404 for any unknown symbol, and Node limits the URL length anyway.
+- [Node's header limit answers an oversized request with `431` and Fastify's default body, no
+  `code` and no CORS headers] → Documented in `rest.md`; clients already go by the status and
+  must not depend on an error body.
 - [A dashed border at 3:1 is heavier] → It is used only in the two empty states, where the
   border is the only shape on an otherwise empty card.
 - [`pnpm e2e:smoke` is outside `pnpm e2e`] → The README lists it with the other test commands,

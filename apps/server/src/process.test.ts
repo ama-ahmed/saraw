@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { connect } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const entry = new URL('./index.ts', import.meta.url).pathname;
@@ -19,6 +20,16 @@ interface Run {
 }
 
 const running: ChildProcess[] = [];
+
+function upgradeRequest(host: string): string {
+  return (
+    'GET /ws?v=1 HTTP/1.1\r\n' +
+    `Host: ${host}\r\n` +
+    'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
+    'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
+    'Sec-WebSocket-Version: 13\r\n\r\n'
+  );
+}
 
 function run(env: Record<string, string>): Run {
   // `node --import tsx` so that a signal reaches the server itself, not a wrapper.
@@ -137,6 +148,39 @@ describe('graceful shutdown by the real entry', () => {
     expect(Date.now() - started).toBeLessThan(5_000);
   }, 20_000);
 
+  it('a client that never answers the close handshake: terminated after 2 s, exit 0 within 5 s', async () => {
+    const r = run({});
+    const url = new URL(await r.address);
+    const raw = connect({ host: url.hostname, port: Number(url.port) });
+    raw.on('error', () => {});
+    await once(raw, 'connect');
+    raw.write(
+      'GET /ws?v=1 HTTP/1.1\r\n' +
+        `Host: ${url.host}\r\n` +
+        'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
+        'Sec-WebSocket-Version: 13\r\n\r\n',
+    );
+    let received = '';
+    raw.on('data', (d: Buffer) => {
+      received += d.toString('latin1');
+    });
+    raw.pause(); // never reads, never replies
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const wellBehaved = await open(`${url.href.replace('http', 'ws')}ws?v=1`);
+    const started = Date.now();
+    r.child.kill('SIGTERM');
+    const event = await wellBehaved.closed;
+    expect(event.code).toBe(1001);
+    expect(event.reason).toBe('server shutting down');
+    expect(await r.exited).toBe(0);
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeGreaterThanOrEqual(1_800);
+    expect(elapsed).toBeLessThan(5_000);
+    expect(received).toBe('');
+    raw.destroy();
+  }, 20_000);
+
   it('SIGINT with no clients exits 0 within 5 s', async () => {
     const r = run({});
     await r.address;
@@ -147,20 +191,46 @@ describe('graceful shutdown by the real entry', () => {
     expect(r.output().stdout).toMatch(/shutting down/);
   }, 20_000);
 
-  it('a socket opened after the signal is not accepted', async () => {
+  it('a socket opened after the signal is answered 503 while the process is still alive', async () => {
     const r = run({});
-    const wsUrl = `${(await r.address).replace('http', 'ws')}/ws?v=1`;
-    const { closed } = await open(wsUrl);
+    const url = new URL(await r.address);
+    // A client that reads the close frame but never answers it holds the shutdown open.
+    const raw = connect({ host: url.hostname, port: Number(url.port) });
+    raw.on('error', () => {});
+    await once(raw, 'connect');
+    raw.write(
+      'GET /ws?v=1 HTTP/1.1\r\n' +
+        `Host: ${url.host}\r\n` +
+        'Upgrade: websocket\r\nConnection: Upgrade\r\n' +
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' +
+        'Sec-WebSocket-Version: 13\r\n\r\n',
+    );
+    let received = Buffer.alloc(0);
+    raw.on('data', (d: Buffer) => {
+      received = Buffer.concat([received, d]);
+    });
+    await expect.poll(() => received.toString('latin1'), { timeout: 5_000 }).toMatch(/101/);
     r.child.kill('SIGTERM');
-    await closed;
-    let accepted = false;
-    try {
-      await open(wsUrl);
-      accepted = true;
-    } catch {
-      // refused
-    }
-    expect(accepted).toBe(false);
-    await r.exited;
+    // The server has taken the signal once it sends the 1001 close frame (opcode 0x88, code 1001).
+    await expect
+      .poll(() => received.toString('latin1').includes('\x88'), { timeout: 5_000 })
+      .toBe(true);
+    expect(r.child.exitCode).toBeNull();
+    expect(r.child.signalCode).toBeNull();
+    // A new upgrade request in the shutdown window: the server answers 503, it does not switch.
+    const late = connect({ host: url.hostname, port: Number(url.port) });
+    late.on('error', () => {});
+    await once(late, 'connect');
+    let answer = '';
+    late.on('data', (d: Buffer) => {
+      answer += d.toString('latin1');
+    });
+    late.write(upgradeRequest(url.host));
+    await expect.poll(() => answer, { timeout: 5_000 }).toMatch(/^HTTP\/1\.1 \d{3}/);
+    expect(answer.split('\r\n')[0]).toBe('HTTP/1.1 503 Service Unavailable');
+    late.destroy();
+    expect(r.child.exitCode).toBeNull();
+    raw.destroy();
+    expect(await r.exited).toBe(0);
   }, 20_000);
 });

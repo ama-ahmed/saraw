@@ -213,6 +213,7 @@ The server checks the symbol before `range` (see the [order of checks](#order-of
 | The symbol is known and `range` is missing, empty (`range=`), not one of the values exactly (`range=1d`, `range=2D`), or given more than once (`range=1D&range=1W`) | 400 | `bad_request` | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 | Both at once, for example `GET /api/stocks/NOPE/history?range=2D` | 404 | `not_found` | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | An unexpected failure | 500 | `internal_error` | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
+| The request line and headers are over the [request size limit](#request-size-limit), for example a symbol of about 20,000 characters | 431 | none: the server never reads the request | none |
 
 The bodies have exactly the fields of [errors](#errors). The `message` names the cause: the
 symbol for a `404`, `range` for a `400`.
@@ -280,3 +281,20 @@ query. An unexpected failure at any point is `500 internal_error`.
 Within version 1 the server may add codes. A client that does not know a code goes by the
 HTTP status. Clients must not depend on an error body at all: a proxy in front of the server
 can answer with errors of its own (`502`, `504`) in another shape.
+
+### Request size limit
+
+The server's HTTP layer reads at most 16 KB (16,384 bytes, Node's default) of a request's
+request line and headers together; the path and query are part of the request line. A request
+over that limit is answered `431 Request Header Fields Too Large` before the server reads it, on
+any path, so none of the [order of checks](#order-of-checks) applies:
+
+- The body is the HTTP layer's own, not the [error](#errors) body: it has no `code`.
+- It carries no [CORS headers](#cross-origin-requests), so a page on another origin sees a
+  failed request, not the `431`.
+- The server closes the connection after the answer.
+
+Every request within the limit is read and answered as this document says: an unknown symbol,
+however long, gets `404 not_found` (see [errors of the history](#errors-of-this-endpoint)). A
+symbol of about 20,000 characters is over the limit and gets this `431`. A symbol of the
+documented format (at most 10 characters) never comes near it.

@@ -16,8 +16,9 @@ project ran both apps on one origin through Vite's proxy, so nothing tested `VIT
   excludes the tests. B. esbuild or tsup: one bundled file. C. Node's own type stripping
   (`node src/index.ts`), no build.
 - Shutdown: A. Our own `preClose` closing every socket with 1001 (going away), reason
-  `server shutting down`, and a 5 s cap that exits 1. B. The plugin's default close. C. Close
-  with 1012 (service restart).
+  `server shutting down`, dropping every socket still open 2 s after that close, and a 5 s cap
+  that exits 1. B. The plugin's default close. C. Close with 1012 (service restart). D. A
+  without the 2 s drop, only the cap.
 - Smoke test: A. Its own Playwright config and command, `pnpm e2e:smoke`, on ports 8280 (server),
   5280 and 5281 (web): the built server under `node`, the built web app served as static files
   with an `index.html` fallback and no proxy. B. A project inside `pnpm e2e`.
@@ -32,7 +33,8 @@ and `pnpm e2e` keeps running the server from source.
 | `tsc` build | The compiler the repo already has (TypeScript 7.0.2); the source keeps its `.ts` imports; the output is one `.js` file per source file, easy to read | A build step before `start`; a folder of files rather than one bundle; emit in TypeScript 7 is newer than in 5.x |
 | Not esbuild or tsup | No new package | A single file and a faster build, for a build that takes about a second |
 | Not Node's type stripping | No warning on start; any TypeScript syntax stays allowed | No build at all. In Node 22 it is still experimental, prints a warning on every start and allows erasable syntax only |
-| 1001 and a 5 s cap | The close says why; a hung close cannot keep a deploy waiting; exit 1 tells a supervisor it was cut short | Our own `preClose` (a few lines copied from the default). The cap can cut a slow client's close handshake |
+| 1001, a 2 s drop and a 5 s cap | The close says why; a client that never answers the close (its network gone) is dropped after 2 s, so the shutdown still exits 0; the cap stops anything else that hangs, and exit 1 tells a supervisor it was cut short | Our own `preClose` (a few lines copied from the default) and a timer. A client whose close is only slow is dropped without the 1001 and reconnects as after a network loss |
+| Not the cap alone (D) | | Less code, but one vanished client made every shutdown wait 5 s and exit 1, found in the review after the build |
 | Not the default close | | Nothing in code: the browser sees 1005, which says nothing |
 | Not 1012 | | "Restart" is closer for a deploy, but a shutdown is not always one. Browsers and the web app treat 1001 and 1012 the same |
 | Smoke test on its own | `pnpm e2e` stays as fast as before; the smoke test has its own ports and never touches 5173, 8080 or the e2e ports | One more command to remember and run. Playwright starts every web server of a config for any project, so inside `pnpm e2e` every run would build both apps once more |
@@ -43,7 +45,8 @@ The web app needs no change for 1001: it already reconnects after any close but 
 ## When to revisit
 - Node's type stripping becomes stable and silent in the Node version we require: drop the build.
 - The server needs one file to deploy (a serverless host, a size limit): a bundler.
-- A host sends a different signal or needs a longer drain: change the cap, not the close code.
+- A host sends a different signal or needs a longer drain: change the 2 s wait and the cap, not
+  the close code.
 - The smoke test gets fast enough (a cached build) to run on every e2e run: merge it.
 
 ## Evidence
@@ -53,3 +56,8 @@ The web app needs no change for 1001: it already reconnects after any close but 
   `**/*.test.ts` and `src/socket/test-client.ts`.
 - Smoke results (`pnpm e2e:smoke`, run time, the process seen on 8280, the close code seen by
   clients): to be filled in after the build.
+- After the run report: a client that never answers the 1001 close held the shutdown open until
+  the 5 s cap exited 1, which is why A drops sockets still open 2 s after the close. A symbol
+  of about 20,000 characters is answered `431` by Node's HTTP layer (its 16 KB `maxHeaderSize`
+  for the request line and headers) before Fastify sees it; documented in `docs/api/rest.md`,
+  no code added.

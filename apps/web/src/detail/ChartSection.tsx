@@ -15,9 +15,12 @@ function Caption({ name, history }: { name: string; history: History }) {
   return <figcaption className="sr-only">{text}</figcaption>;
 }
 
+/** The credit line's box: 8 px above, 16 px high. The fallback keeps the same box, empty. */
+const CREDIT_BLOCK = 'mt-2 h-4';
+
 function Credit() {
   return (
-    <p className="mt-2 text-right text-xs leading-4 text-muted-foreground">
+    <p className={`${CREDIT_BLOCK} text-right text-xs leading-4 text-muted-foreground`}>
       <a
         href="https://www.tradingview.com/"
         target="_blank"
@@ -48,9 +51,12 @@ function Chart({ symbol, name, history }: { symbol: string; name: string; histor
         {/* The credit is inside the Suspense: shown with the chart, not while its code loads. */}
         <Suspense
           fallback={
-            <ChartCard>
-              <ChartPlaceholder />
-            </ChartCard>
+            <>
+              <ChartCard>
+                <ChartPlaceholder />
+              </ChartCard>
+              <div aria-hidden="true" className={CREDIT_BLOCK} data-testid="credit-space" />
+            </>
           }
         >
           <ChartCard>

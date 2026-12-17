@@ -113,4 +113,20 @@ describe('A screen that fails to render shows an error, not a blank page', () =>
     await waitFor(() => expect(text()).toContain('Something went wrong'));
     expect(document.activeElement).toBe(h.container.querySelector('h1'));
   });
+
+  it('logs once per failure when the next address fails too, and shows a screen that works', async () => {
+    const logged = () =>
+      vi.mocked(console.error).mock.calls.filter((c) => c[0] === '[app] a screen failed to render')
+        .length;
+    await failedStockPage();
+    const first = logged();
+    expect(first).toBeGreaterThan(0);
+    act(() => navigateTo('/stocks/MSFT'));
+    await waitFor(() => expect(text()).toContain('Something went wrong'));
+    expect(logged()).toBe(first * 2);
+    flags.starFails = false;
+    act(() => navigateTo('/'));
+    await waitFor(() => expect(text()).toContain('2 stocks'));
+    expect(text()).not.toContain('Something went wrong');
+  });
 });

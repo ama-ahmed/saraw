@@ -40,7 +40,7 @@ export function checkApiUrl(value: string | undefined): string | undefined {
     return fail();
   }
   if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') return fail();
-  return value;
+  return text;
 }
 
 const target = proxyTarget(process.env.API_PROXY_TARGET);
