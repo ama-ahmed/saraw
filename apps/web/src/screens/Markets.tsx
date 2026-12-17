@@ -1,5 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
-import { TooltipProvider } from '@/components/ui/tooltip.tsx';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { formatCount } from '@/lib/format.ts';
 import { ListBoundary } from '@/list/ListBoundary.tsx';
 import { ListSkeleton, LoadError, NoMatch, NoStocks } from '@/list/ListStates.tsx';
@@ -12,6 +11,8 @@ import {
   selectStocks,
 } from '@/list/order.ts';
 import { StockList } from '@/list/StockList.tsx';
+import { getCurrentKey, savedEntry, setViewProvider } from '@/routing/entries.ts';
+import { pageTitle } from '@/routing/titles.ts';
 import { useStocks } from '@/stocks/useStocks.ts';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { Header } from './Header.tsx';
@@ -34,15 +35,47 @@ function subtitleFor(
   return `${formatCount(total)} ${total === 1 ? 'stock' : 'stocks'}`;
 }
 
+interface MarketsView {
+  search: string;
+  sort: Sort;
+}
+
+function isSort(value: unknown): value is Sort {
+  if (!value || typeof value !== 'object') return false;
+  const { key, direction } = value as Partial<Sort>;
+  return (key === 'symbol' || key === 'sector') && (direction === 'asc' || direction === 'desc');
+}
+
+/** What this entry had when the user left it (Back and Forward), or nothing for a new visit. */
+function readSavedView(): { view: Partial<MarketsView>; scrollY: number } {
+  const entry = savedEntry(getCurrentKey());
+  const view = (entry?.view ?? {}) as Partial<MarketsView>;
+  return {
+    view: {
+      search: typeof view.search === 'string' ? view.search : undefined,
+      sort: isSort(view.sort) ? view.sort : undefined,
+    },
+    scrollY: entry?.scrollY ?? 0,
+  };
+}
+
 /**
  * The Markets screen. It holds the list, the search and the sort, and never a price: prices
  * are read by the cells, one symbol each.
  */
 export function Markets() {
   const stocks = useStocks();
-  const [search, setSearch] = useState('');
+  const [restored] = useState(readSavedView);
+  const [search, setSearch] = useState(restored.view.search ?? '');
   const deferredSearch = useDeferredValue(search);
-  const [sort, setSort] = useState<Sort>(DEFAULT_SORT);
+  const [sort, setSort] = useState<Sort>(restored.view.sort ?? DEFAULT_SORT);
+  const viewRef = useRef<MarketsView>({ search, sort });
+  viewRef.current = { search, sort };
+  const scrollToRestore = useRef(restored.scrollY);
+  useEffect(() => {
+    setViewProvider(() => viewRef.current);
+    return () => setViewProvider(null);
+  }, []);
   const [statsOn, setStatsOn] = useState(readStatsOn);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -52,6 +85,14 @@ export function Markets() {
     [index, sort, deferredSearch],
   );
   const symbols = useMemo(() => rows.map((stock) => stock.symbol), [rows]);
+
+  // Back and Forward: scroll to where the list was left, once its rows exist.
+  const hasRows = rows.length > 0;
+  useLayoutEffect(() => {
+    if (!hasRows || scrollToRestore.current <= 0) return;
+    window.scrollTo(0, scrollToRestore.current);
+    scrollToRestore.current = 0;
+  }, [hasRows]);
 
   const total = stocks.data?.length ?? 0;
   const searching = normalizeQuery(deferredSearch) !== '';
@@ -81,7 +122,8 @@ export function Markets() {
   }
 
   return (
-    <TooltipProvider>
+    <>
+      <title>{pageTitle('Markets')}</title>
       <main className="mx-auto min-h-screen w-full max-w-[1120px] px-4 py-6 sm:px-8 sm:py-8">
         <Header subtitle={subtitleFor(loading, failed, rows.length, total, searching)} />
         <ConnectionBanner />
@@ -102,6 +144,6 @@ export function Markets() {
         </div>
       </main>
       {statsOn ? <StatsPanel /> : null}
-    </TooltipProvider>
+    </>
   );
 }

@@ -28,6 +28,13 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
   registerRest(app, {
     catalog: options.catalog ?? (() => universe),
     corsOrigin: options.corsOrigin,
+    prices: {
+      price: (symbol) => {
+        const index = simulator.indexOf(symbol);
+        return index === undefined ? undefined : simulator.quote(index).price;
+      },
+      now: options.simulator?.now ?? Date.now,
+    },
   });
   app.register(registerPriceSocket, { simulator, heartbeatMs: options.heartbeatMs });
 

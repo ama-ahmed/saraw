@@ -1,5 +1,6 @@
 import { ArrowDownIcon, ArrowUpIcon } from 'lucide-react';
 import { memo, useRef } from 'react';
+import { Link } from 'wouter';
 import { TableCell, TableRow } from '@/components/ui/table.tsx';
 import { probeRender } from '@/lib/renderProbe.ts';
 import { cn } from '@/lib/utils.ts';
@@ -35,6 +36,21 @@ export function StockList(props: StockListProps) {
 }
 
 const SURFACE = 'overflow-clip rounded-2xl border border-border bg-card';
+
+/**
+ * The stock's link, stretched over its whole row or card with an `::after` box, so a click
+ * anywhere on it is a click on the link and the link's name is the symbol and company name.
+ */
+const ROW_LINK =
+  'block min-w-0 outline-none after:absolute after:inset-0 after:content-[""] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring';
+
+function StockLink({ stock, children }: { stock: Stock; children: React.ReactNode }) {
+  return (
+    <Link href={`/stocks/${encodeURIComponent(stock.symbol)}`} className={ROW_LINK}>
+      {children}
+    </Link>
+  );
+}
 
 // --- desktop ---------------------------------------------------------------
 
@@ -110,19 +126,23 @@ const TableStockRow = memo(function TableStockRow({
   return (
     <TableRow
       aria-rowindex={index + 2}
-      className="border-0 hover:bg-transparent"
+      className="relative border-0 hover:bg-background"
       style={{ height: TABLE_ROW_HEIGHT }}
     >
       <TableCell className={cn(CELL, 'text-ellipsis whitespace-nowrap')}>
-        <div className="flex items-center gap-3">
-          <Avatar symbol={stock.symbol} sector={stock.sector} />
-          <div className="min-w-0">
-            <div className="truncate text-[15px] leading-5 font-[650]">{stock.symbol}</div>
-            <div className="truncate text-[13px] leading-[18px] text-muted-foreground">
-              {stock.name}
-            </div>
-          </div>
-        </div>
+        <StockLink stock={stock}>
+          <span className="flex items-center gap-3">
+            <Avatar symbol={stock.symbol} sector={stock.sector} />
+            <span className="min-w-0">
+              <span className="block truncate text-[15px] leading-5 font-[650]">
+                {stock.symbol}
+              </span>
+              <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">
+                {stock.name}
+              </span>
+            </span>
+          </span>
+        </StockLink>
       </TableCell>
       <TableCell className={cn(CELL, 'truncate text-sm text-muted-foreground')}>
         {stock.sector}
@@ -216,15 +236,23 @@ const CardRow = memo(function CardRow({
     <li
       aria-posinset={index + 1}
       aria-setsize={size}
-      className="flex items-center gap-3 px-4 shadow-[inset_0_-1px_0_var(--border)]"
+      className="relative flex items-center gap-3 px-4 shadow-[inset_0_-1px_0_var(--border)] hover:bg-background"
       style={{ height: CARD_HEIGHT }}
     >
-      <Avatar symbol={stock.symbol} sector={stock.sector} className="size-10" />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[15px] leading-5 font-[650]">{stock.symbol}</div>
-        <div className="truncate text-[13px] leading-[18px] text-muted-foreground">
-          {stock.name}
-        </div>
+        <StockLink stock={stock}>
+          <span className="flex items-center gap-3">
+            <Avatar symbol={stock.symbol} sector={stock.sector} className="size-10" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] leading-5 font-[650]">
+                {stock.symbol}
+              </span>
+              <span className="block truncate text-[13px] leading-[18px] text-muted-foreground">
+                {stock.name}
+              </span>
+            </span>
+          </span>
+        </StockLink>
       </div>
       <div className="shrink-0 text-right">
         <div className="text-[15px] leading-5">

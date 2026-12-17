@@ -42,7 +42,7 @@ export default defineConfig({
   projects: [
     {
       name: 'e2e',
-      testMatch: /\/e2e\/stock-list\.spec\.ts$/,
+      testMatch: /\/e2e\/[^/]+\.spec\.ts$/,
       use: {
         ...devices['Desktop Chrome'],
         baseURL: `http://${HOST}:5180`,

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import './index.css';
 import { createMarket, MarketProvider } from './market/market.tsx';
+import { initRouting } from './routing/entries.ts';
 import {
   createPersistOptions,
   createQueryClient,
@@ -13,6 +14,7 @@ import {
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
 
+initRouting();
 const market = createMarket();
 market.socket.start();
 

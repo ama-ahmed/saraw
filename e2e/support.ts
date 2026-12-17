@@ -179,3 +179,25 @@ export const CACHE_KEY = 'mini-trading-app:stocks';
 /** Rows that exist in the page, for the desktop table or the phone cards. */
 export const stockRows = (page: Page) =>
   page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li');
+
+export interface HistoryBody {
+  symbol: string;
+  range: string;
+  intervalMs: number;
+  points: Array<{ ts: number; price: number }>;
+}
+
+/** The server's own history, the truth the chart and its text are compared with. */
+export async function fetchHistory(
+  request: APIRequestContext,
+  symbol: string,
+  range: string,
+  base = API,
+): Promise<HistoryBody> {
+  const response = await request.get(`${base}/api/stocks/${symbol}/history?range=${range}`);
+  return (await response.json()) as HistoryBody;
+}
+
+/** A matcher for the history requests of one stock. */
+export const historyUrl = (symbol: string) =>
+  new RegExp(`/api/stocks/${symbol.replace('.', '\\.')}/history`);
