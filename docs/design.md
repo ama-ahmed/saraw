@@ -54,6 +54,7 @@ said directly. In this app:
 | `ink-muted` | `#566573` | Company names, sector, labels, placeholders | 6.0:1 on surface, 5.5:1 on paper |
 | `line` | `#E2E7EA` | Row dividers, card and chip borders | |
 | `line-strong` | `#CDD5DA` | Input and button borders | |
+| `line-outline` | `#7D8A96` | The dashed outline of the empty states (no match, empty watchlist) | 3.5:1 on surface, 3.3:1 on paper |
 | `accent` | `#2251B8` | Primary buttons, focus ring, selected sort | 7.2:1 on surface |
 | `gain` | `#0B7A4B` | Up: text, icon, live dot | 5.4:1 on surface |
 | `gain-tint` | `#E3F6EC` | Up flash background | gain text on it 4.8:1 |

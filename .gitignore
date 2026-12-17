@@ -13,3 +13,6 @@ test-results/
 
 # Tool data kept inside the project (OpenSpec registry, etc.)
 .cache/
+
+# Claude Code worktrees
+.claude/worktrees/
