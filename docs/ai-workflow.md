@@ -156,10 +156,16 @@ is 94 KB gzipped (budget 200 KB).
   small agent ticks them before the build commit; the commit agent keeps the given trailer. The
   builder agent definitions no longer say to tick tasks. Dry-run with fake agents (14 cases);
   not yet tried in a real run.
-- Workflows, still open: neither script does or ticks a change's Tests tasks (the orchestrator
-  still does); the format hook builds paths from the main checkout, so in a worktree it reports
-  false Biome errors on `.claude/workflows/*.js`; a new worktree needs
-  `pnpm install --frozen-lockfile` before `pnpm check`.
+- Workflows, still open:
+  - ~~Neither script does or ticks a change's Tests tasks (the orchestrator still does).~~
+    Done in Session 2: build-feature runs them with test-engineer (`b00b496`, merged in
+    `606c69c`).
+  - ~~The format hook builds paths from the main checkout, so in a worktree it reports false
+    Biome errors on `.claude/workflows/*.js`.~~ Fixed in `c629526` (merged in `29ac776`): the
+    hook runs from the edited file's own checkout.
+  - Still true: a new worktree has no `node_modules` of its own, so it needs
+    `pnpm install --frozen-lockfile` before `pnpm check`. The workflows run in the main
+    checkout, so this matters only for side sessions that work in a worktree.
 
 ### Session 2: feature 2, stock list (2026-12-17)
 
