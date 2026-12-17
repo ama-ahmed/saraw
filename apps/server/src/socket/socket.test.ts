@@ -141,7 +141,28 @@ describe('per-connection tick rate', () => {
     const a = await connect();
     const b = await connect();
     await Promise.all([a.waitForType('hello'), b.waitForType('hello')]);
-    const symbols = ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMZN', 'META', 'GOOGL', 'JPM', 'V', 'MA'];
+    const symbols = [
+      'AAPL',
+      'MSFT',
+      'NVDA',
+      'TSLA',
+      'AMZN',
+      'META',
+      'GOOGL',
+      'JPM',
+      'V',
+      'MA',
+      'NFLX',
+      'AMD',
+      'INTC',
+      'ORCL',
+      'CRM',
+      'ADBE',
+      'CSCO',
+      'QCOM',
+      'AVGO',
+      'PYPL',
+    ];
     a.send({ type: 'config', tickRate: 60 });
     a.send({ type: 'subscribe', symbols });
     b.send({ type: 'subscribe', symbols });

@@ -36,7 +36,7 @@ describe('price steps', () => {
     expect(worst).toBeLessThanOrEqual(0.001 + 1e-12);
   });
 
-  it('stay within 1 % and send at most two decimals', () => {
+  it('send at most two decimals on price, change and percent', () => {
     const sim = new Simulator(buildUniverse(), { random: seeded(1), moveShare: 0.5 });
     const before = Array.from({ length: sim.count }, (_, i) => sim.exactPrice(i));
     let worst = 0;
@@ -58,7 +58,7 @@ describe('price steps', () => {
       }
     }
     expect(worst).toBeGreaterThan(0);
-    expect(worst).toBeLessThanOrEqual(0.01);
+    expect(worst).toBeLessThanOrEqual(0.001 + 1e-12);
     expect(badDecimals).toBe(0);
   });
 

@@ -16,7 +16,7 @@ export function createMarket(): Market {
   const socket = new MarketSocket({
     url: socketUrl(import.meta.env.VITE_API_URL, window.location.origin),
     createSocket: (url) => new WebSocket(url),
-    onQuotes: (quotes) => store.apply(quotes),
+    onQuotes: (quotes, source) => store.apply(quotes, source),
   });
   return { socket, store };
 }

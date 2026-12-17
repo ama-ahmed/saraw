@@ -72,4 +72,34 @@ describe('QuoteStore', () => {
     frame();
     expect(listener).not.toHaveBeenCalled();
   });
+
+  it('applies a snapshot quote older than the stored one and notifies', () => {
+    const { store, frame } = setup();
+    const listener = vi.fn();
+    store.subscribe('AAPL', listener);
+    store.apply([quote('AAPL', 5, 100)]);
+    frame();
+    store.apply([quote('AAPL', 4, 50)], 'snapshot');
+    frame();
+    expect(store.get('AAPL')?.price).toBe(4);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a quotes-message quote older than the pending snapshot quote', () => {
+    const { store, frame } = setup();
+    store.apply([quote('AAPL', 5, 100)]);
+    frame();
+    store.apply([quote('AAPL', 4, 50)], 'snapshot');
+    store.apply([quote('AAPL', 3, 40)], 'quotes');
+    frame();
+    expect(store.get('AAPL')?.price).toBe(4);
+  });
+
+  it('ignores a quotes-message quote older than a value pending for the next frame', () => {
+    const { store, frame } = setup();
+    store.apply([quote('AAPL', 5, 100)]);
+    store.apply([quote('AAPL', 4, 99)], 'quotes');
+    frame();
+    expect(store.get('AAPL')?.price).toBe(5);
+  });
 });

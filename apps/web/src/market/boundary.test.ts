@@ -25,7 +25,7 @@ function setup(random = 1) {
       }
       return new FakeSocket(url);
     },
-    onQuotes: (q) => store.apply(q),
+    onQuotes: (q, source) => store.apply(q, source),
     random: () => random,
     network: { isOnline: () => true, subscribe: () => () => {} },
     stats,

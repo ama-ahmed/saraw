@@ -3,11 +3,13 @@ import {
   type ClientMessage,
   CONNECT_TIMEOUT_MS,
   DEAD_AFTER_HEARTBEATS,
+  MAX_SUBSCRIBED_SYMBOLS,
   MAX_TICK_RATE,
   MIN_TICK_RATE,
   type Quote,
   SYMBOL_PATTERN,
 } from './protocol/schemas.ts';
+import type { QuoteSource } from './quoteStore.ts';
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
@@ -31,14 +33,11 @@ export interface Logger {
   warn(message: string, detail?: unknown): void;
 }
 
-/** Most symbols the web app keeps subscribed on one connection (the server limit). */
-export const MAX_SUBSCRIBED = 1000;
-
 export interface MarketSocketDeps {
   url: string;
   createSocket: (url: string) => SocketLike;
   /** Receives every valid quote from `snapshot` and `quotes`. */
-  onQuotes: (quotes: Quote[]) => void;
+  onQuotes: (quotes: Quote[], source: QuoteSource) => void;
   setTimeout?: (callback: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
   now?: () => number;
@@ -271,12 +270,12 @@ export class MarketSocket {
         this.onHello(conn, message.tickRate, message.heartbeatMs);
         break;
       case 'snapshot':
-        this.deps.onQuotes(message.quotes);
+        this.deps.onQuotes(message.quotes, 'snapshot');
         break;
       case 'quotes':
         if (message.seq !== conn.lastSeq + 1) this.deps.stats.seqGaps++;
         conn.lastSeq = message.seq;
-        this.deps.onQuotes(message.quotes);
+        this.deps.onQuotes(message.quotes, 'quotes');
         break;
       case 'error':
         if (message.code === 'unsupported_version') this.rejectVersion();
@@ -371,7 +370,7 @@ export class MarketSocket {
     }
     for (const symbol of remove) this.held.delete(symbol);
     const add: string[] = [];
-    let free = MAX_SUBSCRIBED - this.held.size;
+    let free = MAX_SUBSCRIBED_SYMBOLS - this.held.size;
     for (const symbol of this.counts.keys()) {
       if (this.held.has(symbol)) continue;
       if (free > 0) {
@@ -379,7 +378,7 @@ export class MarketSocket {
         add.push(symbol);
         free--;
       } else if (this.touched.has(symbol)) {
-        this.warn(`subscription limit of ${MAX_SUBSCRIBED} reached; "${symbol}" waits`);
+        this.warn(`subscription limit of ${MAX_SUBSCRIBED_SYMBOLS} reached; "${symbol}" waits`);
       }
     }
     return { remove, add };

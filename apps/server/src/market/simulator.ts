@@ -2,7 +2,7 @@ import type { Quote } from '../protocol/index.ts';
 import type { Stock } from './universe.ts';
 
 export const PRICE_FLOOR = 0.01;
-/** One step moves a price by at most this share of its value (the contract says 1 %). */
+/** One step moves an unrounded price of $1.00 or more by at most this share of its value (the spec says 0.1 %). */
 export const MAX_STEP = 0.001;
 /** Random push per move: uniform in [-PUSH, +PUSH]. */
 export const PUSH = 0.0005;

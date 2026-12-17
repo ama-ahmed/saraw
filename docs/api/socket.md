@@ -67,7 +67,7 @@ Not a message: the shape of one price inside `snapshot` and `quotes`.
 | `price` | number | Last price in US dollars, at least `0.01`, at most two decimals |
 | `change` | number | `price` minus the stock's reference price (the simulated previous close, fixed when the server starts), at most two decimals. Negative when the price is lower |
 | `changePercent` | number | `change` as a percentage of the reference price, rounded to two decimals: `1.5` means +1.5 %, `-0.75` means -0.75 % |
-| `ts` | integer | Epoch milliseconds when the price last changed (not when the message was sent). Within one server run, `ts` of a symbol never decreases |
+| `ts` | integer | Epoch milliseconds when the price last changed (not when the message was sent), read from the server's clock. Within one server run, `ts` of a symbol never decreases. Across server runs it is not comparable: after a restart, `ts` can be lower than before (for example on a host whose clock is behind). See [ordering by `ts`](#ordering-by-ts) |
 
 The server guarantees the decimals; readers check types and `price > 0`, and do not reject a
 quote for having more decimals.
@@ -269,6 +269,11 @@ reconnect, once `hello` has arrived, the client:
    places they freed, in order;
 3. receives the `snapshot` for that `subscribe`, which brings every price up to date.
 
+The connection may now be served by a different server run, so the `ts` values in this
+snapshot can be lower than the ones the client stored before the disconnect. The client
+replaces its stored quotes with the snapshot's all the same (see
+[ordering by `ts`](#ordering-by-ts)).
+
 Close codes: after **4000** (`unsupported_version`, or the `error` with that code) the client
 does not retry; the page needs a newer build. After any other close (server restart,
 network loss, 1006, 1009) it reconnects. Delays: attempt *n* (from 0) waits a random time
@@ -291,3 +296,17 @@ The two apps are deployed separately, so each reads what the other sends toleran
   connection stays open.
 - **Invalid server messages** are dropped by the client and counted. One invalid quote inside
   a `snapshot` or `quotes` is dropped on its own; the valid quotes of that message are used.
+
+### Ordering by `ts`
+
+`ts` is only comparable within one server run. A client that keeps quotes reads them like
+this:
+
+- A **`snapshot`** always replaces the stored quote of each of its symbols, whatever its `ts`.
+  A client must not use `ts` to reject a quote in a `snapshot`: a snapshot always brings the
+  symbol up to date. This is safe because a snapshot holds the server's current values,
+  which are never older than what the same connection sent before.
+- A quote in a **`quotes`** message may be ignored when its `ts` is lower than the `ts` of
+  the stored quote of the same symbol. Within one connection this never happens (see
+  [ordering guarantees](#ordering-guarantees)); the rule only protects against a stale
+  value.

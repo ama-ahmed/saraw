@@ -26,9 +26,15 @@ fails the build if one does.
 
 There is no shared code, so the compiler cannot catch a mismatch. Three checks do instead:
 
-1. **Example tests in each app.** The web app's tests feed every server example through its
-   own decoder. The server's tests check that what it really sends has the same fields and
-   types as the example, and that every client example passes its own validation.
+1. **Example tests in each app, in both directions.** What an app receives must parse with
+   its own schemas, and what it really sends (socket messages, REST request bodies and
+   responses) must have the same fields and types as the example for it. The web app's tests
+   feed every server example through its own decoder and every REST response example
+   through its own schemas, and compare each socket message and REST request body it really
+   sends with its example in `examples/socket/client/` or `examples/rest/`. The server's
+   tests check that what it really sends has the same fields and types as the example, and
+   that every client example passes its own validation. A test that compares sent messages
+   only with objects written in the same app proves nothing about the contract.
 2. **AI check.** In every review round, contract-agent compares both apps' types and tests
    with this document. A mismatch is a blocking finding.
 3. **End-to-end tests** run the real server and the real web app together.

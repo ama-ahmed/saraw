@@ -456,3 +456,38 @@ describe('a socket that cannot be created', () => {
     expect(socket.getState()).toBe('offline');
   });
 });
+
+describe('snapshot after a server restart', () => {
+  it('replaces an older-looking quote, then applies quotes from the snapshot time on', async () => {
+    const { QuoteStore } = await import('./quoteStore.ts');
+    const frames: Array<() => void> = [];
+    const store = new QuoteStore((cb) => {
+      frames.push(cb);
+      return () => {};
+    });
+    const frame = () => {
+      for (const cb of frames.splice(0)) cb();
+    };
+    const { socket } = setup(1, { onQuotes: (q, source) => store.apply(q, source) });
+    socket.start();
+    FakeSocket.last.hello();
+    FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 10, 1000)] });
+    frame();
+    expect(store.get('AAPL')?.ts).toBe(1000);
+
+    FakeSocket.last.serverClose();
+    vi.advanceTimersByTime(15000);
+    FakeSocket.last.hello();
+    FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 7, 400)] });
+    frame();
+    expect(store.get('AAPL')).toMatchObject({ price: 7, ts: 400 });
+
+    FakeSocket.last.receive({ type: 'quotes', seq: 1, quotes: [quote('AAPL', 8, 400)] });
+    frame();
+    expect(store.get('AAPL')?.price).toBe(8);
+    FakeSocket.last.receive({ type: 'quotes', seq: 2, quotes: [quote('AAPL', 9, 500)] });
+    frame();
+    expect(store.get('AAPL')?.price).toBe(9);
+    socket.dispose();
+  });
+});

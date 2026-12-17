@@ -5,7 +5,8 @@ import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
 export const SOCKET_PATH = '/ws';
-export const MAX_SYMBOLS_PER_MESSAGE = 1000;
+/** Most symbols one connection may keep subscribed (docs/api/socket.md). */
+export const MAX_SUBSCRIBED_SYMBOLS = 1000;
 export const MIN_TICK_RATE = 1;
 export const MAX_TICK_RATE = 60;
 export const CONNECT_TIMEOUT_MS = 10_000;

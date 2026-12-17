@@ -47,11 +47,15 @@ of `pnpm check`) fails if one does. Test files may read files from `docs/api/exa
 ## Tests that keep both sides honest
 
 The examples are the fixtures. Each app tests itself against them, never against the other
-app's code.
+app's code, and in **both directions**: what it receives must parse, and what it really
+sends must have the same fields and types as the example for it. A test that compares sent
+messages only with objects written in the same app proves nothing about the contract.
 
 - **Web:** every file in `docs/api/examples/socket/server/` goes through `decode` and comes
   out as the expected message; every REST example parses with the web app's schema.
-  Also test that an unknown field and an unknown message type are tolerated.
+  Also test that an unknown field and an unknown message type are tolerated. What the web
+  app really sends (each socket message, each REST request body) has the same fields and
+  types as its example in `docs/api/examples/socket/client/` or `docs/api/examples/rest/`.
 - **Server:** each handler's real output has the same fields and types as its example (for
   fixed values like `GET /health`, the same value); every file in
   `docs/api/examples/socket/client/` passes the server's validation.

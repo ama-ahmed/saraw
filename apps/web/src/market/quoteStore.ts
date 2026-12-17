@@ -1,5 +1,8 @@
 import type { Quote } from './protocol/schemas.ts';
 
+/** `snapshot` quotes always replace; `quotes` are ignored when older than what is held. */
+export type QuoteSource = 'snapshot' | 'quotes';
+
 export type FrameScheduler = (callback: () => void) => () => void;
 
 export const browserFrameScheduler: FrameScheduler = (callback) => {
@@ -19,11 +22,13 @@ export class QuoteStore {
 
   constructor(private readonly schedule: FrameScheduler = browserFrameScheduler) {}
 
-  apply(quotes: readonly Quote[]): void {
+  apply(quotes: readonly Quote[], source: QuoteSource = 'quotes'): void {
     let added = false;
     for (const quote of quotes) {
-      const known = this.pending.get(quote.symbol) ?? this.committed.get(quote.symbol);
-      if (known && quote.ts < known.ts) continue;
+      if (source === 'quotes') {
+        const known = this.pending.get(quote.symbol) ?? this.committed.get(quote.symbol);
+        if (known && quote.ts < known.ts) continue;
+      }
       this.pending.set(quote.symbol, quote);
       added = true;
     }

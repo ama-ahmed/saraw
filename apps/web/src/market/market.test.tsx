@@ -45,7 +45,7 @@ beforeEach(() => {
   const socket = new MarketSocket({
     url: 'ws://test/ws?v=1',
     createSocket: (url) => new FakeSocket(url),
-    onQuotes: (q) => store.apply(q),
+    onQuotes: (q, source) => store.apply(q, source),
     network: { isOnline: () => true, subscribe: () => () => {} },
   });
   market = { socket, store };

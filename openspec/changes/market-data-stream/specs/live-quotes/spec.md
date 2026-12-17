@@ -110,13 +110,20 @@ retry.
 - **THEN** the state is `offline` and no further attempt is made
 
 ### Requirement: Last prices are kept on disconnect
-Quotes already received SHALL stay readable while the connection is down; they are replaced
-only by newer quotes.
+Quotes already received SHALL stay readable while the connection is down. After a reconnect,
+the `snapshot` SHALL replace the stored quote of each of its symbols, whatever its time,
+because times from different server runs cannot be compared.
 
 #### Scenario: Disconnect keeps prices
 - **GIVEN** a component showing the quote of `AAPL`
 - **WHEN** the connection drops
 - **THEN** the component still shows the last quote of `AAPL`
+
+#### Scenario: Snapshot after a server restart replaces an older-looking quote
+- **GIVEN** a stored `AAPL` quote with time T, received before a server restart
+- **WHEN** after reconnecting, a `snapshot` arrives with an `AAPL` quote whose time is before T
+- **THEN** the stored `AAPL` quote is the snapshot's
+- **AND** later `quotes` for `AAPL` with a time at or after the snapshot's are applied
 
 ### Requirement: Validation at the boundary
 Every message from the server SHALL be parsed and validated against the web app's own schemas
@@ -170,8 +177,9 @@ task SHALL be sent together in as few messages as possible.
 
 ### Requirement: Updates once per frame, only for what changed
 Received quotes SHALL be applied at most once per animation frame. A consumer of a symbol SHALL
-be notified only when that symbol's quote changed, and at most once per frame. A quote older
-than the stored one SHALL be ignored.
+be notified only when that symbol's quote changed, and at most once per frame. A quote in a
+`quotes` message older than the stored one SHALL be ignored. A quote in a `snapshot` SHALL
+always replace the stored one, whatever its time.
 
 #### Scenario: Several quotes before a frame
 - **GIVEN** a consumer of `AAPL`
@@ -185,8 +193,13 @@ than the stored one SHALL be ignored.
 
 #### Scenario: Older quote
 - **GIVEN** a stored `AAPL` quote with time T
-- **WHEN** a quote for `AAPL` with a time before T arrives
+- **WHEN** a `quotes` message with an `AAPL` quote whose time is before T arrives
 - **THEN** the stored quote is unchanged
+
+#### Scenario: Older snapshot quote
+- **GIVEN** a stored `AAPL` quote with time T
+- **WHEN** a `snapshot` with an `AAPL` quote whose time is before T arrives
+- **THEN** the stored quote is the snapshot's and consumers of `AAPL` are notified
 
 ### Requirement: Tick rate setting
 The client SHALL let the app set the tick rate for its connection from 1 to 60. It is sent at
