@@ -147,5 +147,12 @@ is 94 KB gzipped (budget 200 KB).
   treated as `quotes` by default.
 - Contract: `docs/api/README.md` should say the web app checks "every REST response example for
   an endpoint it calls" (it does not call `GET /health`).
-- Workflows: give the evaluate loop's test-engineer the "read the test bodies, every THEN line"
-  brief; let the orchestrator tick tasks; pass the commit trailer so the commit agent keeps it.
+- Workflows: done in `41e6bf1` (branch `chore/workflow-fixes`). test-engineer reads the test
+  bodies and checks every THEN and AND line; builders return the ids of finished tasks and one
+  small agent ticks them before the build commit; the commit agent keeps the given trailer. The
+  builder agent definitions no longer say to tick tasks. Dry-run with fake agents (14 cases);
+  not yet tried in a real run.
+- Workflows, still open: neither script does or ticks a change's Tests tasks (the orchestrator
+  still does); the format hook builds paths from the main checkout, so in a worktree it reports
+  false Biome errors on `.claude/workflows/*.js`; a new worktree needs
+  `pnpm install --frozen-lockfile` before `pnpm check`.
