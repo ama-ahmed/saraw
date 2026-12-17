@@ -121,3 +121,21 @@ export interface RestError {
   code: RestErrorCode;
   message: string;
 }
+
+// History (docs/api/rest.md, GET /api/stocks/{symbol}/history). Built here, not parsed.
+export const HISTORY_RANGES = ['1D', '1W', '1M', '1Y'] as const;
+export type HistoryRange = (typeof HISTORY_RANGES)[number];
+
+/** One interval of a history: `ts` is its start (epoch ms, integer), `price` its end price. */
+export interface HistoryPoint {
+  ts: number;
+  price: number;
+}
+
+/** Body of `GET /api/stocks/{symbol}/history`. */
+export interface HistoryResponse {
+  symbol: string;
+  range: HistoryRange;
+  intervalMs: number;
+  points: HistoryPoint[];
+}

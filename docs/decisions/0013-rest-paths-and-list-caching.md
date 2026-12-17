@@ -1,6 +1,6 @@
 # 0013. REST under `/api`, the stock list revalidated on every page load, CORS by hand
 
-Status: accepted · Date: 2026-12-17 · Amends 0008 (the stock list's "fresh for 1 h")
+Status: accepted, client-error rule added by the stock detail feature · Date: 2026-12-17 · Amends 0008 (the stock list's "fresh for 1 h")
 
 ## Context
 The stock list feature (OpenSpec change `stock-list`) brings the first REST call from the web
@@ -41,12 +41,29 @@ fetch after the change was noticed.
   accept several origins: switch to `@fastify/cors`.
 - The list grows past a few thousand rows in production: add response compression (a
   deployment concern today) and consider paging.
-- The first endpoint with a path parameter or a body (the price history in the stock detail
-  feature): settle how client errors map under `/api` before it lands. Today the server turns
-  every client error on an existing endpoint into `bad_request` ("body could not be parsed"),
-  including 413, 415 and any 4xx a handler throws, and describes every framework error as an
-  invalid URL (also a too-long path parameter). No request reaches either today. Left on
-  purpose after the stock list's review (user decision, 2026-12-17).
+- A route that takes a body, or a client error that fits neither `not_found` nor
+  `bad_request` (for example rate limiting): add a code within version 1.
+
+## Client errors on routes with parameters (settled with the stock detail feature)
+Left open after the stock list's review (the server called every client error on an existing
+endpoint "body could not be parsed" and every framework error an invalid URL). Settled when the
+first route with a path parameter arrived, `GET /api/stocks/{symbol}/history?range=`
+(OpenSpec change `stock-detail`, user decision, 2026-12-17):
+
+- **The path names a thing; the query and body are inputs.** A path naming something that does
+  not exist (a symbol not in the universe, in any form: `NOPE`, `aapl`, 101 characters) is
+  `404 not_found`. A missing or unusable query parameter, or an unreadable body on a route that
+  exists, is `400 bad_request`.
+- **One order:** decode the path, find the endpoint, check what the path names, the query, the
+  body. The first failing check answers. So `GET /api/stocks/NOPE/history?range=2D` is a 404.
+- **Messages say the cause:** "not a valid URL" only for a path that cannot be decoded; body
+  errors say the body could not be read; parameter errors name the parameter.
+- Handlers check their own parameters instead of Fastify's schema validation, so the order and
+  the messages are ours.
+
+Alternatives: `400` for a malformed symbol (it cannot be a symbol), and `404` only for a
+well-formed unknown one. Rejected: the client would need two cases for "this stock does not
+exist", and the format rule would leak into every route that takes a symbol.
 
 ## Evidence
 - Size of the list, measured on the built endpoint (2026-12-17): 151 stocks 10,383 bytes (2,300

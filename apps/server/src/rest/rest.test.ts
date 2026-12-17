@@ -219,6 +219,214 @@ describe('CORS_ORIGIN', () => {
   });
 });
 
+describe('GET /api/stocks/{symbol}/history', () => {
+  const NOW = 1_797_521_234_567;
+  const build = (corsOrigin?: string) => buildApp({ simulator: { now: () => NOW }, corsOrigin });
+  // Prices held still: the draw is above moveShare, so no step moves any symbol. Use it in tests
+  // that compare two responses or two prices from separate requests.
+  const buildStill = () =>
+    buildApp({ simulator: { now: () => NOW, random: () => 0.99, moveShare: 0.5 } });
+  const get = (app: ReturnType<typeof buildApp>, url: string, origin?: string) =>
+    app.inject({ method: 'GET', url, headers: origin ? { origin } : {} });
+
+  it('answers a week of AAPL and a symbol with a dot', async () => {
+    const app = build();
+    const week = await get(app, '/api/stocks/AAPL/history?range=1W');
+    expect(week.statusCode).toBe(200);
+    expect(week.headers['content-type']).toMatch(/^application\/json/);
+    const body = week.json<{ symbol: string; range: string; intervalMs: number }>();
+    expect([body.symbol, body.range, body.intervalMs]).toEqual(['AAPL', '1W', 1_800_000]);
+    const dot = await get(app, '/api/stocks/BRK.B/history?range=1D');
+    expect(dot.statusCode).toBe(200);
+    expect(dot.json<{ symbol: string }>().symbol).toBe('BRK.B');
+    await app.close();
+  });
+
+  it('has the same fields and types as its example', async () => {
+    const app = build();
+    const res = await get(app, '/api/stocks/AAPL/history?range=1D');
+    const integers = ['.intervalMs', '.points[].ts'];
+    const expected = shapeOf(example('get-api-stocks-symbol-history.json'), integers);
+    expect(shapeOf(res.json(), integers)).toEqual(expected);
+    // Every point, not only the first, has the example's shape.
+    const point = (example('get-api-stocks-symbol-history.json') as { points: unknown[] })
+      .points[0];
+    for (const p of res.json<{ points: unknown[] }>().points) {
+      expect(shapeOf(p, ['.ts'])).toEqual(shapeOf(point, ['.ts']));
+    }
+    await app.close();
+  });
+
+  it('ignores extra query parameters', async () => {
+    const app = buildStill();
+    const plain = await get(app, '/api/stocks/AAPL/history?range=1D');
+    const extra = await get(app, '/api/stocks/AAPL/history?range=1D&foo=bar');
+    expect(extra.statusCode).toBe(200);
+    expect(extra.body).toBe(plain.body);
+    await app.close();
+  });
+
+  it('ends at the simulator price for every range, once the simulator has moved and holds still', async () => {
+    // Moving: the draw sits under moveShare, so every symbol steps down. Holding: it sits above,
+    // so none moves and the price stays the same for the rest of the test.
+    let draw = 0.45;
+    const app = buildApp({
+      simulator: { now: () => NOW, random: () => draw, moveShare: 0.5, stepMs: 1 },
+    });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const base = `http://127.0.0.1:${port}`;
+    const reference = buildUniverse().find((s) => s.symbol === 'AAPL')?.referencePrice ?? 0;
+    const last = async (range: string) => {
+      const res = await fetch(`${base}/api/stocks/AAPL/history?range=${range}`);
+      return ((await res.json()) as { points: { price: number }[] }).points.at(-1)?.price;
+    };
+    await expect.poll(async () => (await last('1D')) !== reference, { timeout: 5000 }).toBe(true);
+    draw = 0.9;
+    // Wait for any step already scheduled to finish, then read the held price.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const client = await TestClient.connect(`ws://127.0.0.1:${port}/ws?v=1`);
+    await client.waitForType('hello');
+    client.send({ type: 'subscribe', symbols: ['AAPL'] });
+    await client.waitForType('snapshot');
+    const snapshot = client.ofType('snapshot')[0] as { quotes: { price: number }[] };
+    const held = snapshot.quotes[0]?.price;
+    expect(held).not.toBe(reference);
+    for (const range of ['1D', '1W', '1M', '1Y']) {
+      expect(await last(range), range).toBe(held);
+    }
+    client.close();
+    await app.close();
+  });
+
+  it.each([
+    ['1D', 'public, max-age=60'],
+    ['1W', 'public, max-age=300'],
+    ['1M', 'public, max-age=900'],
+    ['1Y', 'public, max-age=3600'],
+  ])('caches %s with %s', async (range, header) => {
+    const app = build();
+    const res = await get(app, `/api/stocks/AAPL/history?range=${range}`);
+    expect(res.headers['cache-control']).toBe(header);
+    await app.close();
+  });
+
+  it.each([
+    '/api/stocks/AAPL/history',
+    '/api/stocks/AAPL/history?range=',
+    '/api/stocks/AAPL/history?range=1d',
+    '/api/stocks/AAPL/history?range=2D',
+    '/api/stocks/AAPL/history?range=1D&range=1W',
+  ])('answers 400 bad_request naming range for %s', async (url) => {
+    const app = build();
+    const res = await get(app, url);
+    expect(res.statusCode).toBe(400);
+    const body = res.json<{ code: string; message: string }>();
+    expect(body.code).toBe('bad_request');
+    expect(body.message).toMatch(/range/);
+    expect(body.message).not.toMatch(/body/i);
+    expect(shapeOf(body)).toEqual(shapeOf(example('error-bad-request.json')));
+    expect(res.headers['cache-control'] ?? '').not.toMatch(/max-age/);
+    await app.close();
+  });
+
+  it.each([
+    ['NOPE', 'NOPE'],
+    ['aapl', 'aapl'],
+    ['a symbol of 101 letters', 'A'.repeat(101)],
+  ])('answers 404 not_found for %s', async (_name, symbol) => {
+    const app = build();
+    const res = await get(app, `/api/stocks/${symbol}/history?range=1D`);
+    expect(res.statusCode).toBe(404);
+    const body = res.json<{ code: string; message: string }>();
+    expect(body.code).toBe('not_found');
+    expect(shapeOf(body)).toEqual(shapeOf(example('error-not-found.json')));
+    expect(res.headers['cache-control'] ?? '').not.toMatch(/max-age/);
+    await app.close();
+  });
+
+  it('names the symbol in the 404 message, not a bad URL', async () => {
+    const app = build();
+    const res = await get(app, '/api/stocks/NOPE/history?range=1D');
+    const { message } = res.json<{ message: string }>();
+    expect(message).toMatch(/NOPE/);
+    expect(message).not.toMatch(/valid URL/);
+    await app.close();
+  });
+
+  it('checks the symbol before the range', async () => {
+    const app = build();
+    const res = await get(app, '/api/stocks/NOPE/history?range=2D');
+    expect(res.statusCode).toBe(404);
+    expect(res.json<{ code: string }>().code).toBe('not_found');
+    await app.close();
+  });
+
+  it('has the CORS headers on a 200 and a 404', async () => {
+    const origin = 'https://app.example.com';
+    const app = build(origin);
+    for (const url of ['/api/stocks/AAPL/history?range=1D', '/api/stocks/NOPE/history?range=1D']) {
+      const res = await get(app, url, origin);
+      expect(res.headers['access-control-allow-origin']).toBe(origin);
+      expect(res.headers.vary).toMatch(/Origin/);
+    }
+    await app.close();
+  });
+});
+
+describe('REST error messages', () => {
+  const origin = 'https://app.example.com';
+
+  async function post(headers: Record<string, string>, payload: string) {
+    const app = buildApp({ corsOrigin: origin });
+    app.post('/api/echo', async () => ({ ok: true }));
+    const res = await app.inject({ method: 'POST', url: '/api/echo', headers, payload });
+    await app.close();
+    return res;
+  }
+
+  it('says the body could not be read for invalid JSON, empty JSON and an unknown media type', async () => {
+    const cases: [Record<string, string>, string][] = [
+      [{ 'content-type': 'application/json' }, '{bad'],
+      [{ 'content-type': 'application/json' }, ''],
+      [{ 'content-type': 'application/x-nope' }, 'x'],
+    ];
+    for (const [headers, payload] of cases) {
+      const res = await post(headers, payload);
+      expect(res.statusCode).toBe(400);
+      const body = res.json<{ code: string; message: string }>();
+      expect(body.code).toBe('bad_request');
+      expect(body.message).toMatch(/^Cannot read the request body: /);
+    }
+  });
+
+  it('says a body is too large', async () => {
+    const res = await post({ 'content-type': 'application/json' }, `"${'x'.repeat(1_100_000)}"`);
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ message: string }>().message).toMatch(/too large/);
+  });
+
+  it('describes only an undecodable path as an invalid URL', async () => {
+    const app = buildApp();
+    const res = await app.inject({ method: 'GET', url: '/api/%zz' });
+    expect(res.json<{ message: string }>().message).toMatch(/not a valid URL/);
+    await app.close();
+  });
+
+  it('answers a client error on a missing endpoint with not_found', async () => {
+    const app = buildApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/stocks/AAPL/history',
+      headers: { 'content-type': 'application/json' },
+      payload: '{bad',
+    });
+    expect(res.statusCode).toBe(404);
+    await app.close();
+  });
+});
+
 describe('REST errors', () => {
   it('answers an unknown path with not_found in the documented shape', async () => {
     const app = buildApp();

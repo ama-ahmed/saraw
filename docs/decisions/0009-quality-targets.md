@@ -28,4 +28,8 @@ Automated proxy, headless Chromium on a production build, 5,000 stocks at 60 upd
 
 First JavaScript download (`e2e/perf/size.spec.ts`): 175.7 to 176.1 KB gzipped (budget 200 KB).
 
+After the stock detail feature (2026-12-17): first download 185.7 KB gzipped (185,669 B); the
+chart loads on demand in its own 55.0 KB gzipped chunk (0016). Stress run on the same build:
+frame work p50 2.2 ms, p95 3.6 ms, max 5.7 ms, 0 long animation frames, 56 messages a second.
+
 Hand-measured FPS on the user's 120 Hz Mac (target 110+): to be filled in.

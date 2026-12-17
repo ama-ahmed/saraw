@@ -33,7 +33,7 @@ const tickButton = (page: Page, rate: number) =>
 async function symbolsOfRows(page: Page, n = 1000): Promise<string[]> {
   const all = await page.evaluate(() =>
     [...document.querySelectorAll('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li')].map(
-      (row) => row.querySelector('div.truncate')?.textContent ?? '',
+      (row) => row.querySelector('span.truncate')?.textContent ?? '',
     ),
   );
   return all.slice(0, n);
@@ -51,7 +51,7 @@ async function visibleRows(page: Page): Promise<Array<{ index: number; symbol: s
       const index = row.hasAttribute('aria-rowindex')
         ? Number(row.getAttribute('aria-rowindex')) - 2
         : Number(row.getAttribute('aria-posinset')) - 1;
-      found.push({ index, symbol: row.querySelector('div.truncate')?.textContent ?? '' });
+      found.push({ index, symbol: row.querySelector('span.truncate')?.textContent ?? '' });
     }
     return found;
   });
@@ -921,7 +921,7 @@ test.describe('Disconnected banners keep the last prices', () => {
             symbols.map(
               (symbol) =>
                 [...document.querySelectorAll('tbody tr[aria-rowindex]')]
-                  .find((row) => row.querySelector('div.truncate')?.textContent === symbol)
+                  .find((row) => row.querySelector('span.truncate')?.textContent === symbol)
                   ?.querySelectorAll('td')[2]?.textContent ?? 'missing',
             ),
           visible.map((v) => v.symbol),
@@ -1074,7 +1074,7 @@ test.describe('Desktop table and phone cards', () => {
       // The price column's width sets the room left for the name, so measure once a price shows.
       await expect(card.getByText(PRICE)).toBeVisible();
       const info = await card.evaluate((li) => {
-        const name = li.querySelectorAll('div.truncate')[1] as HTMLElement;
+        const name = li.querySelectorAll('span.truncate')[1] as HTMLElement;
         const style = getComputedStyle(name);
         return {
           text: name.textContent,
@@ -1110,7 +1110,7 @@ test.describe('Only the visible rows exist in the page', () => {
     const rendered = await page.evaluate(() =>
       [...document.querySelectorAll('tbody tr[aria-rowindex]')].map((row) => ({
         rowindex: Number(row.getAttribute('aria-rowindex')),
-        symbol: row.querySelector('div.truncate')?.textContent ?? '',
+        symbol: row.querySelector('span.truncate')?.textContent ?? '',
       })),
     );
     expect(rendered.length).toBeGreaterThan(5);

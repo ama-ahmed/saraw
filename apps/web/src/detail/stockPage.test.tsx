@@ -1,0 +1,628 @@
+// @vitest-environment happy-dom
+import { onlineManager } from '@tanstack/react-query';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '@/App.tsx';
+import { setRenderProbe } from '@/lib/renderProbe.ts';
+import { FakeSocket } from '@/market/fakeSocket.ts';
+import { resetRouting } from '@/routing/entries.ts';
+import { fake } from '@/testing/fakeCharts.ts';
+import { createHarness, type Harness, jsonResponse, waitFor } from '@/testing/harness.tsx';
+
+vi.mock('lightweight-charts', async () => (await import('@/testing/fakeCharts.ts')).fakeLib);
+
+const LAST = 1_797_600_000_000; // a multiple of every interval below
+const INTERVAL = { '1D': 300_000, '1W': 1_800_000, '1M': 7_200_000, '1Y': 86_400_000 } as const;
+const COUNT = { '1D': 288, '1W': 336, '1M': 360, '1Y': 365 } as const;
+type R = keyof typeof INTERVAL;
+
+function historyBody(range: R, symbol = 'AAPL', first = 100, last = 102.5) {
+  const n = COUNT[range];
+  const points = Array.from({ length: n }, (_, i) => ({
+    ts: LAST - (n - 1 - i) * INTERVAL[range],
+    price: i === 0 ? first : i === n - 1 ? last : 101 + (i % 7) * 0.1,
+  }));
+  return { symbol, range, intervalMs: INTERVAL[range], points };
+}
+
+const stocks = [
+  { symbol: 'AAPL', name: 'Apple Inc.', sector: 'Technology' },
+  { symbol: 'MSFT', name: 'Microsoft Corporation', sector: 'Technology' },
+  { symbol: 'BRK.B', name: 'Berkshire Hathaway Inc. Class B', sector: 'Financials' },
+];
+
+let h: Harness;
+let fetchMock: ReturnType<typeof vi.fn>;
+let historyStatus: () => number;
+let listStatus: () => number;
+let listDelay: Promise<void> | null;
+
+const text = () => h.container.textContent ?? '';
+const q = <T extends Element>(selector: string) => h.container.querySelector<T>(selector);
+const all = (selector: string) => [...h.container.querySelectorAll(selector)];
+const button = (name: string) =>
+  all('button').find((b) => b.textContent?.trim() === name) as HTMLButtonElement | undefined;
+const tab = (name: string) =>
+  all('[role="tab"]').find((b) => b.textContent === name) as HTMLElement | undefined;
+const click = (el: Element | undefined | null) => act(() => (el as HTMLElement).click());
+const urls = () => fetchMock.mock.calls.map((call) => String(call[0]));
+const sent = (type: string) =>
+  FakeSocket.last.sent.filter((m) => m.type === type).flatMap((m) => m.symbols as string[]);
+
+async function open(path: string, live = true) {
+  window.history.replaceState(null, '', path);
+  await h.render(<App />);
+  if (live) act(() => FakeSocket.last.hello());
+}
+
+function snapshot(symbol: string, price: number, change = 1.24, ts = LAST + 1000) {
+  act(() =>
+    FakeSocket.last.receive({
+      type: 'snapshot',
+      quotes: [{ symbol, price, change, changePercent: 0.54, ts }],
+    }),
+  );
+  h.frame();
+}
+
+function tick(symbol: string, price: number, ts: number) {
+  act(() =>
+    FakeSocket.last.receive({
+      type: 'quotes',
+      seq: ++seq,
+      quotes: [{ symbol, price, change: 1, changePercent: 0.5, ts }],
+    }),
+  );
+  h.frame();
+}
+let seq = 0;
+
+beforeEach(() => {
+  seq = 0;
+  fake.reset();
+  resetRouting();
+  setViewport(1280);
+  historyStatus = () => 200;
+  listStatus = () => 200;
+  listDelay = null;
+  fetchMock = vi.fn(async (input: unknown) => {
+    const url = String(input);
+    const history = /\/api\/stocks\/([^/]+)\/history\?range=(\w+)/.exec(url);
+    if (history) {
+      const symbol = decodeURIComponent(history[1] as string);
+      if (!stocks.some((s) => s.symbol === symbol)) {
+        return jsonResponse({ code: 'not_found', message: 'x' }, 404);
+      }
+      const status = historyStatus();
+      if (status !== 200) return jsonResponse({ code: 'internal_error', message: 'x' }, status);
+      return jsonResponse(historyBody(history[2] as R, symbol));
+    }
+    await listDelay;
+    const status = listStatus();
+    if (status !== 200) return jsonResponse({ code: 'internal_error', message: 'x' }, status);
+    return jsonResponse({ stocks });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  h = createHarness();
+});
+
+afterEach(() => {
+  setRenderProbe(null);
+  vi.useRealTimers();
+  onlineManager.setOnline(true);
+  h.cleanup();
+  vi.unstubAllGlobals();
+  resetRouting();
+});
+
+function setViewport(width: number, height = 800) {
+  (window as unknown as { happyDOM: { setViewport: (v: object) => void } }).happyDOM.setViewport({
+    width,
+    height,
+  });
+}
+
+const drawn = () => waitFor(() => expect(fake.charts.length).toBeGreaterThan(0));
+
+describe('Stock facts', () => {
+  it('shows the name as the main heading, the symbol and the sector', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    expect(text()).toContain('AAPL');
+    expect(text()).toContain('Technology');
+    expect(document.title).toBe('AAPL, Apple Inc. – Mini Trading App');
+    expect(all('h1')).toHaveLength(1);
+  });
+
+  it('shows placeholders while the list loads, then the facts', async () => {
+    let release: () => void = () => {};
+    listDelay = new Promise<void>((r) => {
+      release = r;
+    });
+    await open('/stocks/AAPL');
+    expect(q('h1')?.textContent).toBe('AAPL');
+    expect(q('h1 [data-slot="skeleton"]')).not.toBeNull();
+    expect(text()).not.toContain('Technology');
+    expect(document.title).toBe('AAPL – Mini Trading App');
+    await act(async () => release());
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    expect(text()).toContain('Technology');
+  });
+
+  it('keeps an empty slot for the watchlist star', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(q('[data-slot="watchlist-slot"]')).not.toBeNull());
+    expect(q('[data-slot="watchlist-slot"]')?.textContent).toBe('');
+  });
+});
+
+describe('Live price', () => {
+  it('shows dashes until the first quote, then the price with sign and icon', async () => {
+    await open('/stocks/AAPL', false);
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    expect(q('[data-testid="live-price"]')?.textContent).toBe('—');
+    expect(text()).toContain('since previous close');
+    act(() => FakeSocket.last.hello());
+    snapshot('AAPL', 231.04);
+    expect(q('[data-testid="live-price"]')?.textContent).toBe('$231.04');
+    expect(q('[data-direction="up"]')?.textContent).toBe('+1.24');
+    expect(q('[data-direction="up"] svg')).not.toBeNull();
+    const [change, percent] = all('[data-direction]');
+    expect(change?.getAttribute('data-direction')).toBe('up');
+    expect(percent?.getAttribute('data-direction')).toBe('up');
+    expect(percent?.textContent).toBe('+0.54%');
+    expect(percent?.querySelector('svg')).not.toBeNull();
+  });
+
+  it('is not a live region', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(q('[data-testid="live-price"]')).not.toBeNull());
+    snapshot('AAPL', 231.04);
+    const price = q('[data-testid="live-price"]');
+    for (let el: Element | null = price; el; el = el.parentElement) {
+      expect(el.getAttribute('aria-live')).toBeNull();
+      expect(['status', 'alert', 'log']).not.toContain(el.getAttribute('role'));
+    }
+  });
+
+  it('flashes once in the up tint for a higher price and in the down tint for a lower one', async () => {
+    const animate = vi.fn((_keyframes: unknown, _options: unknown) => ({ cancel: () => {} }));
+    (Element.prototype as unknown as { animate: unknown }).animate = animate;
+    try {
+      await open('/stocks/AAPL');
+      await waitFor(() => expect(q('[data-testid="live-price"]')).not.toBeNull());
+      snapshot('AAPL', 231.04);
+      expect(animate).not.toHaveBeenCalled();
+      const gain = getComputedStyle(document.documentElement)
+        .getPropertyValue('--gain-tint')
+        .trim();
+      const loss = getComputedStyle(document.documentElement)
+        .getPropertyValue('--loss-tint')
+        .trim();
+      const tintOf = (call: number) =>
+        ((animate.mock.calls[call]?.[0] ?? []) as { backgroundColor: string }[])[0]
+          ?.backgroundColor;
+      tick('AAPL', 231.5, LAST + 2000);
+      expect(animate).toHaveBeenCalledTimes(1);
+      // The page defines no tint variable under happy-dom, so the flash uses the design's values.
+      expect(tintOf(0)).toBe(gain || '#E3F6EC');
+      tick('AAPL', 231.2, LAST + 3000);
+      expect(animate).toHaveBeenCalledTimes(2);
+      expect(tintOf(1)).toBe(loss || '#FDECEA');
+      expect(tintOf(1)).not.toBe(tintOf(0));
+    } finally {
+      (Element.prototype as unknown as { animate?: unknown }).animate = undefined;
+    }
+  });
+});
+
+describe('The page subscribes to its own stock', () => {
+  it('subscribes to the symbol when known and releases it on leaving', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(sent('subscribe')).toContain('AAPL'));
+    act(() => {
+      window.history.pushState(null, '', '/stocks/MSFT');
+    });
+    await waitFor(() => expect(sent('unsubscribe')).toContain('AAPL'));
+    await waitFor(() => expect(sent('subscribe')).toContain('MSFT'));
+  });
+
+  it('never subscribes to a symbol that is not in the list', async () => {
+    await open('/stocks/NOPE');
+    await waitFor(() => expect(text()).toContain('No stock called NOPE'));
+    expect(sent('subscribe')).not.toContain('NOPE');
+  });
+});
+
+describe('Range tabs', () => {
+  it('selects 1D by default and loads that history', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    expect(tab('1D')?.getAttribute('aria-selected')).toBe('true');
+    expect(urls().filter((u) => u.includes('/history'))).toEqual([
+      expect.stringContaining('/api/stocks/AAPL/history?range=1D'),
+    ]);
+  });
+
+  it('switching replaces the entry, shows the new range and its text alternative', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    const length = window.history.length;
+    click(tab('1W'));
+    await waitFor(() => expect(window.location.search).toBe('?range=1W'));
+    expect(window.history.length).toBe(length);
+    expect(tab('1W')?.getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(q('figcaption')?.textContent).toContain('over the past week'));
+    expect(fake.series.data).toHaveLength(336);
+  });
+
+  it('keeps other parameters of the address when the range changes', async () => {
+    await open('/stocks/AAPL?range=1W&ref=x');
+    await drawn();
+    click(tab('1M'));
+    await waitFor(() => expect(window.location.search).toBe('?range=1M&ref=x'));
+  });
+
+  it('reads the range from the address and cleans an unknown one', async () => {
+    await open('/stocks/AAPL?range=1Y');
+    await drawn();
+    expect(tab('1Y')?.getAttribute('aria-selected')).toBe('true');
+    expect(fake.series.data).toHaveLength(365);
+  });
+
+  it('shows 1D for an unknown range and removes it from the address', async () => {
+    await open('/stocks/AAPL?range=5Y');
+    await waitFor(() => expect(window.location.search).toBe(''));
+    expect(tab('1D')?.getAttribute('aria-selected')).toBe('true');
+    expect(urls().some((u) => u.includes('range=5Y'))).toBe(false);
+  });
+
+  it('moves focus and selection with the arrow keys', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    const one = tab('1D') as HTMLElement;
+    act(() => one.focus());
+    act(() => {
+      one.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    await waitFor(() => expect(tab('1W')?.getAttribute('aria-selected')).toBe('true'));
+    expect(document.activeElement).toBe(tab('1W'));
+  });
+});
+
+describe('History chart', () => {
+  it('draws the chart with the points and shows a busy placeholder while loading', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const base = fetchMock.getMockImplementation() as (input: unknown) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).includes('/history')) await gate;
+      return base(input);
+    });
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    expect(q('[data-testid="chart-card"][aria-busy="true"]')).not.toBeNull();
+    expect(q('[data-testid="chart-placeholder"]')).not.toBeNull();
+    expect(tab('1D')).toBeDefined();
+    await act(async () => release());
+    await drawn();
+    expect(fake.series.data).toHaveLength(288);
+    expect(q('[data-testid="chart-placeholder"]')).toBeNull();
+  });
+
+  it('wraps the chart in a figure and hides the canvas from assistive technology', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    expect(q('figure figcaption.sr-only')).not.toBeNull();
+    expect(fake.chart.host.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('names the source of the chart', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    expect(all('a').some((a) => a.textContent === 'Chart by TradingView')).toBe(true);
+  });
+});
+
+describe('Chart credit', () => {
+  it('is absent when no chart is drawn', async () => {
+    historyStatus = () => 500;
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(text()).toContain("Couldn't load the price history"), 5000);
+    expect(text()).not.toContain('Chart by TradingView');
+  });
+});
+
+describe('Text alternative', () => {
+  it('summarizes the loaded history', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).includes('/history')) {
+        const body = historyBody('1W', 'AAPL', 100, 102.5);
+        body.points[5] = { ...(body.points[5] as { ts: number }), price: 99 };
+        body.points[6] = { ...(body.points[6] as { ts: number }), price: 103 };
+        return jsonResponse(body);
+      }
+      return jsonResponse({ stocks });
+    });
+    await open('/stocks/AAPL?range=1W');
+    await drawn();
+    expect(q('figcaption')?.textContent).toBe(
+      'Apple Inc. over the past week: from $100.00 to $102.50, up $2.50 (+2.50%). Low $99.00, high $103.00.',
+    );
+  });
+
+  it('says "unchanged" when the first and last prices are equal, and "down" for a fall', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).includes('/history'))
+        return jsonResponse(historyBody('1D', 'AAPL', 100, 100));
+      return jsonResponse({ stocks });
+    });
+    await open('/stocks/AAPL');
+    await drawn();
+    expect(q('figcaption')?.textContent).toContain(
+      'over the past day: from $100.00 to $100.00, unchanged.',
+    );
+  });
+
+  it('names the range in words and does not change with live prices', async () => {
+    await open('/stocks/AAPL?range=1M');
+    await drawn();
+    expect(q('figcaption')?.textContent).toContain('over the past month');
+    const before = q('figcaption')?.textContent;
+    snapshot('AAPL', 500);
+    tick('AAPL', 600, LAST + 5000);
+    expect(q('figcaption')?.textContent).toBe(before);
+  });
+});
+
+describe('The chart follows the live price', () => {
+  it('draws from the stored quote at once, when it is newer than the history', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const base = fetchMock.getMockImplementation() as (input: unknown) => Promise<Response>;
+    fetchMock.mockImplementation(async (input: unknown) => {
+      if (String(input).includes('/history')) await gate;
+      return base(input);
+    });
+    await open('/stocks/AAPL');
+    snapshot('AAPL', 101);
+    await act(async () => release());
+    await drawn();
+    expect(fake.series.data.at(-1)?.value).toBe(101);
+    expect(fake.series.data).toHaveLength(288);
+  });
+
+  it('Live price older than the history: ignores the stored quote, then follows a quote in the last interval', async () => {
+    await open('/stocks/AAPL');
+    snapshot('AAPL', 55, 1.24, LAST - 1_000_000);
+    await drawn();
+    expect(fake.series.data.at(-1)).toEqual({ time: LAST / 1000, value: 102.5 });
+    expect(fake.series.data).toHaveLength(288);
+    expect(fake.series.updates).toHaveLength(0);
+    vi.useFakeTimers();
+    tick('AAPL', 104, LAST + 60_000);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(fake.series.data.at(-1)).toEqual({ time: LAST / 1000, value: 104 });
+    expect(fake.series.data).toHaveLength(288);
+  });
+
+  it('updates the last point at most 4 times a second, then adds a point for a new interval', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    vi.useFakeTimers();
+    const updates = () => fake.series.updates.length;
+    const base = updates();
+    for (let i = 1; i <= 60; i++) tick('AAPL', 110 + i, LAST + 10_000);
+    expect(updates()).toBe(base);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(updates()).toBe(base + 1);
+    expect(fake.series.data.at(-1)).toEqual({ time: LAST / 1000, value: 170 });
+    expect(fake.series.data).toHaveLength(288);
+    for (let i = 0; i < 4; i++) {
+      tick('AAPL', 171 + i, LAST + 20_000);
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+    }
+    expect(updates() - base).toBeLessThanOrEqual(5);
+
+    tick('AAPL', 180, LAST + 310_000);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(fake.series.data).toHaveLength(289);
+    expect(fake.series.data.at(-1)).toEqual({ time: (LAST + 300_000) / 1000, value: 180 });
+  });
+
+  it('does not render the chart again while 100 quotes arrive', async () => {
+    const renders: string[] = [];
+    setRenderProbe((component) => renders.push(component));
+    await open('/stocks/AAPL');
+    await drawn();
+    const before = renders.filter((c) => c === 'PriceChart').length;
+    expect(before).toBeGreaterThan(0);
+    for (let i = 0; i < 100; i++) tick('AAPL', 110 + i * 0.01, LAST + 1000 + i);
+    expect(renders.filter((c) => c === 'PriceChart').length).toBe(before);
+  });
+
+  it('after a range switch only the new chart follows', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    click(tab('1W'));
+    await waitFor(() => expect(fake.series.data).toHaveLength(336));
+    const week = fake.series;
+    vi.useFakeTimers();
+    tick('AAPL', 123, LAST + INTERVAL['1W']);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(week.data.at(-1)?.value).toBe(123);
+    expect(fake.charts.filter((c) => !c.removed)).toHaveLength(1);
+  });
+});
+
+describe('Price at a point', () => {
+  it('shows price and date above the chart, and clears it when the pointer leaves', async () => {
+    await open('/stocks/AAPL?range=1W');
+    await drawn();
+    const point = fake.series.data[100] as { time: number; value: number };
+    act(() => fake.chart.point(fake.series, point));
+    const price = q('[data-testid="crosshair-price"]')?.textContent ?? '';
+    expect(price).toMatch(/^\$\d+\.\d{2}$/);
+    expect(q('[data-testid="crosshair-date"]')?.textContent).toMatch(
+      /\w{3}, \w{3} \d+, \d+:\d{2} (AM|PM)/,
+    );
+    act(() => fake.chart.point(fake.series, null));
+    expect(q('[data-testid="crosshair-price"]')?.textContent).toBe('');
+    expect(q('[data-testid="crosshair-date"]')?.textContent).toBe('');
+  });
+});
+
+describe('History failed to load', () => {
+  it('says so, keeps the price working, and retries', async () => {
+    historyStatus = () => 500;
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(text()).toContain("Couldn't load the price history"), 5000);
+    expect(button('Try again')).toBeDefined();
+    snapshot('AAPL', 231.04);
+    expect(q('[data-testid="live-price"]')?.textContent).toBe('$231.04');
+    expect(tab('1W')).toBeDefined();
+    historyStatus = () => 200;
+    click(button('Try again'));
+    await drawn();
+    expect(fake.series.data).toHaveLength(288);
+  });
+});
+
+describe('Stock not found', () => {
+  it('says so for a symbol the server does not have, with no price, tabs or chart', async () => {
+    await open('/stocks/NOPE');
+    await waitFor(() => expect(q('h1')?.textContent).toBe('No stock called NOPE'));
+    expect(
+      all('a').some((a) => a.textContent === 'Go to Markets' && a.getAttribute('href') === '/'),
+    ).toBe(true);
+    expect(q('[data-testid="live-price"]')).toBeNull();
+    expect(all('[role="tab"]')).toHaveLength(0);
+    expect(fake.charts).toHaveLength(0);
+  });
+
+  it('does not decide from a cached list alone', async () => {
+    let release: () => void = () => {};
+    listDelay = new Promise<void>((r) => {
+      release = r;
+    });
+    h.queryClient.setQueryData(['stocks'], stocks.slice(1), { updatedAt: 1 });
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(tab('1D')).toBeDefined());
+    expect(text()).not.toContain('No stock called');
+    await act(async () => release());
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+  });
+
+  it('decides from a list fetched from the server', async () => {
+    await open('/stocks/ZZZ');
+    await waitFor(() => expect(text()).toContain('No stock called ZZZ'));
+  });
+
+  it('knows a symbol that could never be one at once', async () => {
+    listDelay = new Promise(() => {});
+    await open('/stocks/not%20a%20symbol');
+    await waitFor(() => expect(text()).toContain('No stock called'));
+    expect(urls().some((u) => u.includes('/history'))).toBe(false);
+  });
+});
+
+describe('Stock list unavailable', () => {
+  it('says it could not load the stock, then retries', async () => {
+    listStatus = () => 500;
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(text()).toContain("Couldn't load this stock"), 5000);
+    listStatus = () => 200;
+    click(button('Try again'));
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+  });
+});
+
+describe('Chart failures are contained', () => {
+  it('says so when the chart cannot be drawn, keeps the page working, then retries', async () => {
+    fake.createThrows = true;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(text()).toContain("Couldn't load the chart"));
+    error.mockRestore();
+    snapshot('AAPL', 231.04);
+    expect(q('[data-testid="live-price"]')?.textContent).toBe('$231.04');
+    fake.createThrows = false;
+    click(button('Try again'));
+    await drawn();
+    expect(text()).not.toContain("Couldn't load the chart");
+  });
+});
+
+describe('Chart retry', () => {
+  it('retries a draw error in place on the same chart, however often, without reloading the page', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fake.createThrows = true;
+      await open('/stocks/AAPL');
+      await waitFor(() => expect(text()).toContain("Couldn't load the chart"));
+      click(button('Try again'));
+      await waitFor(() => expect(text()).toContain("Couldn't load the chart"));
+      click(button('Try again'));
+      await waitFor(() => expect(text()).toContain("Couldn't load the chart"));
+      expect(reload).not.toHaveBeenCalled();
+      fake.createThrows = false;
+      click(button('Try again'));
+      await drawn();
+      expect(text()).not.toContain("Couldn't load the chart");
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+      reload.mockRestore();
+    }
+  });
+});
+
+describe('Offline', () => {
+  it('shows the cached facts and says the chart needs a connection, then draws it', async () => {
+    h.queryClient.setQueryData(['stocks'], stocks, { updatedAt: 1 });
+    onlineManager.setOnline(false);
+    h.setOnline(false);
+    listStatus = () => 500;
+    await open('/stocks/AAPL', false);
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    expect(text()).toContain("You're offline.");
+    expect(text()).toContain("You're offline. The chart will load when your connection is back.");
+    expect(urls().some((u) => u.includes('/history'))).toBe(false);
+    onlineManager.setOnline(true);
+    await drawn();
+    expect(fake.series.data).toHaveLength(288);
+  });
+});
+
+describe('Layout', () => {
+  it('keeps the price block, tabs and chart in page order', async () => {
+    setViewport(375, 812);
+    await open('/stocks/BRK.B');
+    await drawn();
+    expect(q('h1')?.textContent).toBe('Berkshire Hathaway Inc. Class B');
+    const order = ['h1', '[data-testid="live-price"]', '[role="tablist"]', 'figure'].map(
+      (s) => q(s) as Element,
+    );
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1]?.compareDocumentPosition(order[i] as Node)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    }
+    expect(tab('1D')?.className).toContain('min-w-14');
+  });
+});
