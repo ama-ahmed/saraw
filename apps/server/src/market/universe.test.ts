@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { SYMBOL_PATTERN } from '../protocol/index.ts';
+import { buildUniverse, parseStockCount } from './universe.ts';
+
+describe('default universe', () => {
+  const stocks = buildUniverse();
+  it('holds 140 to 160 stocks', () => {
+    expect(stocks.length).toBeGreaterThanOrEqual(140);
+    expect(stocks.length).toBeLessThanOrEqual(160);
+  });
+  it('has unique, well-formed symbols and complete stocks', () => {
+    expect(new Set(stocks.map((s) => s.symbol)).size).toBe(stocks.length);
+    for (const s of stocks) {
+      expect(s.symbol).toMatch(SYMBOL_PATTERN);
+      expect(s.name.length).toBeGreaterThan(0);
+      expect(s.sector.length).toBeGreaterThan(0);
+      expect(s.referencePrice).toBeGreaterThan(0);
+      expect(Math.round(s.referencePrice * 100) / 100).toBe(s.referencePrice);
+    }
+  });
+  it('includes the symbols used in docs/api/examples and not NOPE', () => {
+    const symbols = new Set(stocks.map((s) => s.symbol));
+    for (const s of ['AAPL', 'MSFT', 'NVDA', 'TSLA']) expect(symbols.has(s)).toBe(true);
+    expect(symbols.has('NOPE')).toBe(false);
+  });
+});
+
+describe('stress universe', () => {
+  const big = buildUniverse(5000);
+  it('holds exactly 5,000 unique stocks with the default ones unchanged', () => {
+    expect(big).toHaveLength(5000);
+    expect(new Set(big.map((s) => s.symbol)).size).toBe(5000);
+    expect(big.slice(0, buildUniverse().length)).toEqual(buildUniverse());
+    expect(big.some((s) => s.symbol === 'NOPE')).toBe(false);
+    for (const s of big) {
+      expect(s.symbol).toMatch(SYMBOL_PATTERN);
+      expect(s.referencePrice).toBeGreaterThan(0);
+    }
+  });
+  it('is identical on every start', () => {
+    expect(buildUniverse(5000)).toEqual(big);
+  });
+  it('keeps a generated stock the same whatever the count', () => {
+    expect(buildUniverse(300)).toEqual(big.slice(0, 300));
+  });
+  it('gives a smaller universe the first stocks of the default one', () => {
+    expect(buildUniverse(20)).toEqual(buildUniverse().slice(0, 20));
+  });
+});
+
+describe('STOCK_COUNT', () => {
+  it('defaults and accepts the range', () => {
+    expect(parseStockCount(undefined)).toBe(buildUniverse().length);
+    expect(parseStockCount('1')).toBe(1);
+    expect(parseStockCount('5000')).toBe(5000);
+  });
+  it.each(['0', '5001', 'abc', '', '2.5', '-3'])('rejects %j naming the range', (raw) => {
+    expect(() => parseStockCount(raw)).toThrow(/1 to 5,000/);
+  });
+});

@@ -1,0 +1,359 @@
+import { type DecodeStats, decode, decodeStats } from './protocol/decode.ts';
+import {
+  type ClientMessage,
+  CONNECT_TIMEOUT_MS,
+  DEAD_AFTER_HEARTBEATS,
+  MAX_SYMBOLS_PER_MESSAGE,
+  MAX_TICK_RATE,
+  MIN_TICK_RATE,
+  type Quote,
+} from './protocol/schemas.ts';
+
+export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';
+
+export interface SocketLike {
+  readyState: number;
+  onopen: ((event: Event) => void) | null;
+  onmessage: ((event: MessageEvent) => void) | null;
+  onclose: ((event: CloseEvent) => void) | null;
+  onerror: ((event: Event) => void) | null;
+  send(data: string): void;
+  close(code?: number): void;
+}
+
+export interface NetworkStatus {
+  isOnline(): boolean;
+  /** Calls back on every change; returns the unsubscribe function. */
+  subscribe(callback: (online: boolean) => void): () => void;
+}
+
+export interface MarketSocketDeps {
+  url: string;
+  createSocket: (url: string) => SocketLike;
+  /** Receives every valid quote from `snapshot` and `quotes`. */
+  onQuotes: (quotes: Quote[]) => void;
+  setTimeout?: (callback: () => void, ms: number) => unknown;
+  clearTimeout?: (handle: unknown) => void;
+  now?: () => number;
+  random?: () => number;
+  network?: NetworkStatus;
+  queueMicrotask?: (callback: () => void) => void;
+  stats?: DecodeStats;
+}
+
+const OPEN = 1;
+const UNSUPPORTED_VERSION_CLOSE = 4000;
+const BASE_DELAY_MS = 500;
+const MAX_DELAY_MS = 15_000;
+
+export const browserNetwork: NetworkStatus = {
+  isOnline: () => navigator.onLine,
+  subscribe(callback) {
+    const online = () => callback(true);
+    const offline = () => callback(false);
+    window.addEventListener('online', online);
+    window.addEventListener('offline', offline);
+    return () => {
+      window.removeEventListener('online', online);
+      window.removeEventListener('offline', offline);
+    };
+  },
+};
+
+interface Connection {
+  socket: SocketLike;
+  closed: boolean;
+  lastSeq: number;
+  connectTimer: unknown;
+  watchdog: unknown;
+}
+
+/** The one price socket of the tab. Lives outside React. */
+export class MarketSocket {
+  private readonly deps: Required<Omit<MarketSocketDeps, 'network'>> & { network: NetworkStatus };
+  private state: ConnectionState = 'connecting';
+  private stateListeners = new Set<() => void>();
+  private conn: Connection | null = null;
+  private retryTimer: unknown = null;
+  private attempt = 0;
+  private started = false;
+  private finished = false; // unsupported version or disposed: never retry
+  private unsubscribeNetwork: (() => void) | null = null;
+
+  private counts = new Map<string, number>();
+  private touched = new Set<string>();
+  private sent = new Set<string>(); // symbols the current server connection knows
+  private flushQueued = false;
+
+  private requestedTickRate: number | null = null;
+  private helloReceived = false;
+  private heartbeatMs = 5000;
+  private lastMessageAt = 0;
+
+  constructor(deps: MarketSocketDeps) {
+    this.deps = {
+      setTimeout: (cb, ms) => setTimeout(cb, ms),
+      clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      now: () => Date.now(),
+      random: Math.random,
+      network: browserNetwork,
+      queueMicrotask: (cb) => queueMicrotask(cb),
+      stats: decodeStats,
+      ...deps,
+    };
+  }
+
+  // --- state -------------------------------------------------------------
+
+  getState = (): ConnectionState => this.state;
+
+  subscribeState = (listener: () => void): (() => void) => {
+    this.stateListeners.add(listener);
+    return () => {
+      this.stateListeners.delete(listener);
+    };
+  };
+
+  private setState(next: ConnectionState): void {
+    if (this.state === next) return;
+    this.state = next;
+    for (const listener of [...this.stateListeners]) listener();
+  }
+
+  // --- lifecycle ---------------------------------------------------------
+
+  start(): void {
+    if (this.started || this.finished) return;
+    this.started = true;
+    this.unsubscribeNetwork = this.deps.network.subscribe((online) => {
+      if (online) this.handleOnline();
+      else this.handleOffline();
+    });
+    if (this.deps.network.isOnline()) this.open();
+    else this.setState('offline');
+  }
+
+  dispose(): void {
+    this.finished = true;
+    this.unsubscribeNetwork?.();
+    this.unsubscribeNetwork = null;
+    this.clearRetry();
+    this.dropConnection();
+    this.setState('offline');
+  }
+
+  private handleOffline(): void {
+    if (this.finished) return;
+    this.clearRetry();
+    this.dropConnection();
+    this.setState('offline');
+  }
+
+  private handleOnline(): void {
+    if (this.finished || this.state !== 'offline') return;
+    this.clearRetry();
+    this.attempt = 0;
+    this.open();
+  }
+
+  private open(): void {
+    this.clearRetry();
+    if (this.state === 'offline') this.setState('connecting');
+    const socket = this.deps.createSocket(this.deps.url);
+    const conn: Connection = {
+      socket,
+      closed: false,
+      lastSeq: 0,
+      connectTimer: null,
+      watchdog: null,
+    };
+    this.conn = conn;
+    this.helloReceived = false;
+    this.sent.clear();
+    conn.connectTimer = this.deps.setTimeout(() => this.lost(conn), CONNECT_TIMEOUT_MS);
+    socket.onmessage = (event) => {
+      if (conn === this.conn) this.handleMessage(conn, event.data);
+    };
+    socket.onclose = (event) => {
+      if (conn !== this.conn) return;
+      if (event.code === UNSUPPORTED_VERSION_CLOSE) this.rejectVersion();
+      else this.lost(conn);
+    };
+    socket.onerror = () => {
+      // A close event always follows; the failure is handled there.
+    };
+  }
+
+  /** Stops listening to the current socket and closes it. */
+  private dropConnection(): void {
+    const conn = this.conn;
+    if (!conn) return;
+    this.conn = null;
+    conn.closed = true;
+    this.deps.clearTimeout(conn.connectTimer);
+    this.deps.clearTimeout(conn.watchdog);
+    conn.socket.onmessage = null;
+    conn.socket.onclose = null;
+    conn.socket.onerror = null;
+    try {
+      conn.socket.close();
+    } catch {
+      // already closed
+    }
+    this.helloReceived = false;
+    this.sent.clear();
+  }
+
+  private lost(conn: Connection): void {
+    if (conn !== this.conn || this.finished) return;
+    this.dropConnection();
+    if (!this.deps.network.isOnline()) {
+      this.setState('offline');
+      return;
+    }
+    this.setState('reconnecting');
+    const base = Math.min(BASE_DELAY_MS * 2 ** this.attempt, MAX_DELAY_MS);
+    const delay = base / 2 + this.deps.random() * (base / 2);
+    this.attempt++;
+    this.retryTimer = this.deps.setTimeout(() => {
+      this.retryTimer = null;
+      this.open();
+    }, delay);
+  }
+
+  private rejectVersion(): void {
+    this.finished = true;
+    this.clearRetry();
+    this.dropConnection();
+    this.setState('offline');
+  }
+
+  private clearRetry(): void {
+    if (this.retryTimer !== null) {
+      this.deps.clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  // --- incoming ----------------------------------------------------------
+
+  private handleMessage(conn: Connection, raw: unknown): void {
+    this.lastMessageAt = this.deps.now();
+    const message = decode(raw, this.deps.stats);
+    if (!message) return;
+    switch (message.type) {
+      case 'hello':
+        this.onHello(conn, message.tickRate, message.heartbeatMs);
+        break;
+      case 'snapshot':
+        this.deps.onQuotes(message.quotes);
+        break;
+      case 'quotes':
+        if (message.seq !== conn.lastSeq + 1) this.deps.stats.seqGaps++;
+        conn.lastSeq = message.seq;
+        this.deps.onQuotes(message.quotes);
+        break;
+      case 'error':
+        if (message.code === 'unsupported_version') this.rejectVersion();
+        break;
+      case 'heartbeat':
+        break;
+    }
+  }
+
+  private onHello(conn: Connection, defaultTickRate: number, heartbeatMs: number): void {
+    this.deps.clearTimeout(conn.connectTimer);
+    conn.connectTimer = null;
+    this.attempt = 0;
+    this.helloReceived = true;
+    this.heartbeatMs = heartbeatMs;
+    this.setState('live');
+    this.armWatchdog(conn);
+    if (this.requestedTickRate !== null && this.requestedTickRate !== defaultTickRate) {
+      this.send({ type: 'config', tickRate: this.requestedTickRate });
+    }
+    const all = [...this.counts.keys()];
+    this.sendChunks('subscribe', all);
+    for (const symbol of all) this.sent.add(symbol);
+    this.touched.clear();
+  }
+
+  private armWatchdog(conn: Connection): void {
+    const limit = this.heartbeatMs * DEAD_AFTER_HEARTBEATS;
+    const check = (): void => {
+      if (conn !== this.conn) return;
+      const remaining = this.lastMessageAt + limit - this.deps.now();
+      if (remaining <= 0) this.lost(conn);
+      else conn.watchdog = this.deps.setTimeout(check, remaining);
+    };
+    conn.watchdog = this.deps.setTimeout(check, limit);
+  }
+
+  // --- outgoing ----------------------------------------------------------
+
+  private send(message: ClientMessage): void {
+    const conn = this.conn;
+    if (conn && this.helloReceived && conn.socket.readyState === OPEN) {
+      conn.socket.send(JSON.stringify(message));
+    }
+  }
+
+  private sendChunks(type: 'subscribe' | 'unsubscribe', symbols: string[]): void {
+    for (let i = 0; i < symbols.length; i += MAX_SYMBOLS_PER_MESSAGE) {
+      this.send({ type, symbols: symbols.slice(i, i + MAX_SYMBOLS_PER_MESSAGE) });
+    }
+  }
+
+  /** Adds a consumer of `symbol`. Subscribes on the first one (coalesced per microtask). */
+  retain(symbol: string): void {
+    this.counts.set(symbol, (this.counts.get(symbol) ?? 0) + 1);
+    this.touch(symbol);
+  }
+
+  /** Removes a consumer of `symbol`. Unsubscribes on the last one. */
+  release(symbol: string): void {
+    const count = this.counts.get(symbol);
+    if (count === undefined) return;
+    if (count <= 1) this.counts.delete(symbol);
+    else this.counts.set(symbol, count - 1);
+    this.touch(symbol);
+  }
+
+  private touch(symbol: string): void {
+    this.touched.add(symbol);
+    if (this.flushQueued) return;
+    this.flushQueued = true;
+    this.deps.queueMicrotask(() => {
+      this.flushQueued = false;
+      this.flushSubscriptions();
+    });
+  }
+
+  private flushSubscriptions(): void {
+    const touched = [...this.touched];
+    this.touched.clear();
+    if (!this.helloReceived) return; // hello sends everything that is wanted
+    const add: string[] = [];
+    const remove: string[] = [];
+    for (const symbol of touched) {
+      const wanted = this.counts.has(symbol);
+      const known = this.sent.has(symbol);
+      if (wanted && !known) add.push(symbol);
+      else if (!wanted && known) remove.push(symbol);
+    }
+    for (const symbol of add) this.sent.add(symbol);
+    for (const symbol of remove) this.sent.delete(symbol);
+    this.sendChunks('subscribe', add);
+    this.sendChunks('unsubscribe', remove);
+  }
+
+  /** Sets the tick rate (integer 1 to 60). Returns false, sending nothing, if invalid. */
+  setTickRate(tickRate: number): boolean {
+    if (!Number.isInteger(tickRate) || tickRate < MIN_TICK_RATE || tickRate > MAX_TICK_RATE) {
+      return false;
+    }
+    this.requestedTickRate = tickRate;
+    this.send({ type: 'config', tickRate });
+    return true;
+  }
+}
