@@ -6,6 +6,7 @@ import { initRouting } from '@/routing/entries.ts';
 import { useAppLocation } from '@/routing/location.ts';
 import { Markets } from '@/screens/Markets.tsx';
 import { NotFound } from '@/screens/NotFound.tsx';
+import { Announcer } from '@/watchlist/announcer.tsx';
 
 /** `/stocks/aapl` becomes `/stocks/AAPL` (replacing the entry, keeping the query). */
 function StockRoute({ raw }: { raw: string }) {
@@ -33,6 +34,7 @@ export function App() {
             <NotFound />
           </Route>
         </Switch>
+        <Announcer />
       </TooltipProvider>
     </Router>
   );

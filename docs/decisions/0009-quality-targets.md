@@ -32,4 +32,8 @@ After the stock detail feature (2026-12-17): first download 185.7 KB gzipped (18
 chart loads on demand in its own 55.0 KB gzipped chunk (0016). Stress run on the same build:
 frame work p50 2.2 ms, p95 3.6 ms, max 5.7 ms, 0 long animation frames, 56 messages a second.
 
+After the watchlist (2026-12-17): first download 188.2 KB gzipped (188,180 B); stress run with
+the star column: frame work p50 2.5 to 3.1 ms, p95 4.0 to 4.7 ms, max 4.8 to 5.3 ms, 0 long
+animation frames, 54 messages a second.
+
 Hand-measured FPS on the user's 120 Hz Mac (target 110+): to be filled in.

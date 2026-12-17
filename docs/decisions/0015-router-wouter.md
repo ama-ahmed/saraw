@@ -33,7 +33,12 @@ the upper-case symbol redirect, and the stock page's back link.
 
 What we give up: typed routes and search-param validation (B), and the scroll restoration that
 A and B ship. We write about a hundred lines for entry keys, scroll and focus, and test them.
-With two or three screens and one search parameter (`range`), typed routes would buy little.
+With two or three screens and two search parameters (`range` on the stock page, `view` on
+Markets since the watchlist, 0018), typed routes would buy little.
+
+Added with the watchlist (2026-12-17): Markets reads `?view=watchlist` the way the stock page
+reads `?range=`: a setting inside the screen, written with `replace`, an unusable value removed.
+The watchlist is a view of Markets, not a third screen (0018).
 
 ## When to revisit
 More screens with nested layouts, loaders or many search parameters: TanStack Router. Server

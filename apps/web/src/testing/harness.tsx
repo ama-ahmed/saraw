@@ -8,6 +8,9 @@ import { MarketSocket } from '@/market/marketSocket.ts';
 import { createDecodeStats } from '@/market/protocol/decode.ts';
 import type { Stock } from '@/market/protocol/schemas.ts';
 import { QuoteStore } from '@/market/quoteStore.ts';
+import { type StorageLike, WatchlistStore } from '@/watchlist/store.ts';
+import { WatchlistProvider } from '@/watchlist/watchlist.tsx';
+import { memoryStorage } from './memoryStorage.ts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,6 +25,9 @@ export function makeStocks(count: number): Stock[] {
 
 export interface Harness {
   market: Market;
+  watchlist: WatchlistStore;
+  /** The storage behind `watchlist`, or null when the harness was made without one. */
+  storage: StorageLike | null;
   root: Root;
   container: HTMLElement;
   queryClient: QueryClient;
@@ -32,7 +38,9 @@ export interface Harness {
   cleanup: () => void;
 }
 
-export function createHarness(): Harness {
+export function createHarness(
+  options: { storage?: StorageLike | null; watchlist?: WatchlistStore } = {},
+): Harness {
   FakeSocket.reset();
   let frames: Array<() => void> = [];
   let online = true;
@@ -58,6 +66,8 @@ export function createHarness(): Harness {
     random: () => 1,
   });
   const market: Market = { socket, store };
+  const storage = options.storage === undefined ? memoryStorage() : options.storage;
+  const watchlist = options.watchlist ?? new WatchlistStore(storage);
   socket.start();
   const container = document.createElement('div');
   document.body.append(container);
@@ -65,6 +75,8 @@ export function createHarness(): Harness {
   const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
   return {
     market,
+    watchlist,
+    storage,
     root,
     container,
     queryClient,
@@ -80,7 +92,9 @@ export function createHarness(): Harness {
       await act(async () => {
         root.render(
           <QueryClientProvider client={queryClient}>
-            <MarketProvider market={market}>{ui}</MarketProvider>
+            <MarketProvider market={market}>
+              <WatchlistProvider store={watchlist}>{ui}</WatchlistProvider>
+            </MarketProvider>
           </QueryClientProvider>,
         );
       });
@@ -89,6 +103,7 @@ export function createHarness(): Harness {
       act(() => root.unmount());
       container.remove();
       socket.dispose();
+      watchlist.dispose();
       store.dispose();
       queryClient.clear();
       frames = [];

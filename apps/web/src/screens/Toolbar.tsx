@@ -81,7 +81,7 @@ export function Toolbar({
     </Toggle>
   );
   return (
-    <div className="mt-6 mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="flex flex-col gap-3 sm:w-full sm:max-w-sm">
         <label htmlFor="stock-search" className="sr-only">
           Search stocks

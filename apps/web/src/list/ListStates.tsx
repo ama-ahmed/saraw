@@ -1,4 +1,5 @@
-import { SearchXIcon, TriangleAlertIcon } from 'lucide-react';
+import { SearchXIcon, StarIcon, TriangleAlertIcon } from 'lucide-react';
+import type { Ref } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Empty,
@@ -68,7 +69,15 @@ export function LoadError({ onRetry, retrying }: { onRetry: () => void; retrying
   );
 }
 
-export function NoMatch({ query, onClear }: { query: string; onClear: () => void }) {
+export function NoMatch({
+  query,
+  onClear,
+  buttonRef,
+}: {
+  query: string;
+  onClear: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
   return (
     <Empty className={`${SURFACE} py-12`}>
       <EmptyHeader>
@@ -82,6 +91,7 @@ export function NoMatch({ query, onClear }: { query: string; onClear: () => void
       </EmptyHeader>
       <EmptyContent>
         <Button
+          ref={buttonRef}
           type="button"
           variant="outline"
           onClick={onClear}
@@ -101,6 +111,39 @@ export function NoStocks() {
         <EmptyTitle className="text-lg leading-[26px] font-bold">No stocks to show</EmptyTitle>
         <EmptyDescription>The server's list is empty.</EmptyDescription>
       </EmptyHeader>
+    </Empty>
+  );
+}
+
+export function EmptyWatchlist({
+  onShowAll,
+  buttonRef,
+}: {
+  onShowAll: () => void;
+  buttonRef: Ref<HTMLButtonElement>;
+}) {
+  return (
+    <Empty className={`${SURFACE} py-12`}>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <StarIcon aria-hidden="true" />
+        </EmptyMedia>
+        <EmptyTitle className="text-lg leading-[26px] font-bold">
+          Your watchlist is empty
+        </EmptyTitle>
+        <EmptyDescription>Press the star next to a stock to add it here.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button
+          ref={buttonRef}
+          type="button"
+          variant="outline"
+          onClick={onShowAll}
+          className="h-10 px-4 text-sm font-semibold"
+        >
+          Show all stocks
+        </Button>
+      </EmptyContent>
     </Empty>
   );
 }

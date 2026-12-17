@@ -3,6 +3,7 @@ import {
   bySector,
   bySymbol,
   CACHE_KEY,
+  connectionChip,
   fetchStocks,
   money,
   type SocketSpy,
@@ -19,7 +20,7 @@ const count = (n: number) => n.toLocaleString('en-US');
 const stocksText = (n: number) => new RegExp(`^${count(n)} stocks?$`);
 const PRICE = /^\$[\d,]+\.\d{2}$/;
 
-const chip = (page: Page) => page.getByRole('status');
+const chip = connectionChip;
 const search = (page: Page) => page.getByRole('textbox', { name: 'Search stocks' });
 const rows = (page: Page) => page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li');
 const loadError = (page: Page) => page.getByText("Couldn't load the stock list");
@@ -989,6 +990,24 @@ test.describe('Desktop table and phone cards', () => {
     for (const name of ['Symbol', 'Sector', 'Price', 'Change', 'Change %']) {
       await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible();
     }
+    // The last column's header is named "Watchlist" for assistive technology and is not visible.
+    const watchHeader = table.getByRole('columnheader', { name: 'Watchlist', exact: true });
+    await expect(watchHeader).toHaveCount(1);
+    // The cell is as wide as its column, but its text is visually hidden: a 1 x 1 px box.
+    const hiddenText = await watchHeader.evaluate((th) => {
+      const boxes = [...th.querySelectorAll('*')]
+        .filter((el) => el.textContent?.trim() === 'Watchlist')
+        .map((el) => el.getBoundingClientRect());
+      return boxes.length > 0 && boxes.every((box) => box.width <= 1 && box.height <= 1);
+    });
+    expect(hiddenText, 'the Watchlist header text is visually hidden').toBe(true);
+    const withoutStar = await page.evaluate(
+      () =>
+        [...document.querySelectorAll('tbody tr[aria-rowindex]')].filter(
+          (row) => !row.querySelector('button[aria-pressed][aria-label^="Watch "]'),
+        ).length,
+    );
+    expect(withoutStar, 'rows without a star button').toBe(0);
     const heights = await page.evaluate(() =>
       [...document.querySelectorAll('tbody tr[aria-rowindex]')].map(
         (row) => row.getBoundingClientRect().height,
@@ -1018,6 +1037,13 @@ test.describe('Desktop table and phone cards', () => {
       );
       expect(heights.length).toBeGreaterThan(5);
       expect(heights.every((h) => h === 68)).toBe(true);
+      const withoutStar = await page.evaluate(
+        () =>
+          [...document.querySelectorAll('ul[aria-label="Stocks"] > li')].filter(
+            (row) => !row.querySelector('button[aria-pressed][aria-label^="Watch "]'),
+          ).length,
+      );
+      expect(withoutStar, 'cards without a star button').toBe(0);
       const widths = await page.evaluate(() => ({
         page: document.documentElement.scrollWidth,
         viewport: window.innerWidth,
@@ -1036,6 +1062,9 @@ test.describe('Desktop table and phone cards', () => {
         'sort select': page.getByRole('combobox', { name: 'Sort stocks' }),
         'Stats toggle': page.getByRole('button', { name: 'Stats', exact: true }),
         'Simulated prices label': page.getByRole('button', { name: 'Simulated prices' }),
+        'All option': page.getByRole('tab', { name: 'All', exact: true }),
+        'Watchlist option': page.getByRole('tab', { name: /^Watchlist/ }),
+        'first card star': page.getByRole('button', { name: /^Watch / }).first(),
       };
       const options = page.getByRole('group', { name: 'Updates per second' }).getByRole('button');
       const optionCount = await options.count();
