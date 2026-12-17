@@ -60,7 +60,9 @@ request. The header and toolbar SHALL keep working.
 
 ### Requirement: The list is cached, prices are not
 The list SHALL be kept in the browser's local storage for 24 hours, tied to the app's version,
-and shown at once on the next visit while it is fetched again in the background. Live prices
+and shown at once on the next visit while it is fetched again in the background. A cached list
+SHALL pass the same checks as a fetched one when it is loaded back, and one that cannot be read
+SHALL be ignored. The page SHALL work when the browser refuses access to storage. Live prices
 SHALL never be stored.
 
 #### Scenario: Second visit while offline
@@ -79,6 +81,23 @@ SHALL never be stored.
 - **GIVEN** a cached list written by a different app version
 - **WHEN** the page opens and `GET /api/stocks` takes 2 seconds to answer
 - **THEN** placeholder rows are shown until the response arrives, not the cached rows
+
+#### Scenario: Damaged cache entry
+- **GIVEN** a cached list from this app version of 151 stocks where one entry is `null`
+- **WHEN** the page opens
+- **THEN** the other 150 stocks are shown at once from the cache, with no error
+- **AND** the list fetched from the server replaces them when it arrives
+
+#### Scenario: Unreadable cache
+- **GIVEN** a cached value from this app version whose list is not an array
+- **WHEN** the page opens and `GET /api/stocks` takes 2 seconds to answer
+- **THEN** placeholder rows are shown until the response arrives, and then the stock rows
+
+#### Scenario: Storage blocked
+- **GIVEN** the browser throws on every access to `localStorage` and `sessionStorage`
+- **WHEN** the page opens
+- **THEN** the stock rows from the server are shown with live prices
+- **AND** the "Stats" toggle still shows and hides the stats panel
 
 #### Scenario: Prices are not stored
 - **GIVEN** the list is shown with live prices for at least 5 seconds
@@ -358,6 +377,12 @@ text, and the page SHALL never scroll sideways at 375 px.
 - **WHEN** the list is shown
 - **THEN** the stocks are shown as cards, every rendered card is 68 px high, and the page is
   not wider than the viewport
+
+#### Scenario: Touch targets on a phone
+- **GIVEN** a 375 x 812 viewport
+- **WHEN** the list is shown
+- **THEN** the search box, the sort select, each updates-per-second option, the "Stats" toggle
+  and the "Simulated prices" label each take taps over an area at least 40 px high
 
 #### Scenario: Long company name
 - **GIVEN** a 375 x 812 viewport

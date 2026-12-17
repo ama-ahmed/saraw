@@ -102,8 +102,9 @@ origin, and every request while `CORS_ORIGIN` is not set, SHALL get no
 
 ### Requirement: REST errors use the documented shape
 REST error responses under `/api` SHALL be JSON objects with a string `code` and a string
-`message`: `not_found` with status 404 for a path that does not exist, `internal_error` with
-status 500 for an unexpected failure.
+`message`: `not_found` with status 404 for a path that does not exist, `bad_request` with status
+400 for a request the server cannot read (a malformed URL, or a body that cannot be parsed on a
+route that exists), `internal_error` with status 500 for an unexpected failure.
 
 #### Scenario: Unknown path
 - **WHEN** a client sends `GET /api/nope`
@@ -115,3 +116,10 @@ status 500 for an unexpected failure.
 - **WHEN** a client sends `GET /api/stocks`
 - **THEN** the status is 500 and the body has `code` `internal_error` and a string `message`
 - **AND** the body does not contain the error's stack trace
+- **AND** the body has the same fields and types as `docs/api/examples/rest/error-internal-error.json`
+
+#### Scenario: Malformed URL
+- **WHEN** a client sends `GET /api/%zz`
+- **THEN** the status is 400 and the body has `code` `bad_request` and a string `message`
+- **AND** the body has the same fields and types as `docs/api/examples/rest/error-bad-request.json`,
+  with no other field
