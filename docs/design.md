@@ -1,7 +1,8 @@
 # Design
 
 The look and the rules for every screen of the Mini Trading App. Feature 2 (the live stock list)
-is the first screen; the detail page and the watchlist follow these rules too.
+is the first screen and sets the rules; the stock page (feature 3, [below](#stock-page-feature-3))
+and the watchlist follow them.
 
 - Mockup: [design/mockup.html](design/mockup.html) (open in a browser; `?state=` picks a state:
   `live`, `loading`, `empty`, `error`, `reconnecting`, `offline`, `outdated`; `?stats=0` hides
@@ -282,7 +283,115 @@ Extra variables for this app: `--gain`, `--gain-tint`, `--loss`, `--loss-tint`, 
 `Input`, `Button`, `ToggleGroup` (updates per second), `NativeSelect` (phone sort: the OS picker), `Badge` (chips),
 `Skeleton`, `Alert` (banners), `Tooltip` (simulated prices), `Table`.
 
+## Stock page (feature 3)
+
+The job: **check one stock**. Where is it now, and how did it get here? The live price leads,
+the chart answers the second question, and nothing else competes with them.
+
+### Layout
+
+Same content width and padding as Markets. The page scrolls; nothing is fixed.
+
+```
+Desktop (640 px and wider)
+< Markets                                      (i) Simulated prices   (●) Live
+
+(A)  Apple Inc.                                                      [ slot ]
+     AAPL   Technology
+
+$231.04
+▲ +1.24   ▲ +0.54%   since previous close
+
+[ 1D | 1W | 1M | 1Y ]
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                                              $229.41   Tue, Dec 16, 2:30 PM  │  label
+│  chart: area line, price scale on the right                          231.04  │  360 px
+│                                                                              │
+│  10 AM        12 PM        2 PM        4 PM        6 PM                      │
+└──────────────────────────────────────────────────────────────────────────────┘
+                                                          Chart by TradingView
+```
+
+```
+Phone (below 640 px)
+< Markets
+(i) Simulated prices                    (●) Live
+(A)  Apple Inc.                       [ slot ]
+     AAPL   Technology
+$231.04
+▲ +1.24   ▲ +0.54%
+since previous close
+[  1D  |  1W  |  1M  |  1Y  ]           full width
+┌──────────────────────────────────────────────┐
+│ $229.41   Tue, Dec 16, 2:30 PM               │
+│ chart                                        │  260 px
+└──────────────────────────────────────────────┘
+                          Chart by TradingView
+```
+
+- **Back link.** "Markets" with a chevron, a quiet ghost button, 40 px tap area on phone.
+- **Title row.** A 48 px letter avatar in the sector's colors; the company name is the page's
+  `<h1>` (32/38, phone 26/32, 700, letter spacing -0.02em, wraps if long); under it the symbol
+  (15/20, 650) and the sector (14/20, `ink-muted`) side by side with 12 px between. At the end
+  of the row, an empty 40 x 40 px slot keeps the place of the watchlist star (feature 4).
+- **Price block.** The price is the largest number on the page: 40/44, 700, tabular figures,
+  `ink`, with the same flash as a list row. Change and change percent under it, 15/20, 600,
+  with sign, icon and color as on Markets, then "since previous close" in `ink-muted`.
+- **Range tabs.** A segmented control in the style of the updates-per-second control (shadcn
+  `Tabs`): 1D, 1W, 1M, 1Y; the selected one on `surface` with a `line-strong` border, the
+  others `ink-muted`; 32 px high on desktop, 40 px on phone, where it takes the full width.
+- **Chart card.** `surface`, `line` border, 16 px radius, 16 px padding. The crosshair label sits
+  in the card's top row, right-aligned on desktop and left-aligned on phone: price in 15/20 650
+  tabular figures, date and time in 13/18 `ink-muted`; empty (keeping its height) when nothing
+  is pointed at. The credit "Chart by TradingView" sits under the card, right-aligned, 12/16,
+  `ink-muted`, underlined on hover.
+
+### The chart
+
+- An area chart: line in `accent`, 2 px; fill from `accent` at 16 % opacity at the line to
+  transparent at the bottom. One color whatever the direction: green and red stay reserved for
+  the change figures, which already say up or down.
+- Horizontal grid lines in `line`, no vertical ones. Axis text 12 px, system font, `ink-muted`.
+  Price scale on the right, with the current value labeled in `accent`; prices as `$1,234.56`.
+- Time labels in the browser's time zone: 1D hours ("2 PM"), 1W and 1M day and month ("Dec
+  16"), 1Y month and year ("Dec 2025"). The crosshair label always gives date and time ("Tue,
+  Dec 16, 2:30 PM"), on 1Y the date only ("Dec 16, 2025").
+- Crosshair: dashed `ink-muted` lines and a 4 px dot on the line. No zoom and no panning: a
+  swipe on a phone scrolls the page.
+- The last point follows the live price quietly; nothing else on the chart moves.
+
+### States
+
+| State | What you see |
+|---|---|
+| Stock list loading, nothing cached | Skeletons in place of the name, symbol and sector; price shows `—`; the chart area loads in parallel |
+| History loading | Tabs active; the chart card holds a skeleton of the same height (`aria-busy`) |
+| No price yet | `—` in price, change and change percent; the chart shows the history |
+| History failed | In the card: "Couldn't load the price history", "The server didn't answer. Check that it's running, then try again.", button "Try again". Price and tabs keep working |
+| Chart code failed | In the card: "Couldn't load the chart", "Check your connection, then try again.", button "Try again" |
+| Offline, no history yet | In the card: "You're offline. The chart will load when your connection is back." The offline banner shows above, as on Markets |
+| Stock not found | No price, tabs or chart. Heading "No stock called NOPE", "Check the symbol, or find the stock in Markets.", primary link "Go to Markets" |
+| Stock list failed, nothing cached | "Couldn't load this stock", "The server didn't answer. Check that it's running, then try again.", button "Try again" |
+| Reconnecting, offline, out of date | The same banners as Markets, under the title row |
+
+**Page not found** (any other address): heading "Page not found", "There's nothing at this
+address.", primary link "Go to Markets".
+
+### Rows as links (Markets)
+
+Every row and card opens its stock page: the whole row is the click target, the symbol and
+company name form the link's text. Rows get a `paper` background on hover and the pointer
+cursor; the focus outline goes around the whole row (desktop) or card (phone).
+
+### Accessibility
+
+- The chart canvas is hidden from assistive technology; a visually hidden caption gives the
+  range, first and last price, the change, the low and the high.
+- After moving to another screen inside the app, focus goes to its `<h1>`; the tab title names
+  the screen ("AAPL, Apple Inc. – Mini Trading App").
+- Zero serious or critical axe violations at 1280 x 800 and 375 x 812 in the live, loading,
+  history error and not-found states.
+
 ## Not in this design yet
 
-Dark theme; the stock detail page and its chart (feature 3); the watchlist (feature 4); rows
-linking to the detail page arrive with feature 3.
+Dark theme; the watchlist (feature 4).
