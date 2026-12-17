@@ -17,6 +17,7 @@
     "test": "vitest run",
     "e2e": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test -c e2e/playwright.config.ts --project=e2e --project=ui",
     "e2e:perf": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test -c e2e/playwright.config.ts --project=perf",
+    "e2e:smoke": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test -c e2e/playwright.smoke.config.ts",
     "check": "pnpm lint && pnpm boundaries && pnpm typecheck && pnpm test",
     "openspec": "XDG_DATA_HOME=$PWD/.cache/xdg-data XDG_CONFIG_HOME=$PWD/.cache/xdg-config OPENSPEC_TELEMETRY=0 DO_NOT_TRACK=1 openspec",
     "skills": "DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 pnpm dlx skills@1.11.0"

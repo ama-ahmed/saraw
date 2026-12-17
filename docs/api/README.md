@@ -80,11 +80,18 @@ examples), the user approves, then each app updates its own types and tests.
 
 | App | Setting | Meaning | Default (local development) |
 |---|---|---|---|
-| Server | `PORT` | Port for REST and the socket | `8080` |
-| Server | `HOST` | Address to listen on | `127.0.0.1` |
+| Server | `PORT` | Port for REST and the socket. A whole number from 0 to 65535 written as plain digits; 0 picks a free port. Any other value (`abc`, `-1`, `65536`, `80.5`, empty) stops the server at start | `8080` |
+| Server | `HOST` | Address to listen on. Any non-empty address, for example `0.0.0.0` in a container. Empty or only spaces stops the server at start | `127.0.0.1` |
 | Server | `STOCK_COUNT` | Number of stocks in the universe, integer from 1 to 5,000, read at start. Up to the default size it keeps the first real stocks; above it, adds generated stocks that are the same on every start. Any other value stops the server at start | unset: the default universe of 151 real stocks |
 | Server | `CORS_ORIGIN` | The web app's origin, when the web app is served from another origin than the server. REST responses under `/api` then allow that origin (see [rest.md](rest.md#cross-origin-requests)). Format: one origin, `http` or `https` with a host and an optional port, for example `https://app.example.com` or `http://localhost:5173`; a single trailing `/` is accepted. The server compares the request's `Origin` header with it as browsers write origins (lower-case, without the default port). Any other value (a path, a list, `*`, `not a url`) stops the server at start with a message saying `CORS_ORIGIN` must be an origin such as `https://app.example.com` | unset: no CORS headers, so the web app must be served from the same origin as the server or through the dev proxy |
-| Web app | `VITE_API_URL` | The server's address, used for the socket (see [socket.md](socket.md#connecting)) and for REST (see [rest.md](rest.md#addresses)) | empty: same origin, through the dev proxy |
+| Web app | `VITE_API_URL` | The server's address, used for the socket (see [socket.md](socket.md#connecting)) and for REST (see [rest.md](rest.md#addresses)). Format: an absolute `http` or `https` address, optionally with a path, without a query or fragment, for example `https://api.example.com` or `https://example.com/trading`; a single trailing `/` is accepted. Any other value stops `vite build` with a message naming `VITE_API_URL` and the form `https://api.example.com`. Only the build checks it | empty or unset: same origin, through the dev proxy |
+
+The server checks all four of its settings (`PORT`, `HOST`, `CORS_ORIGIN`, `STOCK_COUNT`)
+before it listens or starts the simulator; unset settings take the defaults above. If any is
+unusable, it prints one message, `Invalid server settings:` followed by one line per unusable
+setting with its expected form, prints no stack trace and exits with code 1. If listening fails
+(the port is in use, or the host does not have the address), it prints one line,
+`Cannot listen on <host>:<port>: <reason>`, and exits with code 1.
 
 `VITE_API_URL` builds both the socket address and every REST address. When it points at
 another origin than the page's, set `CORS_ORIGIN` on the server to the page's origin: browsers
