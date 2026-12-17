@@ -8,3 +8,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** The web app's version from package.json, defined at build time (the cache buster). */
+declare const __APP_VERSION__: string;

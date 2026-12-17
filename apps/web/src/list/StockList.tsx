@@ -1,0 +1,266 @@
+import { ArrowDownIcon, ArrowUpIcon } from 'lucide-react';
+import { memo, useRef } from 'react';
+import { TableCell, TableRow } from '@/components/ui/table.tsx';
+import { probeRender } from '@/lib/renderProbe.ts';
+import { cn } from '@/lib/utils.ts';
+import type { Stock } from '@/market/protocol/schemas.ts';
+import { Avatar, ChangeValue, PriceValue } from './cells.tsx';
+import { ScrollStateContext } from './flash.ts';
+import type { Sort, SortKey } from './order.ts';
+import { useSubscriptionWindow } from './subscriptionWindow.ts';
+import { useIsDesktop } from './useIsDesktop.ts';
+import { useListVirtualizer } from './useListVirtualizer.ts';
+
+export const TABLE_ROW_HEIGHT = 60;
+export const CARD_HEIGHT = 68;
+
+export interface StockListProps {
+  rows: readonly Stock[];
+  /** `rows` as symbols, one stable array per change of the list. */
+  symbols: readonly string[];
+  sort: Sort;
+  onSort: (key: SortKey) => void;
+}
+
+/** The list: a table from 640 px wide, cards below. Only the rows near the screen exist. */
+export function StockList(props: StockListProps) {
+  probeRender('StockList');
+  return useIsDesktop() ? (
+    <DesktopTable key="table" {...props} />
+  ) : (
+    <PhoneCards key="cards" rows={props.rows} symbols={props.symbols} />
+  );
+}
+
+const SURFACE = 'overflow-clip rounded-2xl border border-border bg-card';
+
+// --- desktop ---------------------------------------------------------------
+
+function SortHeader({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  className,
+}: {
+  label: string;
+  sortKey: SortKey;
+  sort: Sort;
+  onSort: (key: SortKey) => void;
+  className?: string;
+}) {
+  const active = sort.key === sortKey;
+  const ariaSort = active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined;
+  return (
+    <th
+      scope="col"
+      aria-sort={ariaSort}
+      className={cn(
+        'sticky top-0 z-10 h-10 border-b border-border bg-card px-4 text-left align-middle text-[13px] font-semibold text-muted-foreground',
+        className,
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        className={cn(
+          '-mx-2 inline-flex h-8 items-center gap-1 rounded-md px-2 hover:bg-muted',
+          active && 'text-primary',
+        )}
+      >
+        {label}
+        {active ? (
+          sort.direction === 'asc' ? (
+            <ArrowUpIcon aria-hidden="true" className="size-3.5" />
+          ) : (
+            <ArrowDownIcon aria-hidden="true" className="size-3.5" />
+          )
+        ) : null}
+      </button>
+    </th>
+  );
+}
+
+function PlainHeader({ label, className }: { label: string; className?: string }) {
+  return (
+    <th
+      scope="col"
+      className={cn(
+        'sticky top-0 z-10 h-10 border-b border-border bg-card px-4 text-right align-middle text-[13px] font-semibold text-muted-foreground',
+        className,
+      )}
+    >
+      {label}
+    </th>
+  );
+}
+
+const CELL = 'overflow-hidden p-0 px-4 align-middle shadow-[inset_0_-1px_0_var(--border)]';
+
+const TableStockRow = memo(function TableStockRow({
+  stock,
+  index,
+}: {
+  stock: Stock;
+  index: number;
+}) {
+  probeRender('StockRow', stock.symbol);
+  return (
+    <TableRow
+      aria-rowindex={index + 2}
+      className="border-0 hover:bg-transparent"
+      style={{ height: TABLE_ROW_HEIGHT }}
+    >
+      <TableCell className={cn(CELL, 'text-ellipsis whitespace-nowrap')}>
+        <div className="flex items-center gap-3">
+          <Avatar symbol={stock.symbol} sector={stock.sector} />
+          <div className="min-w-0">
+            <div className="truncate text-[15px] leading-5 font-[650]">{stock.symbol}</div>
+            <div className="truncate text-[13px] leading-[18px] text-muted-foreground">
+              {stock.name}
+            </div>
+          </div>
+        </div>
+      </TableCell>
+      <TableCell className={cn(CELL, 'truncate text-sm text-muted-foreground')}>
+        {stock.sector}
+      </TableCell>
+      <TableCell className={cn(CELL, 'text-right text-[15px]')}>
+        <PriceValue symbol={stock.symbol} />
+      </TableCell>
+      <TableCell className={cn(CELL, 'text-right text-[15px]')}>
+        <ChangeValue symbol={stock.symbol} kind="change" />
+      </TableCell>
+      <TableCell className={cn(CELL, 'text-right text-[15px]')}>
+        <ChangeValue symbol={stock.symbol} kind="percent" />
+      </TableCell>
+    </TableRow>
+  );
+});
+
+function Spacer({ height }: { height: number }) {
+  if (height <= 0) return null;
+  return (
+    // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a table row is not focusable; a spacer row is only layout, hidden from assistive technology
+    <tr aria-hidden="true" style={{ height }}>
+      <td colSpan={5} className="p-0" />
+    </tr>
+  );
+}
+
+function DesktopTable({ rows, symbols, sort, onSort }: StockListProps) {
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  const { items, paddingTop, paddingBottom, scrollState, visible } = useListVirtualizer(
+    rows,
+    TABLE_ROW_HEIGHT,
+    bodyRef,
+  );
+  useSubscriptionWindow(symbols, visible);
+
+  return (
+    <ScrollStateContext.Provider value={scrollState}>
+      <div className={SURFACE}>
+        <table
+          aria-label="Stocks"
+          aria-rowcount={rows.length + 1}
+          className="w-full table-fixed border-separate border-spacing-0 text-sm"
+        >
+          <colgroup>
+            <col style={{ width: '38%' }} />
+            <col style={{ width: '20%' }} />
+            <col />
+            <col />
+            <col />
+          </colgroup>
+          <thead>
+            <tr aria-rowindex={1}>
+              <SortHeader label="Symbol" sortKey="symbol" sort={sort} onSort={onSort} />
+              <SortHeader label="Sector" sortKey="sector" sort={sort} onSort={onSort} />
+              <PlainHeader label="Price" />
+              <PlainHeader label="Change" />
+              <PlainHeader label="Change %" />
+            </tr>
+          </thead>
+          <tbody ref={bodyRef}>
+            <Spacer height={paddingTop} />
+            {items.map((item) => {
+              const stock = rows[item.index];
+              return stock ? (
+                <TableStockRow key={stock.symbol} stock={stock} index={item.index} />
+              ) : null;
+            })}
+            <Spacer height={paddingBottom} />
+          </tbody>
+        </table>
+      </div>
+    </ScrollStateContext.Provider>
+  );
+}
+
+// --- phone -----------------------------------------------------------------
+
+const CardRow = memo(function CardRow({
+  stock,
+  index,
+  size,
+}: {
+  stock: Stock;
+  index: number;
+  size: number;
+}) {
+  probeRender('StockRow', stock.symbol);
+  return (
+    <li
+      aria-posinset={index + 1}
+      aria-setsize={size}
+      className="flex items-center gap-3 px-4 shadow-[inset_0_-1px_0_var(--border)]"
+      style={{ height: CARD_HEIGHT }}
+    >
+      <Avatar symbol={stock.symbol} sector={stock.sector} className="size-10" />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[15px] leading-5 font-[650]">{stock.symbol}</div>
+        <div className="truncate text-[13px] leading-[18px] text-muted-foreground">
+          {stock.name}
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <div className="text-[15px] leading-5">
+          <PriceValue symbol={stock.symbol} />
+        </div>
+        <div className="text-[13px] leading-[18px]">
+          <ChangeValue symbol={stock.symbol} kind="percent" />
+        </div>
+      </div>
+    </li>
+  );
+});
+
+function PhoneCards({ rows, symbols }: Pick<StockListProps, 'rows' | 'symbols'>) {
+  const listRef = useRef<HTMLUListElement>(null);
+  const { items, paddingTop, paddingBottom, scrollState, visible } = useListVirtualizer(
+    rows,
+    CARD_HEIGHT,
+    listRef,
+  );
+  useSubscriptionWindow(symbols, visible);
+
+  return (
+    <ScrollStateContext.Provider value={scrollState}>
+      <div className={SURFACE}>
+        <ul
+          ref={listRef}
+          aria-label="Stocks"
+          className="m-0 list-none p-0"
+          style={{ paddingTop, paddingBottom }}
+        >
+          {items.map((item) => {
+            const stock = rows[item.index];
+            return stock ? (
+              <CardRow key={stock.symbol} stock={stock} index={item.index} size={rows.length} />
+            ) : null;
+          })}
+        </ul>
+      </div>
+    </ScrollStateContext.Provider>
+  );
+}

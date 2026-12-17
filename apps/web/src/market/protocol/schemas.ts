@@ -66,3 +66,17 @@ export type ClientMessage =
   | { type: 'subscribe'; symbols: string[] }
   | { type: 'unsubscribe'; symbols: string[] }
   | { type: 'config'; tickRate: number };
+
+// REST: docs/api/rest.md
+
+export const STOCKS_PATH = '/api/stocks';
+
+export const Stock = z.object({
+  symbol: z.string().regex(SYMBOL_PATTERN),
+  name: z.string().min(1),
+  sector: z.string().min(1),
+});
+export type Stock = z.infer<typeof Stock>;
+
+/** The envelope only: entries are checked one by one so a bad entry does not lose the list. */
+export const StocksEnvelope = z.object({ stocks: z.array(z.unknown()) });

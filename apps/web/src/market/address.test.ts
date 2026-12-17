@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { socketUrl } from './address.ts';
+import { apiUrl, socketUrl } from './address.ts';
 
 describe('socket address', () => {
   it('uses the page origin when VITE_API_URL is empty', () => {
@@ -13,6 +13,23 @@ describe('socket address', () => {
     );
     expect(socketUrl('http://api.example.com:8080/', 'http://x')).toBe(
       'ws://api.example.com:8080/ws?v=1',
+    );
+  });
+});
+
+describe('REST address', () => {
+  it('uses the page origin without VITE_API_URL', () => {
+    expect(apiUrl('/api/stocks', '', 'http://localhost:5173')).toBe(
+      'http://localhost:5173/api/stocks',
+    );
+    expect(apiUrl('/api/stocks', undefined, 'https://app.example.com')).toBe(
+      'https://app.example.com/api/stocks',
+    );
+  });
+
+  it('uses VITE_API_URL without a trailing slash', () => {
+    expect(apiUrl('/api/stocks', 'https://api.example.com/', 'http://localhost:5173')).toBe(
+      'https://api.example.com/api/stocks',
     );
   });
 });

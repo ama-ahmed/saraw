@@ -163,13 +163,19 @@ describe('per-connection tick rate', () => {
       'AVGO',
       'PYPL',
     ];
+    const started = performance.now();
     a.send({ type: 'config', tickRate: 60 });
     a.send({ type: 'subscribe', symbols });
     b.send({ type: 'subscribe', symbols });
     await sleep(1000);
-    expect(a.ofType('quotes').length).toBeGreaterThan(20);
-    expect(b.ofType('quotes').length).toBeLessThanOrEqual(11);
-    expect(b.ofType('quotes').length).toBeGreaterThan(0);
+    const aCount = a.ofType('quotes').length;
+    const bCount = b.ofType('quotes').length;
+    // Rates over the time that really passed, not over a nominal one second.
+    const elapsedSeconds = (performance.now() - started) / 1000;
+    expect(aCount / elapsedSeconds).toBeGreaterThan(20);
+    // Default rate 10 per second, plus the message the first tick may add at the start.
+    expect(bCount).toBeLessThanOrEqual(Math.ceil(10 * elapsedSeconds) + 1);
+    expect(bCount).toBeGreaterThan(0);
   });
 });
 

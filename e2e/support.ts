@@ -1,0 +1,181 @@
+import type { APIRequestContext, Page, WebSocketRoute } from '@playwright/test';
+
+export const API = 'http://127.0.0.1:8180';
+export const STRESS_API = 'http://127.0.0.1:8181';
+
+export interface Stock {
+  symbol: string;
+  name: string;
+  sector: string;
+}
+
+export interface Quote {
+  symbol: string;
+  price: number;
+  change: number;
+  changePercent: number;
+  ts: number;
+}
+
+/** The server's own list, the truth the page is compared with. */
+export async function fetchStocks(request: APIRequestContext, base = API): Promise<Stock[]> {
+  const response = await request.get(`${base}/api/stocks`);
+  const body = (await response.json()) as { stocks: Stock[] };
+  return body.stocks;
+}
+
+/** The order the page uses: plain comparison of the strings. */
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+export const bySymbol = (stocks: readonly Stock[]) =>
+  [...stocks].sort((a, b) => compare(a.symbol, b.symbol));
+export const bySector = (stocks: readonly Stock[], direction: 'asc' | 'desc' = 'asc') =>
+  [...stocks].sort(
+    (a, b) =>
+      (direction === 'asc' ? compare(a.sector, b.sector) : compare(b.sector, a.sector)) ||
+      compare(a.symbol, b.symbol),
+  );
+
+/** `$1,234.56`, as the page writes a price. */
+export const money = (price: number) =>
+  new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(price);
+
+export interface SentFrame {
+  /** `Date.now()` in the test process when the frame arrived. */
+  at: number;
+  /** Which socket connection of the page sent it, from 1. */
+  connection: number;
+  message: { type: string; symbols?: string[]; tickRate?: number };
+}
+
+type Mode = 'proxy' | 'hold' | 'refuse-version';
+
+/**
+ * Sits between the page and the real server (`routeWebSocket`), records what the page sends and
+ * what it receives, and can drop the connection, keep new ones from opening, or answer them
+ * the way a server that does not speak the page's version would.
+ */
+export class SocketSpy {
+  readonly sent: SentFrame[] = [];
+  readonly lastQuote = new Map<string, Quote>();
+  connections = 0;
+  receivedFrames = 0;
+  mode: Mode = 'proxy';
+  /** While true, `snapshot` and `quotes` messages reach the spy's server side but not the page. */
+  holdPrices = false;
+  private live: WebSocketRoute[] = [];
+  private held: WebSocketRoute[] = [];
+
+  /** Symbols the page has subscribed on one connection (the latest by default). */
+  subscribed(connection = this.connections): string[] {
+    const symbols = new Set<string>();
+    for (const frame of this.sent) {
+      if (frame.connection !== connection) continue;
+      if (frame.message.type === 'subscribe')
+        for (const s of frame.message.symbols ?? []) symbols.add(s);
+      if (frame.message.type === 'unsubscribe') {
+        for (const s of frame.message.symbols ?? []) symbols.delete(s);
+      }
+    }
+    return [...symbols];
+  }
+
+  framesOfType(type: string, connection = this.connections): SentFrame[] {
+    return this.sent.filter((f) => f.connection === connection && f.message.type === type);
+  }
+
+  /** The server closes every open socket. */
+  drop(): void {
+    for (const route of this.live.splice(0)) route.close({ code: 1012, reason: 'restart' });
+  }
+
+  /** New connections stay open but never get a `hello`; the old ones are closed. */
+  holdNewConnections(): void {
+    this.mode = 'hold';
+  }
+
+  /** Lets connections through again and closes the held ones, so the page retries. */
+  release(): void {
+    this.mode = 'proxy';
+    for (const route of this.held.splice(0)) route.close({ code: 1012, reason: 'retry' });
+  }
+
+  async attach(page: Page): Promise<void> {
+    await page.routeWebSocket(/\/ws\?v=1$/, (route) => {
+      const connection = ++this.connections;
+      if (this.mode === 'hold') {
+        this.held.push(route);
+        return;
+      }
+      if (this.mode === 'refuse-version') {
+        route.send(
+          JSON.stringify({
+            type: 'error',
+            code: 'unsupported_version',
+            message: 'Unsupported protocol version',
+          }),
+        );
+        route.close({ code: 4000, reason: 'unsupported_version' });
+        return;
+      }
+      const server = route.connectToServer();
+      this.live.push(route);
+      route.onMessage((raw) => {
+        try {
+          this.sent.push({ at: Date.now(), connection, message: JSON.parse(String(raw)) });
+        } catch {
+          // not JSON: nothing to record
+        }
+        server.send(raw);
+      });
+      server.onMessage((raw) => {
+        this.receivedFrames++;
+        // Only what reaches the page counts as received by it.
+        if (!this.live.includes(route)) return;
+        let message: { type?: string; quotes?: Quote[] } = {};
+        try {
+          message = JSON.parse(String(raw));
+        } catch {
+          // not JSON: forwarded as it is
+        }
+        const isPrices = message.type === 'quotes' || message.type === 'snapshot';
+        if (isPrices && this.holdPrices) return;
+        for (const quote of message.quotes ?? []) this.lastQuote.set(quote.symbol, quote);
+        route.send(raw);
+      });
+      route.onClose((code, reason) => {
+        this.live = this.live.filter((r) => r !== route);
+        server.close({ code: code === 1005 ? 1000 : code, reason });
+      });
+      server.onClose((code, reason) => {
+        this.live = this.live.filter((r) => r !== route);
+        route.close({ code: code === 1005 ? 1000 : code, reason });
+      });
+    });
+  }
+}
+
+export async function spyOnSocket(page: Page, mode: Mode = 'proxy'): Promise<SocketSpy> {
+  const spy = new SocketSpy();
+  spy.mode = mode;
+  await spy.attach(page);
+  return spy;
+}
+
+/** Answers `GET /api/stocks` with this body, optionally after `until` settles. */
+export async function stubStocks(
+  page: Page,
+  respond: (route: import('@playwright/test').Route) => Promise<void> | void,
+): Promise<void> {
+  await page.route('**/api/stocks', respond);
+}
+
+export const CACHE_KEY = 'mini-trading-app:stocks';
+
+/** Rows that exist in the page, for the desktop table or the phone cards. */
+export const stockRows = (page: Page) =>
+  page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li');

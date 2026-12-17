@@ -30,3 +30,26 @@ describe('server start with an invalid STOCK_COUNT', () => {
     20_000,
   );
 });
+
+describe('server start with an invalid CORS_ORIGIN', () => {
+  it.each(['not a url', '*', 'https://a.com/path'])(
+    '%s: exits non-zero and names the expected form',
+    async (v) => {
+      const { code, stderr } = await new Promise<{ code: number | null; stderr: string }>(
+        (resolve) => {
+          const child = execFile(
+            tsx,
+            [entry],
+            { env: { ...process.env, CORS_ORIGIN: v, PORT: '0' }, timeout: 15_000 },
+            (error, _stdout, err) =>
+              resolve({ code: error && 'code' in error ? (error.code as number) : 0, stderr: err }),
+          );
+          child.stdin?.end();
+        },
+      );
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/CORS_ORIGIN must be an origin such as https:\/\/app\.example\.com/);
+    },
+    20_000,
+  );
+});

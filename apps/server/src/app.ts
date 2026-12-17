@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Simulator, type SimulatorOptions } from './market/simulator.ts';
 import { buildUniverse, type Stock } from './market/universe.ts';
+import { registerRest } from './rest/routes.ts';
 import { registerPriceSocket } from './socket/route.ts';
 
 export interface AppOptions {
@@ -8,13 +9,22 @@ export interface AppOptions {
   universe?: readonly Stock[];
   simulator?: SimulatorOptions;
   heartbeatMs?: number;
+  /** The one origin allowed to read `/api` responses (already checked). Default: none. */
+  corsOrigin?: string;
+  /** Where `GET /api/stocks` reads its stocks. Default: the universe. For tests. */
+  catalog?: () => readonly Pick<Stock, 'symbol' | 'name' | 'sector'>[];
 }
 
 export function buildApp(options: AppOptions = {}): FastifyInstance {
   const app = Fastify({ logger: false });
-  const simulator = new Simulator(options.universe ?? buildUniverse(), options.simulator);
+  const universe = options.universe ?? buildUniverse();
+  const simulator = new Simulator(universe, options.simulator);
 
   app.get('/health', async () => ({ status: 'ok' as const }));
+  registerRest(app, {
+    catalog: options.catalog ?? (() => universe),
+    corsOrigin: options.corsOrigin,
+  });
   app.register(registerPriceSocket, { simulator, heartbeatMs: options.heartbeatMs });
 
   // Prices move for as long as the app runs, with or without clients.

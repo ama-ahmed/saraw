@@ -13,6 +13,9 @@ import type { QuoteSource } from './quoteStore.ts';
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
+/** Why the state is `offline`: the browser says so, or the server refused the version. */
+export type OfflineReason = 'browser-offline' | 'version-refused';
+
 export interface SocketLike {
   readyState: number;
   onopen: ((event: Event) => void) | null;
@@ -82,6 +85,7 @@ interface Connection {
 export class MarketSocket {
   private readonly deps: Required<Omit<MarketSocketDeps, 'network'>> & { network: NetworkStatus };
   private state: ConnectionState = 'connecting';
+  private offlineReason: OfflineReason | null = null;
   private stateListeners = new Set<() => void>();
   private conn: Connection | null = null;
   private retryTimer: unknown = null;
@@ -97,6 +101,9 @@ export class MarketSocket {
   private flushQueued = false;
 
   private requestedTickRate: number | null = null;
+  private serverTickRate: number | null = null;
+  private tickRateListeners = new Set<() => void>();
+  private messages = 0;
   private helloReceived = false;
   private heartbeatMs = 5000;
   private lastMessageAt = 0;
@@ -127,10 +134,38 @@ export class MarketSocket {
     };
   };
 
-  private setState(next: ConnectionState): void {
-    if (this.state === next) return;
+  /** Why the state is `offline`; null in every other state. */
+  getOfflineReason = (): OfflineReason | null => this.offlineReason;
+
+  /** Every message received on the socket, valid or not. A plain number: reading it renders nothing. */
+  getMessageCount = (): number => this.messages;
+
+  /** The tick rate in effect: the one the app set, else the latest `hello`'s, else null. */
+  getTickRate = (): number | null => this.requestedTickRate ?? this.serverTickRate;
+
+  subscribeTickRate = (listener: () => void): (() => void) => {
+    this.tickRateListeners.add(listener);
+    return () => {
+      this.tickRateListeners.delete(listener);
+    };
+  };
+
+  private setState(next: ConnectionState, reason: OfflineReason | null = null): void {
+    const nextReason = next === 'offline' ? reason : null;
+    if (this.state === next && this.offlineReason === nextReason) return;
     this.state = next;
+    this.offlineReason = nextReason;
     for (const listener of [...this.stateListeners]) listener();
+  }
+
+  private setServerTickRate(tickRate: number): void {
+    const before = this.getTickRate();
+    this.serverTickRate = tickRate;
+    if (before !== this.getTickRate()) this.notifyTickRate();
+  }
+
+  private notifyTickRate(): void {
+    for (const listener of [...this.tickRateListeners]) listener();
   }
 
   // --- lifecycle ---------------------------------------------------------
@@ -143,7 +178,7 @@ export class MarketSocket {
       else this.handleOffline();
     });
     if (this.deps.network.isOnline()) this.open();
-    else this.setState('offline');
+    else this.setState('offline', 'browser-offline');
   }
 
   dispose(): void {
@@ -159,7 +194,7 @@ export class MarketSocket {
     if (this.finished) return;
     this.clearRetry();
     this.dropConnection();
-    this.setState('offline');
+    this.setState('offline', 'browser-offline');
   }
 
   private handleOnline(): void {
@@ -232,7 +267,7 @@ export class MarketSocket {
   private scheduleRetry(): void {
     if (this.finished) return;
     if (!this.deps.network.isOnline()) {
-      this.setState('offline');
+      this.setState('offline', 'browser-offline');
       return;
     }
     this.setState('reconnecting');
@@ -249,7 +284,7 @@ export class MarketSocket {
     this.finished = true;
     this.clearRetry();
     this.dropConnection();
-    this.setState('offline');
+    this.setState('offline', 'version-refused');
   }
 
   private clearRetry(): void {
@@ -262,6 +297,7 @@ export class MarketSocket {
   // --- incoming ----------------------------------------------------------
 
   private handleMessage(conn: Connection, raw: unknown): void {
+    this.messages++;
     this.lastMessageAt = this.deps.now();
     const message = decode(raw, this.deps.stats);
     if (!message) return;
@@ -296,6 +332,7 @@ export class MarketSocket {
     this.attempt = 0;
     this.helloReceived = true;
     this.heartbeatMs = heartbeatMs;
+    this.setServerTickRate(defaultTickRate);
     this.setState('live');
     this.armWatchdog(conn);
     if (this.requestedTickRate !== null && this.requestedTickRate !== defaultTickRate) {
@@ -399,7 +436,9 @@ export class MarketSocket {
     if (!Number.isInteger(tickRate) || tickRate < MIN_TICK_RATE || tickRate > MAX_TICK_RATE) {
       return false;
     }
+    const changed = this.getTickRate() !== tickRate;
     this.requestedTickRate = tickRate;
+    if (changed) this.notifyTickRate();
     this.send({ type: 'config', tickRate });
     return true;
   }

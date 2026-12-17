@@ -475,8 +475,12 @@ describe('snapshot after a server restart', () => {
     frame();
     expect(store.get('AAPL')?.ts).toBe(1000);
 
-    FakeSocket.last.serverClose();
-    vi.advanceTimersByTime(15000);
+    const before = FakeSocket.last;
+    before.serverClose();
+    // `random: () => 1` gives the first retry delay of 500 ms. Stop there, so the new
+    // socket is well inside its 10 s connect timeout when the server's hello arrives.
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.last).not.toBe(before);
     FakeSocket.last.hello();
     FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 7, 400)] });
     frame();
