@@ -108,9 +108,13 @@ preflight and lists of origins); one more dependency for a feature we do not use
   change-percent cells read them with `useQuote(symbol, { retain: false })`.
 
 ### 6. The list owns its subscriptions: a window with hysteresis and a 150 ms throttle
-- A hook takes the symbols in display order and the virtualizer's visible range
-  `[first, last]` (without overscan). With `n = last − first + 1`, the window is
-  `[first − n, last + n]`, clamped to the list.
+- A hook takes the symbols in display order and the visible range `[first, last]`: the rows
+  actually on screen, without overscan. With page scrolling, that range accounts for the list's
+  offset from the top of the page (the header and toolbar above it) and for the sticky table
+  header, so it is not simply the virtualizer's raw range. With `n = last − first + 1`, the
+  window is `[first − n, last + n]`, clamped to the list. Amended after the build: the first
+  version counted rows under the header as visible (14 instead of 10 at the top of a 1280 x 800
+  page).
 - Nothing happens while the visible range stays inside the current window and the order is
   unchanged. Otherwise a new window is computed. Updates go through a throttle: the first runs at
   once (leading), then at most one per 150 ms, and the last state always runs (trailing).
@@ -164,6 +168,13 @@ preflight and lists of origins); one more dependency for a feature we do not use
 `server.proxy` and `preview.proxy` (`/api`, and `/ws` with WebSocket upgrade). Not a `VITE_`
 variable, so it never reaches the browser. This is what lets Playwright run its own copies.
 
+It also reads `DEV_CACHE_DIR` for Vite's `cacheDir` (default: Vite's own,
+`node_modules/.vite`). Added after the build: Vite 8 keeps a lock in its cache folder and refuses
+a second dev server of the same project while one runs (here, the one on 5173). A dev server with
+its own cache folder takes its own lock and never writes the other server's optimized
+dependencies. `--bypass-lock` was rejected: it would share the cache folder with the running
+server, which could then reload or serve changed dependencies to an open page.
+
 ### 12. Playwright in `e2e/`, on its own ports
 - `e2e/playwright.config.ts` starts four servers, binds them to `127.0.0.1` with
   `--strictPort`, and never reuses an existing server (`reuseExistingServer: false`), so a busy
@@ -173,7 +184,7 @@ variable, so it never reaches the browser. This is what lets Playwright run its 
   |---|---|---|
   | API, default universe | `PORT=8180 pnpm --filter @app/server start` | 8180 |
   | API, stress universe | `PORT=8181 STOCK_COUNT=5000 pnpm --filter @app/server start` | 8181 |
-  | Web, dev server → 8180 | `API_PROXY_TARGET=http://127.0.0.1:8180 pnpm --filter @app/web exec vite --host 127.0.0.1 --port 5180 --strictPort` | 5180 |
+  | Web, dev server → 8180 | `API_PROXY_TARGET=http://127.0.0.1:8180 DEV_CACHE_DIR=node_modules/.vite-e2e pnpm --filter @app/web exec vite --host 127.0.0.1 --port 5180 --strictPort` | 5180 |
   | Web, production build → 8181 | `pnpm --filter @app/web build && API_PROXY_TARGET=http://127.0.0.1:8181 pnpm --filter @app/web exec vite preview --host 127.0.0.1 --port 5181 --strictPort` | 5181 |
 
 - Projects: `e2e` (desktop 1280 x 800, base URL 5180), `ui` (`@ui`, sets its own viewports,

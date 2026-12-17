@@ -65,9 +65,10 @@ SHALL never be stored.
 
 #### Scenario: Second visit while offline
 - **GIVEN** the list loaded once in this browser
-- **WHEN** the page is reloaded while the browser is offline
+- **WHEN** the page is opened again while the browser reports it is offline and
+  `GET /api/stocks` cannot be reached
 - **THEN** the stock rows are shown at once from the cache
-- **AND** the offline banner is shown
+- **AND** the offline banner is shown and the header shows `Offline`
 
 #### Scenario: Server list changed
 - **GIVEN** a cached list of 151 stocks
@@ -108,8 +109,9 @@ changed, never the list or other rows.
 
 ### Requirement: Up and down shown three ways
 Change and change percent SHALL show a sign, an up or down icon, and the gain or loss color.
-Zero SHALL show no sign and no icon, in the muted color. A missing or non-finite number SHALL
-show an em dash.
+Each cell SHALL take its direction from its own value as shown, rounded to two decimals, so a
+value that shows as zero SHALL show no sign and no icon, in the muted color. A missing or
+non-finite number SHALL show an em dash.
 
 #### Scenario: Up
 - **WHEN** a quote has change `1.24` and change percent `0.54`
@@ -124,18 +126,24 @@ show an em dash.
 - **WHEN** a quote has change `0` and change percent `0`
 - **THEN** the cells show `0.00` and `0.00%` with no icon, in the muted color
 
+#### Scenario: Rounds to zero
+- **WHEN** a quote has change `-0.01` and change percent `-0.004`
+- **THEN** the change cell shows `−0.01` with the down icon, in the loss color
+- **AND** the change percent cell shows `0.00%` with no icon, in the muted color
+
 #### Scenario: Not a number
 - **WHEN** a formatter receives `NaN`, `Infinity` or no value
 - **THEN** it returns `—`
 
 ### Requirement: Subscriptions follow the visible rows
-The screen SHALL keep subscribed the symbols of the visible rows plus one screen of rows above
-and below (as many rows as fit in the viewport), and nothing else for the list. It SHALL change
+The screen SHALL keep subscribed the symbols of the visible rows (the rows on screen, not those
+under the content above the list or under the sticky table header) plus one screen of rows above
+and below (as many rows as are visible), and nothing else for the list. It SHALL change
 subscriptions only when the visible rows leave that range, and at most once per 150 ms; a burst
 of changes sends its first and its last state.
 
 #### Scenario: First view
-- **GIVEN** 151 stocks and a viewport that fits 12 rows, scrolled to the top
+- **GIVEN** 151 stocks and a viewport where 12 rows of the list are visible, scrolled to the top
 - **WHEN** the list renders and the connection is live
 - **THEN** one `subscribe` is sent with the symbols of the first 24 rows in display order
 - **AND** no other symbol is subscribed for the list
@@ -156,7 +164,8 @@ of changes sends its first and its last state.
 - **GIVEN** a list of 5,000 stocks
 - **WHEN** the user scrolls continuously for 1 second across hundreds of rows
 - **THEN** subscription messages for the list are sent at most once per 150 ms
-- **AND** within 150 ms after scrolling stops, the subscribed symbols match the final position
+- **AND** within 150 ms after scrolling stops, the symbols subscribed for the list include every
+  visible row and lie within one screen of rows above and below them
 
 #### Scenario: Search narrows the subscriptions
 - **GIVEN** the first 24 rows are subscribed
