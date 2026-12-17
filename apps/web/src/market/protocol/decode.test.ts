@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDecodeStats, decode } from './decode.ts';
-import { PROTOCOL_VERSION } from './schemas.ts';
+import { PROTOCOL_VERSION, Quote } from './schemas.ts';
 
 const dir = new URL('../../../../../docs/api/examples/socket/server/', import.meta.url);
 const silent = () => {};
@@ -99,5 +99,16 @@ describe('validation at the boundary', () => {
     );
     expect(message).toEqual({ type: 'snapshot', quotes: [] });
     expect(stats.invalidQuotes).toBe(2);
+  });
+});
+
+describe('one validation per quote', () => {
+  it('parses each quote of a batch once', () => {
+    const spy = vi.spyOn(Quote, 'safeParse');
+    const item = (symbol: string) => ({ symbol, price: 1, change: 0, changePercent: 0, ts: 1 });
+    decode(JSON.stringify({ type: 'quotes', seq: 1, quotes: [item('A'), item('B'), item('C')] }));
+    decode(JSON.stringify({ type: 'snapshot', quotes: [item('A'), item('B')] }));
+    expect(spy).toHaveBeenCalledTimes(5);
+    spy.mockRestore();
   });
 });

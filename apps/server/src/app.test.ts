@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildApp } from './app.ts';
 
 // The contract's examples (docs/api/examples) are the expected output.
@@ -15,5 +15,18 @@ describe('GET /health', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual(example('rest/get-health.json'));
+  });
+});
+
+describe('price simulation lifetime', () => {
+  afterEach(() => vi.useRealTimers());
+  it('starts with the app, with no client connected, and stops with it', async () => {
+    vi.useFakeTimers();
+    const app = buildApp();
+    const idle = vi.getTimerCount();
+    await app.ready();
+    expect(vi.getTimerCount()).toBeGreaterThan(idle);
+    await app.close();
+    expect(vi.getTimerCount()).toBe(idle);
   });
 });

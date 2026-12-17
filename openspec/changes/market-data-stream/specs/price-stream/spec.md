@@ -10,8 +10,10 @@ per symbol and at a rate each connection chooses, exactly as documented in
 
 ### Requirement: Versioned connect
 A client SHALL connect to the documented socket address with its protocol version in the
-address. For a supported version the server SHALL send `hello` as the first message, with the
-protocol version, the default tick rate and the heartbeat interval.
+address. Only the exact text of a supported version (`1`) SHALL be accepted; any other text,
+including a leading zero, is unsupported. For a supported version the server SHALL send `hello`
+as the first message, with the version accepted for that connection, the default tick rate and
+the heartbeat interval.
 
 #### Scenario: Supported version
 - **WHEN** a client connects with version 1
@@ -21,6 +23,11 @@ protocol version, the default tick rate and the heartbeat interval.
 #### Scenario: Unsupported version
 - **WHEN** a client connects with version 99
 - **THEN** it receives one `error` with code `unsupported_version` and no other message
+- **AND** the server closes the socket with the documented close code
+
+#### Scenario: Version with a leading zero
+- **WHEN** a client connects with `v=01`
+- **THEN** it receives one `error` with code `unsupported_version` and no `hello`
 - **AND** the server closes the socket with the documented close code
 
 #### Scenario: Missing version

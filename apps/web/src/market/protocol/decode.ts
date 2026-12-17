@@ -4,9 +4,7 @@ import {
   HeartbeatMessage,
   HelloMessage,
   Quote,
-  QuotesMessage,
   type ServerMessage,
-  SnapshotMessage,
 } from './schemas.ts';
 
 export interface DecodeStats {
@@ -94,19 +92,16 @@ export function decode(
     case 'snapshot': {
       const r = SnapshotEnvelope.safeParse(json);
       if (!r.success) return drop('invalid snapshot', json);
-      return SnapshotMessage.parse({
-        type: 'snapshot',
-        quotes: validQuotes(r.data.quotes, stats, log),
-      });
+      return { type: 'snapshot', quotes: validQuotes(r.data.quotes, stats, log) };
     }
     case 'quotes': {
       const r = QuotesEnvelope.safeParse(json);
       if (!r.success) return drop('invalid quotes', json);
-      return QuotesMessage.parse({
+      return {
         type: 'quotes',
         seq: r.data.seq,
         quotes: validQuotes(r.data.quotes, stats, log),
-      });
+      };
     }
     default:
       stats.unknownType++;

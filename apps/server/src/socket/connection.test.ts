@@ -296,3 +296,68 @@ describe('unsupported version', () => {
     expect(s.closedWith?.[0]).toBe(4000);
   });
 });
+
+describe('scenario details', () => {
+  it('a repeated subscribe snapshot holds the current quote of the symbol', () => {
+    sub('AAPL');
+    bump('AAPL');
+    sub('AAPL');
+    const snaps = socket.ofType('snapshot');
+    expect(snaps).toHaveLength(2);
+    expect(snaps[1]?.quotes).toEqual([sim.quote(sim.indexOf('AAPL') as number)]);
+  });
+  it('a subscribe over the limit adds none of its symbols and sends no snapshot', () => {
+    open(5000, 1500);
+    const all = buildUniverse(1500).map((s) => s.symbol);
+    sub(...all.slice(0, 999));
+    socket.sent.length = 0;
+    sub(all[999] as string, all[1000] as string); // would reach 1,001
+    expect(socket.sent).toHaveLength(1);
+    expect(socket.sent[0]).toMatchObject({ type: 'error', code: 'too_many_symbols' });
+    expect(conn.subscriptionCount).toBe(999);
+    expect(socket.closedWith).toBeUndefined();
+    // none of the refused symbols is sent later
+    bump(all[999] as string);
+    vi.advanceTimersByTime(200);
+    const sent = socket.ofType('quotes').flatMap((m) => m.quotes as Array<{ symbol: string }>);
+    expect(sent.map((q) => q.symbol)).not.toContain(all[999]);
+    expect(sent.map((q) => q.symbol)).not.toContain(all[1000]);
+  });
+  it('unsubscribing a symbol never subscribed gives no error and keeps the connection', () => {
+    conn.handleFrame('{"type":"unsubscribe","symbols":["TSLA"]}', false);
+    expect(socket.ofType('error')).toHaveLength(0);
+    expect(socket.closedWith).toBeUndefined();
+    expect(socket.terminated).toBe(false);
+  });
+  it('a refused tick rate keeps the connection open and the rate working', () => {
+    for (const value of ['0', '61', '2.5']) {
+      conn.handleFrame(`{"type":"config","tickRate":${value}}`, false);
+    }
+    expect(socket.ofType('error').map((m) => m.code)).toEqual([
+      'invalid_message',
+      'invalid_message',
+      'invalid_message',
+    ]);
+    expect(conn.currentTickRate).toBe(10);
+    expect(socket.closedWith).toBeUndefined();
+    sub('AAPL');
+    bump('AAPL');
+    vi.advanceTimersByTime(100);
+    expect(socket.ofType('quotes')).toHaveLength(1);
+  });
+  it('a faster connection does not change another one', () => {
+    const otherSocket = new FakeSocket();
+    const other = new Connection(otherSocket, { simulator: sim, heartbeatMs: 5000 });
+    other.start();
+    conn.handleFrame('{"type":"config","tickRate":60}', false);
+    expect(conn.currentTickRate).toBe(60);
+    expect(other.currentTickRate).toBe(10);
+    other.dispose();
+  });
+  it('a not-JSON message does not stop a later subscribe', () => {
+    conn.handleFrame('hello there', false);
+    expect(socket.ofType('error').map((m) => m.code)).toEqual(['invalid_json']);
+    sub('AAPL');
+    expect(socket.ofType('snapshot')).toHaveLength(1);
+  });
+});

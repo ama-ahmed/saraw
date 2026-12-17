@@ -10,9 +10,10 @@ export interface SocketRouteOptions {
   heartbeatMs?: number;
 }
 
+/** Only the exact text of a supported version counts: `01`, `1.0`, `+1` and empty do not. */
 function requestedVersion(url: string): number | undefined {
   const v = new URL(url, 'http://localhost').searchParams.get('v');
-  return v !== null && /^\d+$/.test(v) ? Number(v) : undefined;
+  return SUPPORTED_VERSIONS.find((supported) => String(supported) === v);
 }
 
 function frameText(data: RawData): string {
@@ -35,7 +36,7 @@ export async function registerPriceSocket(
     const version = requestedVersion(request.url);
     socket.on('close', () => connection.dispose());
     socket.on('error', () => connection.dispose());
-    if (version === undefined || !SUPPORTED_VERSIONS.includes(version)) {
+    if (version === undefined) {
       connection.reject();
       return;
     }
@@ -43,6 +44,6 @@ export async function registerPriceSocket(
       connection.handleFrame(isBinary ? '' : frameText(data), isBinary),
     );
     socket.on('pong', () => connection.handlePong());
-    connection.start();
+    connection.start(version);
   });
 }

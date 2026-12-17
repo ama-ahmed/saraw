@@ -1,6 +1,8 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildApp } from '../app.ts';
+import { Connection } from './connection.ts';
 import { sleep, TestClient } from './test-client.ts';
 
 let app: FastifyInstance;
@@ -33,16 +35,29 @@ describe('versioned connect', () => {
     await c.waitForType('hello');
     expect(c.messages[0]).toEqual({ type: 'hello', version: 1, tickRate: 10, heartbeatMs: 100 });
   });
-  it.each(['?v=99', '', '?v=', '?v=abc'])(
-    'rejects %j with unsupported_version and 4000',
-    async (query) => {
-      const c = await connect(query);
-      const closed = await c.waitForClose();
-      expect(closed.code).toBe(4000);
-      expect(c.messages).toHaveLength(1);
-      expect(c.messages[0]).toMatchObject({ type: 'error', code: 'unsupported_version' });
-    },
-  );
+  it.each([
+    '?v=99',
+    '',
+    '?v=',
+    '?v=abc',
+    '?v=01',
+    '?v=1.0',
+    '?v=%2B1',
+    '?v=2',
+    '?v=001',
+    '?v=%201',
+  ])('rejects %j with unsupported_version and 4000', async (query) => {
+    const c = await connect(query);
+    const closed = await c.waitForClose();
+    expect(closed.code).toBe(4000);
+    expect(c.messages).toHaveLength(1);
+    expect(c.messages[0]).toMatchObject({ type: 'error', code: 'unsupported_version' });
+  });
+  it('sets hello.version from the accepted version', async () => {
+    const c = await connect('?v=1');
+    await c.waitForType('hello');
+    expect(c.messages[0]).toMatchObject({ type: 'hello', version: 1 });
+  });
   it('ignores other query parameters', async () => {
     const c = await connect('?foo=1&v=1');
     await c.waitForType('hello');
@@ -150,5 +165,79 @@ describe('connection state', () => {
     d.send({ type: 'subscribe', symbols: ['AAPL', 'MSFT', 'NVDA'] });
     await d.waitForType('quotes');
     expect(d.ofType('quotes')[0]?.seq).toBe(1);
+  });
+});
+
+describe('client examples over a real connection', () => {
+  const dir = new URL('../../../../docs/api/examples/socket/client/', import.meta.url);
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+  it('finds every client example', () => {
+    expect(files.sort()).toEqual(['config.json', 'subscribe.json', 'unsubscribe.json']);
+  });
+  for (const file of files) {
+    it(`${file} is not answered with an error`, async () => {
+      const c = await connect();
+      await c.waitForType('hello');
+      c.send(readFileSync(new URL(file, dir), 'utf8'));
+      // Messages are handled in order: when the sentinel is answered, the example was handled.
+      c.send('sentinel, not json');
+      await c.waitForType('error');
+      expect(c.ofType('error').map((m) => m.code)).toEqual(['invalid_json']);
+      expect(c.closed).toBeUndefined();
+    });
+  }
+  it('all three in a row, with their effects', async () => {
+    const c = await connect();
+    await c.waitForType('hello');
+    for (const file of ['subscribe.json', 'config.json', 'unsubscribe.json']) {
+      c.send(readFileSync(new URL(file, dir), 'utf8'));
+    }
+    await c.waitForType('snapshot');
+    c.send('sentinel, not json');
+    await c.waitForType('error');
+    expect(c.ofType('error').map((m) => m.code)).toEqual(['invalid_json']);
+    expect(c.ofType('snapshot')[0]?.quotes).toHaveLength(3);
+  });
+});
+
+describe('a client that disconnects', () => {
+  it('has its connection state disposed by the server', async () => {
+    const dispose = vi.spyOn(Connection.prototype, 'dispose');
+    try {
+      const c = await connect();
+      await c.waitForType('hello');
+      c.send({ type: 'subscribe', symbols: ['AAPL', 'MSFT'] });
+      await c.waitForType('snapshot');
+      const before = dispose.mock.calls.length;
+      c.close();
+      await c.waitForClose();
+      await c.waitFor(() => dispose.mock.calls.length > before);
+    } finally {
+      dispose.mockRestore();
+    }
+  });
+});
+
+describe('snapshot content over a real connection', () => {
+  it('holds exactly one quote for each requested symbol', async () => {
+    const c = await connect();
+    await c.waitForType('hello');
+    c.send({ type: 'subscribe', symbols: ['AAPL', 'MSFT'] });
+    await c.waitForType('snapshot');
+    const symbols = ((c.ofType('snapshot')[0]?.quotes ?? []) as Array<{ symbol: string }>).map(
+      (q) => q.symbol,
+    );
+    expect(symbols.sort()).toEqual(['AAPL', 'MSFT']);
+  });
+  it('answers a repeated subscribe with a snapshot of the current quote', async () => {
+    const c = await connect();
+    await c.waitForType('hello');
+    c.send({ type: 'subscribe', symbols: ['AAPL'] });
+    c.send({ type: 'subscribe', symbols: ['AAPL'] });
+    await c.waitForType('snapshot', 2);
+    for (const snap of c.ofType('snapshot')) {
+      const quotes = snap.quotes as Array<{ symbol: string }>;
+      expect(quotes.map((q) => q.symbol)).toEqual(['AAPL']);
+    }
   });
 });

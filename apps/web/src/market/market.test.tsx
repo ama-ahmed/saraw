@@ -116,4 +116,21 @@ describe('React layer', () => {
     expect(container.querySelector('output')?.textContent).toBe('reconnecting');
     expect(count('AAPL')).toBe(aapl);
   });
+
+  it('keeps showing the last quote when the connection drops', async () => {
+    await act(async () => {
+      root.render(
+        <MarketProvider market={market}>
+          <Price symbol="AAPL" />
+        </MarketProvider>,
+      );
+    });
+    act(() => FakeSocket.last.hello());
+    act(() => FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 42, 1)] }));
+    frame();
+    expect(container.querySelector('[data-symbol="AAPL"]')?.textContent).toBe('42');
+    act(() => FakeSocket.last.serverClose());
+    frame();
+    expect(container.querySelector('[data-symbol="AAPL"]')?.textContent).toBe('42');
+  });
 });

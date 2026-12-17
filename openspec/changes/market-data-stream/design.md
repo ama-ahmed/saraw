@@ -101,7 +101,9 @@ The server accepts the upgrade, checks `v`, and either sends `hello` or sends
 ### 3. A fixed-rate simulator, and per-connection batching by "changed since last sent"
 The simulator steps all prices on one timer (about 60 steps per second; each step moves a
 random share of the symbols by a small relative amount, floored at $0.01; a slight pull toward
-the reference price keeps long runs believable). Each symbol carries a version number that
+the reference price keeps long runs believable). Fix round: the random push per move is about
+±0.05 % and one step is capped at 0.1 %, so a price stays within a few percent over a minute;
+the pull must stay well below the push, or prices stick to the reference price. Each symbol carries a version number that
 goes up when its sent (cent-rounded) price changes. Each connection has its own flush timer at
 its tick rate; on each flush it walks its own subscriptions and sends the symbols whose
 version is newer than the one it last sent.
@@ -156,8 +158,11 @@ feature will cache it for 24 h, 0008).
 
 ### 8. Subscriptions: reference counts, coalesced per task
 `retain(symbol)` and `release(symbol)` change counts at once but only mark the symbol dirty; a
-microtask then sends one `subscribe` and one `unsubscribe` for the net changes (split into
-chunks of the documented maximum). React StrictMode's mount, unmount, mount and a virtual
+microtask then sends at most one `unsubscribe` and then one `subscribe` for the net changes.
+The client keeps at most 1,000 symbols subscribed (the per-connection limit); symbols beyond
+that wait in order and take places as they are freed, so no message is ever split and the
+server never answers `too_many_symbols`. Symbols not matching the documented format are
+refused before they are counted. React StrictMode's mount, unmount, mount and a virtual
 list mounting 100 rows therefore cost at most one message each way. `useQuote` does both
 `store.subscribe(symbol)` and `socket.retain(symbol)` inside the `useSyncExternalStore`
 subscribe function, so React's own lifecycle keeps the counts balanced.
@@ -196,6 +201,9 @@ Checked with `pnpm view` on 2026-12-17 (latest versions):
 
 No other package: the browser's `WebSocket`, React's `useSyncExternalStore` and `act`, Node
 22's global `WebSocket` for server tests, and the existing zod cover everything.
+
+Fix round (tasks 1.4, 2.9, 2.10, 3.6 to 3.8): no new package, in either app. Node types for
+the web app's test files come from the `@types/node` already in the root `package.json`.
 
 ## Risks / Trade-offs
 

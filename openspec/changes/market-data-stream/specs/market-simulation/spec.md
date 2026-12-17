@@ -48,14 +48,20 @@ symbols never collide with real ones and are identical on every start.
 ### Requirement: Prices move in small random steps
 While the server runs, prices SHALL change over time in small random steps, independently of
 whether any client is connected. For a price of $1.00 or more, a single step SHALL NOT move
-it by more than 1% of its previous value. Prices sent to clients SHALL have at most two
-decimals.
+the simulator's unrounded price by more than 0.1% of its previous value. Prices sent to clients
+SHALL have at most two decimals.
 
 #### Scenario: Step size is bounded
 - **GIVEN** a seeded random source
 - **WHEN** the simulator advances 10,000 steps
-- **THEN** no step changes a price of $1.00 or more by more than 1% of its previous value
+- **THEN** no step changes an unrounded price of $1.00 or more by more than 0.1% of its
+  previous value
 - **AND** every price read for sending has at most two decimals
+
+#### Scenario: One minute stays close to the start
+- **GIVEN** a seeded random source and the default universe
+- **WHEN** the simulator advances one simulated minute at its normal step rate
+- **THEN** no price ends more than 3% away from where it started
 
 #### Scenario: Prices move without clients
 - **GIVEN** the server is running with no client connected

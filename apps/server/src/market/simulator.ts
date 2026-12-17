@@ -3,8 +3,14 @@ import type { Stock } from './universe.ts';
 
 export const PRICE_FLOOR = 0.01;
 /** One step moves a price by at most this share of its value (the contract says 1 %). */
-export const MAX_STEP = 0.006;
-const PULL = 0.0005;
+export const MAX_STEP = 0.001;
+/** Random push per move: uniform in [-PUSH, +PUSH]. */
+export const PUSH = 0.0005;
+/**
+ * Share of the relative distance to the reference price that one move pulls back. Far below
+ * the push, so prices wander freely and come back over many minutes (about 14 at 6 moves/s).
+ */
+export const PULL_RATE = 0.0002;
 
 export interface SimulatorOptions {
   /** Returns a number in [0, 1). Injectable for tests. */
@@ -96,9 +102,9 @@ export class Simulator {
       if (this.random() >= this.moveShare) continue;
       const price = this.raw[i] ?? PRICE_FLOOR;
       const ref = this.stocks[i]?.referencePrice ?? price;
-      // Random push in [-0.5 %, +0.5 %] plus a slight pull toward the reference price.
-      const pull = Math.max(-PULL, Math.min(PULL, (ref - price) / price));
-      const delta = (this.random() * 2 - 1) * 0.005 + pull;
+      // Random push in [-0.05 %, +0.05 %] plus a slight pull toward the reference price.
+      const pull = ((ref - price) / price) * PULL_RATE;
+      const delta = (this.random() * 2 - 1) * PUSH + pull;
       const next = Math.max(
         PRICE_FLOOR,
         price * (1 + Math.max(-MAX_STEP, Math.min(MAX_STEP, delta))),

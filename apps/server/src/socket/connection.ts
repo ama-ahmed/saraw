@@ -63,10 +63,10 @@ export class Connection {
   }
 
   /** Version accepted: send `hello` first, then start the timers. */
-  start(): void {
+  start(version: number = PROTOCOL_VERSION): void {
     this.send({
       type: 'hello',
-      version: PROTOCOL_VERSION,
+      version,
       tickRate: this.tickRate,
       heartbeatMs: this.options.heartbeatMs,
     });

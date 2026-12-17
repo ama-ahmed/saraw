@@ -3,10 +3,10 @@ import {
   type ClientMessage,
   CONNECT_TIMEOUT_MS,
   DEAD_AFTER_HEARTBEATS,
-  MAX_SYMBOLS_PER_MESSAGE,
   MAX_TICK_RATE,
   MIN_TICK_RATE,
   type Quote,
+  SYMBOL_PATTERN,
 } from './protocol/schemas.ts';
 
 export type ConnectionState = 'connecting' | 'live' | 'reconnecting' | 'offline';
@@ -27,6 +27,13 @@ export interface NetworkStatus {
   subscribe(callback: (online: boolean) => void): () => void;
 }
 
+export interface Logger {
+  warn(message: string, detail?: unknown): void;
+}
+
+/** Most symbols the web app keeps subscribed on one connection (the server limit). */
+export const MAX_SUBSCRIBED = 1000;
+
 export interface MarketSocketDeps {
   url: string;
   createSocket: (url: string) => SocketLike;
@@ -39,6 +46,10 @@ export interface MarketSocketDeps {
   network?: NetworkStatus;
   queueMicrotask?: (callback: () => void) => void;
   stats?: DecodeStats;
+  /** Receives the development warnings. */
+  logger?: Logger;
+  /** Warnings are only logged when true (defaults to Vite's development mode). */
+  dev?: boolean;
 }
 
 const OPEN = 1;
@@ -80,9 +91,10 @@ export class MarketSocket {
   private finished = false; // unsupported version or disposed: never retry
   private unsubscribeNetwork: (() => void) | null = null;
 
-  private counts = new Map<string, number>();
+  private counts = new Map<string, number>(); // consumers per valid symbol, in first-consumer order
   private touched = new Set<string>();
-  private sent = new Set<string>(); // symbols the current server connection knows
+  // Symbols holding one of the 1,000 places. Kept across reconnects; sent in one subscribe.
+  private held = new Set<string>();
   private flushQueued = false;
 
   private requestedTickRate: number | null = null;
@@ -94,11 +106,13 @@ export class MarketSocket {
     this.deps = {
       setTimeout: (cb, ms) => setTimeout(cb, ms),
       clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
-      now: () => Date.now(),
+      now: () => performance.now(),
       random: Math.random,
       network: browserNetwork,
       queueMicrotask: (cb) => queueMicrotask(cb),
       stats: decodeStats,
+      logger: console,
+      dev: import.meta.env?.DEV === true,
       ...deps,
     };
   }
@@ -159,7 +173,14 @@ export class MarketSocket {
   private open(): void {
     this.clearRetry();
     if (this.state === 'offline') this.setState('connecting');
-    const socket = this.deps.createSocket(this.deps.url);
+    let socket: SocketLike;
+    try {
+      socket = this.deps.createSocket(this.deps.url);
+    } catch (error) {
+      this.warn('could not create the socket (check VITE_API_URL); will retry', error);
+      this.scheduleRetry();
+      return;
+    }
     const conn: Connection = {
       socket,
       closed: false,
@@ -169,7 +190,6 @@ export class MarketSocket {
     };
     this.conn = conn;
     this.helloReceived = false;
-    this.sent.clear();
     conn.connectTimer = this.deps.setTimeout(() => this.lost(conn), CONNECT_TIMEOUT_MS);
     socket.onmessage = (event) => {
       if (conn === this.conn) this.handleMessage(conn, event.data);
@@ -201,12 +221,17 @@ export class MarketSocket {
       // already closed
     }
     this.helloReceived = false;
-    this.sent.clear();
   }
 
   private lost(conn: Connection): void {
     if (conn !== this.conn || this.finished) return;
     this.dropConnection();
+    this.scheduleRetry();
+  }
+
+  /** Handles a failed attempt: offline, or reconnecting with the next backoff delay. */
+  private scheduleRetry(): void {
+    if (this.finished) return;
     if (!this.deps.network.isOnline()) {
       this.setState('offline');
       return;
@@ -255,6 +280,11 @@ export class MarketSocket {
         break;
       case 'error':
         if (message.code === 'unsupported_version') this.rejectVersion();
+        else
+          this.warn(`server error ${message.code}`, {
+            symbols: message.symbols,
+            message: message.message,
+          });
         break;
       case 'heartbeat':
         break;
@@ -272,10 +302,9 @@ export class MarketSocket {
     if (this.requestedTickRate !== null && this.requestedTickRate !== defaultTickRate) {
       this.send({ type: 'config', tickRate: this.requestedTickRate });
     }
-    const all = [...this.counts.keys()];
-    this.sendChunks('subscribe', all);
-    for (const symbol of all) this.sent.add(symbol);
+    this.reconcile(); // places freed or wanted while disconnected
     this.touched.clear();
+    if (this.held.size > 0) this.send({ type: 'subscribe', symbols: [...this.held] });
   }
 
   private armWatchdog(conn: Connection): void {
@@ -298,14 +327,16 @@ export class MarketSocket {
     }
   }
 
-  private sendChunks(type: 'subscribe' | 'unsubscribe', symbols: string[]): void {
-    for (let i = 0; i < symbols.length; i += MAX_SYMBOLS_PER_MESSAGE) {
-      this.send({ type, symbols: symbols.slice(i, i + MAX_SYMBOLS_PER_MESSAGE) });
-    }
+  private warn(message: string, detail?: unknown): void {
+    if (this.deps.dev) this.deps.logger.warn(`[market] ${message}`, detail);
   }
 
   /** Adds a consumer of `symbol`. Subscribes on the first one (coalesced per microtask). */
   retain(symbol: string): void {
+    if (!SYMBOL_PATTERN.test(symbol)) {
+      this.warn(`refused invalid symbol "${symbol}"`);
+      return;
+    }
     this.counts.set(symbol, (this.counts.get(symbol) ?? 0) + 1);
     this.touch(symbol);
   }
@@ -329,22 +360,39 @@ export class MarketSocket {
     });
   }
 
-  private flushSubscriptions(): void {
-    const touched = [...this.touched];
-    this.touched.clear();
-    if (!this.helloReceived) return; // hello sends everything that is wanted
-    const add: string[] = [];
+  /**
+   * Brings `held` in line with the consumers: released symbols give up their place, waiting
+   * symbols (in first-consumer order) take free places. Returns what changed.
+   */
+  private reconcile(): { remove: string[]; add: string[] } {
     const remove: string[] = [];
-    for (const symbol of touched) {
-      const wanted = this.counts.has(symbol);
-      const known = this.sent.has(symbol);
-      if (wanted && !known) add.push(symbol);
-      else if (!wanted && known) remove.push(symbol);
+    for (const symbol of this.held) {
+      if (!this.counts.has(symbol)) remove.push(symbol);
     }
-    for (const symbol of add) this.sent.add(symbol);
-    for (const symbol of remove) this.sent.delete(symbol);
-    this.sendChunks('subscribe', add);
-    this.sendChunks('unsubscribe', remove);
+    for (const symbol of remove) this.held.delete(symbol);
+    const add: string[] = [];
+    let free = MAX_SUBSCRIBED - this.held.size;
+    for (const symbol of this.counts.keys()) {
+      if (this.held.has(symbol)) continue;
+      if (free > 0) {
+        this.held.add(symbol);
+        add.push(symbol);
+        free--;
+      } else if (this.touched.has(symbol)) {
+        this.warn(`subscription limit of ${MAX_SUBSCRIBED} reached; "${symbol}" waits`);
+      }
+    }
+    return { remove, add };
+  }
+
+  private flushSubscriptions(): void {
+    if (this.touched.size === 0) return;
+    const { remove, add } = this.reconcile();
+    this.touched.clear();
+    if (!this.helloReceived) return; // hello sends everything that is held
+    // In order: the server must see the unsubscribe before the subscribe that takes its place.
+    if (remove.length > 0) this.send({ type: 'unsubscribe', symbols: remove });
+    if (add.length > 0) this.send({ type: 'subscribe', symbols: add });
   }
 
   /** Sets the tick rate (integer 1 to 60). Returns false, sending nothing, if invalid. */

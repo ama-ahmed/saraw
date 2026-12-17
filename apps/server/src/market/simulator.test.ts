@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Simulator } from './simulator.ts';
+import { MAX_STEP, Simulator } from './simulator.ts';
 import { buildUniverse, type Stock } from './universe.ts';
 
 function seeded(seed: number): () => number {
@@ -18,6 +18,24 @@ const decimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
 afterEach(() => vi.useRealTimers());
 
 describe('price steps', () => {
+  it('stay within 0.1 % on the unrounded price', () => {
+    expect(MAX_STEP).toBe(0.001);
+    const sim = new Simulator(buildUniverse(), { random: seeded(5), moveShare: 1 });
+    const before = Array.from({ length: sim.count }, (_, i) => sim.exactPrice(i));
+    let worst = 0;
+    for (let n = 0; n < 2000; n++) {
+      sim.step();
+      for (let i = 0; i < sim.count; i++) {
+        const price = sim.exactPrice(i);
+        const prev = before[i] ?? price;
+        if (prev > 0.02) worst = Math.max(worst, Math.abs(price - prev) / prev);
+        before[i] = price;
+      }
+    }
+    expect(worst).toBeGreaterThan(0.0004);
+    expect(worst).toBeLessThanOrEqual(0.001 + 1e-12);
+  });
+
   it('stay within 1 % and send at most two decimals', () => {
     const sim = new Simulator(buildUniverse(), { random: seeded(1), moveShare: 0.5 });
     const before = Array.from({ length: sim.count }, (_, i) => sim.exactPrice(i));
@@ -88,9 +106,48 @@ describe('price steps', () => {
   });
 });
 
+describe('step bound over 10,000 steps', () => {
+  it('never moves an unrounded price of $1.00 or more by more than 0.1 %', () => {
+    const sim = new Simulator(buildUniverse(), { random: seeded(11), moveShare: 0.5 });
+    const before = Array.from({ length: sim.count }, (_, i) => sim.exactPrice(i));
+    let worst = 0;
+    let checked = 0;
+    for (let n = 0; n < 10_000; n++) {
+      sim.step();
+      for (let i = 0; i < sim.count; i++) {
+        const price = sim.exactPrice(i);
+        const prev = before[i] ?? price;
+        if (prev >= 1) {
+          worst = Math.max(worst, Math.abs(price - prev) / prev);
+          checked++;
+        }
+        before[i] = price;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+    expect(worst).toBeGreaterThan(0);
+    expect(worst).toBeLessThanOrEqual(0.001 + 1e-12);
+  });
+});
+
+describe('one minute', () => {
+  it('stays close to the start (seeded, default universe, 3,600 steps)', () => {
+    const sim = new Simulator(buildUniverse(), { random: seeded(7) });
+    const start = Array.from({ length: sim.count }, (_, i) => sim.exactPrice(i));
+    for (let n = 0; n < 3600; n++) sim.step();
+    const moves = start.map((p, i) => Math.abs(sim.exactPrice(i) - p) / p).sort((a, b) => a - b);
+    const median = moves[Math.floor(moves.length / 2)] ?? 0;
+    const largest = moves[moves.length - 1] ?? 0;
+    console.log(
+      `one minute: median ${(median * 100).toFixed(3)} %, largest ${(largest * 100).toFixed(3)} %`,
+    );
+    expect(largest).toBeLessThanOrEqual(0.03);
+  });
+});
+
 describe('price floor', () => {
   it('never goes below $0.01 under constant downward pressure', () => {
-    const stock: Stock = { symbol: 'LOW', name: 'Low', sector: 'X', referencePrice: 0.05 };
+    const stock: Stock = { symbol: 'LOW', name: 'Low', sector: 'X', referencePrice: 0.02 };
     const sim = new Simulator([stock], { random: () => 0, moveShare: 1 });
     for (let n = 0; n < 3000; n++) {
       sim.step();

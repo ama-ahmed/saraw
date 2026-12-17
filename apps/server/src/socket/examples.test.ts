@@ -65,3 +65,34 @@ describe('server output matches docs/api/examples/socket/server', () => {
     expect(shapeOf(quotes)).not.toEqual(shapeOf(example('quotes')));
   });
 });
+
+describe('the example checks fail when an example and the code disagree', () => {
+  const types = ['hello', 'snapshot', 'quotes', 'heartbeat', 'error'];
+  const firstField = (value: Json) => Object.keys(value)[0] as string;
+
+  for (const type of types) {
+    it(`${type}: a renamed or retyped field in a copy of the example changes the shape`, () => {
+      const original = example(type) as Json;
+      const baseline = shapeOf(original);
+
+      const renamed = structuredClone(original);
+      const key = Object.keys(renamed).find((k) => k !== 'type') ?? firstField(renamed);
+      renamed[`${key}_renamed`] = renamed[key];
+      delete renamed[key];
+      expect(shapeOf(renamed)).not.toEqual(baseline);
+
+      const retyped = structuredClone(original);
+      retyped[key] = typeof retyped[key] === 'string' ? 1 : 'text';
+      expect(shapeOf(retyped)).not.toEqual(baseline);
+
+      // the untouched copy still matches, so the difference above comes from the edit only
+      expect(shapeOf(structuredClone(original))).toEqual(baseline);
+    });
+  }
+
+  it('a retyped field inside a quote is caught too', () => {
+    const quotes = structuredClone(example('quotes')) as { quotes: Array<Json> };
+    (quotes.quotes[0] as Json).price = String((quotes.quotes[0] as Json).price);
+    expect(shapeOf(quotes)).not.toEqual(shapeOf(example('quotes')));
+  });
+});

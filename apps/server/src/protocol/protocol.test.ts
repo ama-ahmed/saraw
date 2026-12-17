@@ -50,3 +50,23 @@ describe('parseClientFrame', () => {
     expect(code(many(1001))).toBe('invalid_message');
   });
 });
+
+describe('the client example checks fail when an example and the code disagree', () => {
+  it('rejects an in-memory copy of each example with a renamed or retyped field', () => {
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.json'))) {
+      const original = JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      expect(parseClientFrame(JSON.stringify(original), false).ok).toBe(true);
+      const field = Object.keys(original).find((k) => k !== 'type') as string;
+
+      const renamed = { ...original, [`${field}_x`]: original[field] };
+      delete renamed[field];
+      expect(parseClientFrame(JSON.stringify(renamed), false).ok).toBe(false);
+
+      const retyped = { ...original, [field]: 'AAPL' };
+      expect(parseClientFrame(JSON.stringify(retyped), false).ok).toBe(false);
+    }
+  });
+});

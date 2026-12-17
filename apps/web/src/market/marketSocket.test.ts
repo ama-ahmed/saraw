@@ -25,9 +25,13 @@ function fakeNetwork() {
   };
 }
 
-function setup(randomValue = 1) {
+function setup(
+  randomValue = 1,
+  extra: Partial<ConstructorParameters<typeof MarketSocket>[0]> = {},
+) {
   const net = fakeNetwork();
   const quotes: Quote[] = [];
+  const warnings: Array<{ message: string; detail?: unknown }> = [];
   const stats = createDecodeStats();
   const socket = new MarketSocket({
     url: 'ws://test/ws?v=1',
@@ -36,10 +40,13 @@ function setup(randomValue = 1) {
     random: () => randomValue,
     network: net.network,
     stats,
+    logger: { warn: (message, detail) => warnings.push({ message, detail }) },
+    dev: true,
+    ...extra,
   });
   const states: string[] = [];
   socket.subscribeState(() => states.push(socket.getState()));
-  return { socket, net, quotes, stats, states };
+  return { socket, net, quotes, stats, states, warnings };
 }
 
 const flush = () => Promise.resolve();
@@ -197,17 +204,6 @@ describe('reference-counted subscriptions', () => {
     await flush();
     expect(FakeSocket.last.sent).toEqual([]);
   });
-
-  it('splits into messages of at most 1,000 symbols', async () => {
-    const { socket } = setup();
-    socket.start();
-    FakeSocket.last.hello();
-    for (let i = 0; i < 2500; i++) socket.retain(`S${i}`);
-    await flush();
-    expect(FakeSocket.last.sent.map((m) => (m.symbols as string[]).length)).toEqual([
-      1000, 1000, 500,
-    ]);
-  });
 });
 
 describe('resubscribe after reconnect', () => {
@@ -295,5 +291,168 @@ describe('tick rate setting', () => {
     FakeSocket.last.hello();
     for (const bad of [0, 61, 2.5, Number.NaN]) expect(socket.setTickRate(bad)).toBe(false);
     expect(FakeSocket.last.sent).toEqual([]);
+  });
+});
+
+const names = (count: number, prefix = 'S') =>
+  Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+
+describe('client subscription limit', () => {
+  it('sends the first 1,000 symbols in one subscribe and holds the rest back', async () => {
+    const { socket, warnings } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    const all = names(1001);
+    for (const symbol of all) socket.retain(symbol);
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([{ type: 'subscribe', symbols: all.slice(0, 1000) }]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain('S1000');
+  });
+
+  it('logs nothing in production', async () => {
+    const { socket, warnings } = setup(1, { dev: false });
+    socket.start();
+    FakeSocket.last.hello();
+    for (const symbol of names(1001)) socket.retain(symbol);
+    await flush();
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe('waiting symbols take freed places', () => {
+  async function full() {
+    const ctx = setup();
+    ctx.socket.start();
+    FakeSocket.last.hello();
+    const all = names(1000);
+    for (const symbol of all) ctx.socket.retain(symbol);
+    ctx.socket.retain('XOM');
+    ctx.socket.retain('CVX');
+    await flush();
+    FakeSocket.last.sent.length = 0;
+    return ctx;
+  }
+
+  it('sends unsubscribe before the subscribe that takes the place', async () => {
+    const { socket } = await full();
+    socket.release('S5');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([
+      { type: 'unsubscribe', symbols: ['S5'] },
+      { type: 'subscribe', symbols: ['XOM'] },
+    ]);
+  });
+
+  it('gives the waiting consumer its snapshot quote', async () => {
+    const { socket, quotes } = await full();
+    socket.release('S5');
+    await flush();
+    FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('XOM', 100, 1)] });
+    expect(quotes.map((q) => q.symbol)).toEqual(['XOM']);
+  });
+
+  it('lets a released waiting symbol leave the queue silently', async () => {
+    const { socket } = await full();
+    socket.release('XOM');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+    socket.release('S5');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([
+      { type: 'unsubscribe', symbols: ['S5'] },
+      { type: 'subscribe', symbols: ['CVX'] },
+    ]);
+  });
+
+  it('reconnects at the limit with one subscribe', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    const all = names(1000);
+    for (const symbol of all) socket.retain(symbol);
+    for (const symbol of names(5, 'W')) socket.retain(symbol);
+    await flush();
+    FakeSocket.last.serverClose();
+    socket.release('S1');
+    socket.release('S2');
+    await flush();
+    vi.advanceTimersByTime(500);
+    FakeSocket.last.hello();
+    const sent = FakeSocket.last.sent;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.symbols).toEqual([...all.filter((s) => s !== 'S1' && s !== 'S2'), 'W0', 'W1']);
+  });
+});
+
+describe('symbol format', () => {
+  it('refuses a lower-case symbol with a warning and sends nothing', async () => {
+    const { socket, warnings } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.retain('aapl');
+    socket.release('aapl');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+    expect(warnings[0]?.message).toContain('aapl');
+  });
+
+  it('does not let one bad symbol block the batch', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.retain('aapl');
+    socket.retain('MSFT');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([{ type: 'subscribe', symbols: ['MSFT'] }]);
+  });
+});
+
+describe('server errors', () => {
+  it.each([
+    ['unknown_symbol', ['NOPE']],
+    ['rate_limited', undefined],
+  ])('logs %s and stays live', (code, symbols) => {
+    const { socket, warnings } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    FakeSocket.last.receive({ type: 'error', code, message: 'x', ...(symbols ? { symbols } : {}) });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain(code);
+    expect(JSON.stringify(warnings[0]?.detail)).toContain(symbols ? 'NOPE' : 'x');
+    expect(socket.getState()).toBe('live');
+    expect(FakeSocket.last.closeCalls).toBe(0);
+  });
+});
+
+describe('a socket that cannot be created', () => {
+  it('does not throw, retries with the normal backoff and recovers', () => {
+    let failures = 2;
+    const { socket, warnings } = setup(0, {
+      createSocket: (url) => {
+        if (failures-- > 0) throw new Error('bad url');
+        return new FakeSocket(url);
+      },
+    });
+    expect(() => socket.start()).not.toThrow();
+    expect(socket.getState()).toBe('reconnecting');
+    expect(warnings).toHaveLength(1);
+    vi.advanceTimersByTime(250); // 0.5 s base, equal jitter, random 0: 250 ms
+    expect(socket.getState()).toBe('reconnecting');
+    vi.advanceTimersByTime(500); // second delay: 500 ms
+    expect(FakeSocket.instances).toHaveLength(1);
+    FakeSocket.last.hello();
+    expect(socket.getState()).toBe('live');
+  });
+
+  it('goes offline instead when the browser is offline', () => {
+    const { socket, net } = setup(1, {
+      createSocket: () => {
+        throw new Error('bad url');
+      },
+    });
+    socket.start();
+    net.set(false);
+    expect(socket.getState()).toBe('offline');
   });
 });

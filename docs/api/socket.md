@@ -12,7 +12,7 @@ API (`8080` in local development).
 
 | Query parameter | Type | Meaning |
 |---|---|---|
-| `v` | decimal integer | The protocol version the client speaks. Supported: `1` |
+| `v` | decimal integer | The protocol version the client speaks, written without sign, spaces, decimal point or leading zeros. Supported: exactly `1` |
 
 Other query parameters are ignored.
 
@@ -27,7 +27,8 @@ What happens after the upgrade:
 
 - **Supported version:** the server sends [`hello`](#hello) as the first message. The
   connection is accepted from then on.
-- **Missing, empty or unsupported version** (anything other than `1`): the server sends one
+- **Missing, empty or unsupported version** (anything other than exactly `1`: `01`, `1.0`,
+  `+1` and `2` are all refused): the server sends one
   [`error`](#error) with code `unsupported_version`, then closes the socket with close code
   **4000** (reason `unsupported_version`). No other message is sent. The server accepts the
   upgrade first and rejects afterwards on purpose: browsers hide the HTTP status of a failed
@@ -90,6 +91,15 @@ If adding the known symbols would take the connection above 1,000 subscribed sym
 whole message is refused: `error` with code `too_many_symbols`, nothing is added and no
 snapshot is sent.
 
+**The web app stays within the limit.** It keeps at most 1,000 symbols subscribed on a
+connection, counting every symbol it has sent in a `subscribe` and not since in an
+`unsubscribe`, whether the server knows the symbol or not. Symbols it needs beyond that wait
+on the client, in the order they got their first consumer, and are subscribed as soon as
+others are released. When a released symbol makes room for a waiting one, the client sends
+the `unsubscribe` before the `subscribe` that takes its place (the server handles messages
+in order). So the web app never receives `too_many_symbols`, and never needs more than one
+`subscribe` to restore its subscriptions.
+
 ### unsubscribe
 
 Client → server. Example: [`examples/socket/client/unsubscribe.json`](examples/socket/client/unsubscribe.json).
@@ -123,7 +133,7 @@ Server → client, first message on every accepted connection. Example:
 | Field | Type | Meaning and constraints |
 |---|---|---|
 | `type` | `"hello"` | |
-| `version` | integer | The protocol version accepted for this connection (the client's `v`) |
+| `version` | integer | The protocol version accepted for this connection: the client's `v` as a number (`1`) |
 | `tickRate` | integer | The tick rate this connection starts with (the default, 10), 1 to 60 |
 | `heartbeatMs` | integer | Interval between `heartbeat` messages in milliseconds (5,000), greater than 0 |
 
@@ -184,7 +194,7 @@ are ignored, never an error.
 
 | `code` | Sent when | Connection |
 |---|---|---|
-| `unsupported_version` | The `v` query parameter is missing, empty or not a supported version | Closed by the server with close code 4000 right after this message |
+| `unsupported_version` | The `v` query parameter is missing, empty or not exactly a supported version (`01` is refused) | Closed by the server with close code 4000 right after this message |
 | `invalid_json` | A text frame that is not valid JSON | Stays open |
 | `invalid_message` | Valid JSON that is not a usable message: not an object; `type` missing or not a string; a known `type` with a missing field or a field of the wrong type; `symbols` empty, longer than 1,000 or with an item not matching the symbol format; `tickRate` not an integer from 1 to 60. Also a binary frame | Stays open |
 | `unknown_type` | An object whose `type` is a string other than `subscribe`, `unsubscribe` or `config` | Stays open |
@@ -253,9 +263,11 @@ A new connection starts with no subscriptions, the default tick rate and `seq` 1
 reconnect, once `hello` has arrived, the client:
 
 1. sends `config` with its tick rate, if it is not the default from `hello`;
-2. sends `subscribe` with every symbol it still needs (split into messages of at most 1,000
-   symbols), and nothing for symbols it released while disconnected;
-3. receives a `snapshot` for each `subscribe`, which brings every price up to date.
+2. sends one `subscribe` with all the symbols it keeps subscribed, if there are any. That is
+   never more than 1,000 (see [the web app and the limit](#subscribe)), so one message is
+   enough. Symbols released while disconnected are not included; waiting symbols take the
+   places they freed, in order;
+3. receives the `snapshot` for that `subscribe`, which brings every price up to date.
 
 Close codes: after **4000** (`unsupported_version`, or the `error` with that code) the client
 does not retry; the page needs a newer build. After any other close (server restart,
