@@ -81,9 +81,15 @@ so the final README can describe a project that runs and deploys as written.
 - `stock-detail`: two new requirements: changing the range keeps the rest of the address as
   written; the TradingView credit is shown only with the chart.
 - `price-history`: a new requirement: the not-found message names the stock, also for a symbol
-  too long to exist.
+  too long to exist. Added after the run report: "Range and symbol are checked" is qualified to
+  hold for any request within the request size limit; its scenarios are unchanged.
+- `stock-catalog` (added after the run report): "Cross-origin access", "REST errors use the
+  documented shape" and "REST errors follow one order and name their cause" are qualified to hold
+  for any request within the request size limit; their scenarios are unchanged.
 
-No existing requirement or scenario is reworded; every change is an added requirement.
+Before the run report no existing requirement or scenario was reworded. After it, the user chose
+to qualify the rules that a request over the request size limit breaks (the four requirements
+above, and the matching sentences of `docs/api/rest.md`); no scenario is reworded.
 
 ## Impact
 

@@ -141,7 +141,10 @@ This holds for every request the server can read. A request whose request line a
 over Node's `maxHeaderSize` (16 KB by default; a symbol of about 20,000 characters) is answered
 `431` by the HTTP layer with Fastify's default body, before any handler runs. Decided after the
 run report: document the limit in `docs/api/rest.md` ("Request size limit") and add no code for
-it; no symbol of the documented format comes near it.
+it; no symbol of the documented format comes near it. The user then chose to qualify the rules
+rather than add code: the sentences of `rest.md` and the requirements that say "every" or
+"whatever its form" now hold for any request within the request size limit (MODIFIED
+requirements in the `price-history` and `stock-catalog` deltas).
 
 ### 5. The web build checks `VITE_API_URL` in `vite.config.ts`
 
