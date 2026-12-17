@@ -99,7 +99,7 @@ export function Toolbar({
             autoComplete="off"
             spellCheck={false}
             enterKeyHint="search"
-            className="text-[15px]"
+            className="-my-px h-[calc(100%+2px)] text-[15px] sm:my-0 sm:h-full"
           />
         </InputGroup>
         {desktop ? null : (

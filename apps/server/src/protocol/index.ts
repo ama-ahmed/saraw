@@ -101,7 +101,7 @@ export function parseClientFrame(data: string, isBinary: boolean): ParsedClientM
 
 // REST (docs/api/rest.md, protocol version 1). Server responses are built here, not parsed,
 // so these are plain types; the code list is the documented one.
-export const REST_ERROR_CODES = ['not_found', 'internal_error'] as const;
+export const REST_ERROR_CODES = ['bad_request', 'not_found', 'internal_error'] as const;
 export type RestErrorCode = (typeof REST_ERROR_CODES)[number];
 
 /** One entry of `GET /api/stocks`. */

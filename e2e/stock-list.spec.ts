@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
   bySector,
   bySymbol,
@@ -371,6 +371,92 @@ test.describe('Live price per visible row', () => {
   });
 });
 
+test.describe('The restored cache is checked, and storage may be blocked', () => {
+  /** Loads once for real, then rewrites the stored list with `edit` (same app version). */
+  async function rewriteCache(page: Page, edit: (data: unknown) => unknown) {
+    await page.goto('/');
+    await waitForRows(page);
+    await waitForCache(page);
+    const stored = await page.evaluate((key) => localStorage.getItem(key) ?? '', CACHE_KEY);
+    const parsed = JSON.parse(stored);
+    const query = parsed.clientState.queries.find(
+      (q: { queryKey: string[] }) => q.queryKey[0] === 'stocks',
+    );
+    query.state.data = edit(query.state.data);
+    await page.evaluate(
+      ([key, text]) => localStorage.setItem(key as string, text as string),
+      [CACHE_KEY, JSON.stringify(parsed)],
+    );
+  }
+
+  test('Damaged cache entry: 150 rows at once, no error, then the fetched list replaces them', async ({
+    page,
+    request,
+  }) => {
+    const server = await fetchStocks(request);
+    await rewriteCache(page, (data) => {
+      const list = [...(data as unknown[])];
+      list[5] = null;
+      return list;
+    });
+
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    await page.route('**/api/stocks', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await page.reload();
+    await expect(page.getByText(stocksText(server.length - 1))).toBeVisible();
+    await waitForRows(page);
+    await expect(loadError(page)).toHaveCount(0);
+    open();
+    await expect(page.getByText(stocksText(server.length))).toBeVisible();
+    await expect(loadError(page)).toHaveCount(0);
+  });
+
+  test('Unreadable cache: placeholders until the 2 s response, then the rows', async ({ page }) => {
+    await rewriteCache(page, () => ({ not: 'an array' }));
+    await page.route('**/api/stocks', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await route.continue();
+    });
+    await page.reload();
+    await expect(page.getByTestId('list-skeleton')).toBeVisible();
+    await expect(rows(page)).toHaveCount(0);
+    await expect(loadError(page)).toHaveCount(0);
+    await waitForRows(page);
+    await expect(page.getByTestId('list-skeleton')).toHaveCount(0);
+  });
+
+  test('Storage blocked: rows with live prices, and Stats still toggles', async ({ page }) => {
+    await page.addInitScript(() => {
+      for (const name of ['localStorage', 'sessionStorage']) {
+        Object.defineProperty(window, name, {
+          configurable: true,
+          get() {
+            throw new DOMException('The operation is insecure.', 'SecurityError');
+          },
+        });
+      }
+    });
+    await page.goto('/');
+    await waitForRows(page);
+    await waitForPrices(page);
+    await expect(chip(page)).toHaveText('Live');
+    await expect(loadError(page)).toHaveCount(0);
+
+    const toggle = page.getByRole('button', { name: 'Stats', exact: true });
+    const panel = page.getByRole('region', { name: 'Live statistics' });
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    await toggle.click();
+    await expect(panel).toHaveCount(0);
+  });
+});
+
 test.describe('Up and down shown three ways', () => {
   // A stand-in server sends fixed quotes, so every case is exact and repeatable.
   const QUOTES: Record<string, { price: number; change: number; changePercent: number }> = {
@@ -446,18 +532,18 @@ test.describe('Up and down shown three ways', () => {
     expect(change?.color).not.toBe(down?.color);
   });
 
-  test('a change percent that rounds to 0.00% shows the sign, icon and color of one direction', async ({
+  test('rounds to zero: -0.01 shows down with the icon in the loss color, 0.00% shows flat, muted', async ({
     page,
   }) => {
     await showFixedQuotes(page);
-    const [, percent] = await cellsOf(page, 'ABT');
-    // Either all three say "flat" (no sign, no icon, muted) or all three say "down".
-    const hasSign = /^[+−]/.test(percent?.text ?? '');
-    expect({ sign: hasSign, icon: percent?.icon, direction: percent?.direction }).toEqual(
-      hasSign
-        ? { sign: true, icon: true, direction: 'down' }
-        : { sign: false, icon: false, direction: 'flat' },
-    );
+    const [change, percent] = await cellsOf(page, 'ABT');
+    expect(change).toMatchObject({ text: '−0.01', direction: 'down', icon: true });
+    expect(percent).toMatchObject({ text: '0.00%', direction: 'flat', icon: false });
+    const [down] = await cellsOf(page, 'ABBV');
+    const [flat] = await cellsOf(page, 'ABNB');
+    expect(change?.color).toBe(down?.color);
+    expect(percent?.color).toBe(flat?.color);
+    expect(percent?.color).not.toBe(change?.color);
   });
 });
 
@@ -880,6 +966,46 @@ test.describe('Desktop table and phone cards', () => {
         viewport: window.innerWidth,
       }));
       expect(widths.page).toBeLessThanOrEqual(widths.viewport);
+    });
+
+    test('Touch targets on a phone: every control takes taps over at least 40 px', async ({
+      page,
+    }) => {
+      await page.goto('/');
+      await waitForRows(page);
+      await expect(chip(page)).toHaveText('Live');
+      const controls: Record<string, Locator> = {
+        'search box': search(page),
+        'sort select': page.getByRole('combobox', { name: 'Sort stocks' }),
+        'Stats toggle': page.getByRole('button', { name: 'Stats', exact: true }),
+        'Simulated prices label': page.getByRole('button', { name: 'Simulated prices' }),
+      };
+      const options = page.getByRole('group', { name: 'Updates per second' }).getByRole('button');
+      const optionCount = await options.count();
+      expect(optionCount).toBeGreaterThan(0);
+      for (let i = 0; i < optionCount; i++) controls[`rate option ${i}`] = options.nth(i);
+
+      for (const [name, locator] of Object.entries(controls)) {
+        if ((await locator.count()) === 0) continue;
+        await locator.scrollIntoViewIfNeeded();
+        // The tap area is what answers a tap: probe points above and below the center and
+        // count how far up and down the control (or a part of it) is the element hit.
+        const reach = await locator.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          const x = rect.left + rect.width / 2;
+          const hits = (y: number) => {
+            const hit = document.elementFromPoint(x, y);
+            return hit !== null && el.contains(hit);
+          };
+          const centerY = rect.top + rect.height / 2;
+          let up = 0;
+          let down = 0;
+          while (up < 60 && hits(centerY - up - 1)) up++;
+          while (down < 60 && hits(centerY + down + 1)) down++;
+          return up + down + 1;
+        });
+        expect.soft(reach, `${name} tap area height`).toBeGreaterThanOrEqual(40);
+      }
     });
 
     test('a long company name ends with an ellipsis and the card stays 68 px', async ({ page }) => {

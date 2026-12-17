@@ -87,3 +87,34 @@ describe('stocks query', () => {
     unsubscribe();
   });
 });
+
+describe('restored cache is checked', () => {
+  async function restoreWith(data: unknown) {
+    const storage = new MemoryStorage();
+    await save(storage, '0.2.0');
+    const raw = JSON.parse(storage.getItem(CACHE_KEY) as string);
+    raw.clientState.queries[0].state.data = data;
+    storage.setItem(CACHE_KEY, JSON.stringify(raw));
+    const client = createQueryClient();
+    await persistQueryClientRestore({
+      queryClient: client,
+      ...createPersistOptions(storage as unknown as Storage, '0.2.0'),
+    });
+    return client.getQueryData(STOCKS_KEY);
+  }
+
+  it('Damaged cache entry: drops the null entry and keeps the rest', async () => {
+    const list = Array.from({ length: 150 }, (_, i) => ({
+      symbol: `S${i}`,
+      name: 'N',
+      sector: 'Technology',
+    }));
+    const data = (await restoreWith([...list, null])) as unknown[];
+    expect(data).toHaveLength(150);
+  });
+
+  it('Unreadable cache: a list that is not an array is ignored', async () => {
+    expect(await restoreWith({ not: 'an array' })).toBeUndefined();
+    expect(await restoreWith('text')).toBeUndefined();
+  });
+});

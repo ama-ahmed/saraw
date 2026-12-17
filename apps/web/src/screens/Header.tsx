@@ -44,7 +44,9 @@ export function SimulatedPricesBadge() {
           aria-describedby="simulated-prices-description"
           className={cn(
             badgeVariants({ variant: 'outline' }),
-            'h-7 gap-1.5 bg-card px-3 text-[13px] font-semibold',
+            'relative h-7 gap-1.5 overflow-visible bg-card px-3 text-[13px] font-semibold',
+            // 40 px tap area on a phone; the visible chip stays 28 px
+            'after:absolute after:inset-x-0 after:-inset-y-[7px] after:content-[""] sm:after:hidden',
           )}
         >
           <InfoIcon aria-hidden="true" />

@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
+import Fastify from 'fastify';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../app.ts';
 import { buildUniverse, parseStockCount } from '../market/universe.ts';
 import { SYMBOL_PATTERN } from '../protocol/index.ts';
 import { TestClient } from '../socket/test-client.ts';
 import { parseCorsOrigin } from './cors.ts';
-import { matchesEtag } from './routes.ts';
+import { matchesEtag, registerRest } from './routes.ts';
 
 function example(name: string): unknown {
   const url = new URL(`../../../../docs/api/examples/rest/${name}`, import.meta.url);
@@ -259,6 +260,46 @@ describe('REST errors', () => {
     expect(body.code).toBe('internal_error');
     expect(typeof body.message).toBe('string');
     expect(res.body).not.toMatch(/boom|secret|\bat .*\.ts|stack/);
+    await app.close();
+  });
+
+  it('answers a malformed URL with bad_request, matching its example and with CORS headers', async () => {
+    const origin = 'https://app.example.com';
+    const app = buildApp({ corsOrigin: origin });
+    const res = await app.inject({ method: 'GET', url: '/api/%zz', headers: { origin } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual(example('error-bad-request.json'));
+    expect(shapeOf(res.json())).toEqual(shapeOf(example('error-bad-request.json')));
+    expect(res.headers['access-control-allow-origin']).toBe(origin);
+    expect(res.headers.vary).toMatch(/Origin/);
+    await app.close();
+  });
+
+  it('answers an unreadable body on an existing endpoint with bad_request', async () => {
+    // No endpoint takes a body today, so a test-only POST route stands in for one.
+    const app = Fastify({ logger: false });
+    registerRest(app, { catalog: () => [] });
+    app.post('/api/echo', async () => ({ ok: true }));
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/echo',
+      headers: { 'content-type': 'application/json' },
+      payload: '{bad',
+    });
+    expect(res.statusCode).toBe(400);
+    expect(Object.keys(res.json()).sort()).toEqual(['code', 'message']);
+    expect(res.json<{ code: string }>().code).toBe('bad_request');
+    await app.close();
+  });
+
+  it('matches the internal_error example', async () => {
+    const app = buildApp({
+      catalog: () => {
+        throw new Error('boom');
+      },
+    });
+    const res = await app.inject({ method: 'GET', url: '/api/stocks' });
+    expect(res.json()).toEqual(example('error-internal-error.json'));
     await app.close();
   });
 

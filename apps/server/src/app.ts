@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { Simulator, type SimulatorOptions } from './market/simulator.ts';
 import { buildUniverse, type Stock } from './market/universe.ts';
-import { registerRest } from './rest/routes.ts';
+import { frameworkError, registerRest } from './rest/routes.ts';
 import { registerPriceSocket } from './socket/route.ts';
 
 export interface AppOptions {
@@ -16,7 +16,11 @@ export interface AppOptions {
 }
 
 export function buildApp(options: AppOptions = {}): FastifyInstance {
-  const app = Fastify({ logger: false });
+  const app = Fastify({
+    logger: false,
+    frameworkErrors: (error, request, reply) =>
+      frameworkError(error, request, reply, options.corsOrigin),
+  });
   const universe = options.universe ?? buildUniverse();
   const simulator = new Simulator(universe, options.simulator);
 

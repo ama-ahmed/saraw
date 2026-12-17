@@ -35,6 +35,31 @@ function sendError(reply: FastifyReply, status: number, error: RestError): Fasti
   return reply.code(status).header('content-type', JSON_TYPE).send(JSON.stringify(error));
 }
 
+/**
+ * Errors Fastify finds before it matches a route (a path that cannot be decoded). Under `/api`
+ * they get the documented `bad_request` body and the CORS headers; elsewhere the default answer.
+ */
+export function frameworkError(
+  error: Error,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  corsOrigin: string | undefined,
+): FastifyReply {
+  if (!isApiPath(request.url)) {
+    return reply.code(400).send({ error: 'Bad Request', message: error.message, statusCode: 400 });
+  }
+  if (corsOrigin !== undefined) {
+    reply.header('vary', 'Origin');
+    if (request.headers.origin === corsOrigin) {
+      reply.header('access-control-allow-origin', corsOrigin);
+    }
+  }
+  return sendError(reply, 400, {
+    code: 'bad_request',
+    message: `Cannot read the request: the path ${pathOf(request.url)} is not a valid URL`,
+  });
+}
+
 /** REST routes under `/api` (called on the root instance, so hooks and handlers apply to all): the stock list, CORS headers and the documented errors. */
 export function registerRest(app: FastifyInstance, options: RestOptions): void {
   const { corsOrigin } = options;
@@ -102,6 +127,13 @@ export function registerRest(app: FastifyInstance, options: RestOptions): void {
       return sendError(reply, 404, {
         code: 'not_found',
         message: `No endpoint for ${request.method} ${pathOf(request.url)}`,
+      });
+    }
+    if (status < 500) {
+      // A body that cannot be parsed on an endpoint that exists.
+      return sendError(reply, 400, {
+        code: 'bad_request',
+        message: 'Cannot read the request: its body could not be parsed',
       });
     }
     return sendError(reply, 500, {

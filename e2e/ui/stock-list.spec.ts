@@ -82,11 +82,15 @@ mkdirSync(SCREENS, { recursive: true });
 
 for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
   test.describe(`stock list screens at ${viewport.width} x ${viewport.height}`, () => {
-    test.use({ viewport });
+    test.use({ viewport, reducedMotion: 'reduce' });
 
     for (const [state, setup] of Object.entries(STATES)) {
       test(`@ui ${state}-${viewportName}: screenshot and axe`, async ({ page, context }, info) => {
         const finish = await setup(page, context);
+        // Wait for running animations and transitions, so the shot shows the state at rest.
+        await expect
+          .poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 5000 })
+          .toBe(0);
 
         await page.screenshot({ path: `${SCREENS}${state}-${viewportName}.png` });
 
