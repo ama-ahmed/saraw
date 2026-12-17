@@ -557,4 +557,49 @@ describe('A long watchlist', () => {
     const subscribes = FakeSocket.last.sent.filter((m) => m.type === 'subscribe');
     expect(subscribes).toEqual([{ type: 'subscribe', symbols: expected }]);
   });
+
+  it('switching to Watchlist: within 150 ms exactly the saved symbols are subscribed', async () => {
+    const list = makeStocks(151).map((s, i) =>
+      i === 70
+        ? { ...s, symbol: 'MSFT', name: 'Microsoft Corporation' }
+        : i === 150
+          ? { ...s, symbol: 'ZTS', name: 'Zoetis Inc.' }
+          : s,
+    );
+    window.history.replaceState(null, '', '/');
+    h.cleanup();
+    h = createHarness({
+      storage: memoryStorage({
+        [WATCHLIST_KEY]: JSON.stringify({ symbols: ['AAPL', 'MSFT', 'ZTS'] }),
+      }),
+    });
+    fetchMock.mockImplementation(async () => jsonResponse({ stocks: list }));
+    act(() => FakeSocket.last.hello());
+    await h.render(<Markets />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600);
+    });
+    const subscribed = () => {
+      const set = new Set<string>();
+      for (const m of FakeSocket.last.sent) {
+        for (const symbol of (m.symbols as string[] | undefined) ?? []) {
+          if (m.type === 'subscribe') set.add(symbol);
+          if (m.type === 'unsubscribe') set.delete(symbol);
+        }
+      }
+      return set;
+    };
+    expect(subscribed().size).toBe(24);
+    const sentBefore = FakeSocket.last.sent.length;
+
+    click(tab('Watchlist'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+
+    expect([...subscribed()].sort()).toEqual(['AAPL', 'MSFT', 'ZTS']);
+    const after = FakeSocket.last.sent.slice(sentBefore);
+    expect(after.some((m) => m.type === 'unsubscribe')).toBe(true);
+    expect(after.some((m) => m.type === 'subscribe')).toBe(true);
+  });
 });

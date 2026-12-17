@@ -27,7 +27,7 @@ export function ViewSwitch({
       onValueChange={(value) => {
         if (value === 'all' || value === 'watchlist') onChange(value);
       }}
-      className="mb-3"
+      className="mb-3 mt-2"
     >
       <TabsList
         aria-label="Stocks to show"

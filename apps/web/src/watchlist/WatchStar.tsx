@@ -22,7 +22,7 @@ export const WatchStar = memo(function WatchStar({ symbol }: { symbol: string })
         }
         toggle(symbol);
       }}
-      className="relative z-[1] inline-flex size-10 shrink-0 items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+      className="relative z-[1] inline-flex size-10 shrink-0 items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
     >
       <StarIcon
         aria-hidden="true"
