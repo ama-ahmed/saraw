@@ -604,3 +604,116 @@ lists was repo-relative.
   - ui-reviewer suggested a visible header over the star column and a star nearer the title on
     the stock page; both are as designed (the header has a hidden label).
 - Merged into `main` (`--no-ff`) after the user's go-ahead in this session.
+
+### Session 6: feature 5, hardening, and the final docs (2026-12-17 to 2026-12-18)
+
+OpenSpec change `hardening`, archived as `openspec/changes/archive/2026-12-18-hardening/`.
+Branch `feat/hardening`. Run by a session started from the orchestrator session. The last
+feature: make the promise of 0011 (two apps deployed separately) true and tested, close the
+faults from the run logs that a user can see, then write the final README.
+
+**What was built.**
+- Server: a production build with `tsc` (`apps/server/dist`, `start` = `node dist/index.js`, no
+  `tsx` at runtime); all four settings checked before start, with one message listing every
+  problem and exit 1; a failed `listen` as one line; graceful shutdown on `SIGTERM`/`SIGINT`
+  (every socket closed with 1001, sockets still open 2 s later dropped, a 5 s cap); a symbol over
+  100 characters answered "No stock with the symbol …" (0019).
+- Web: the build stops on an unusable `VITE_API_URL`; a last-resort "Something went wrong"
+  screen for render errors outside the list and the chart; a phone card's name no longer narrows
+  when its price arrives; a visible outline on the empty states (`line-outline`, 3.3:1); the
+  range tabs change only `range=` in the address; the TradingView credit shows only with the
+  chart, with its height kept while the chart loads.
+- Tests: `pnpm e2e:smoke`, the built server under `node` on 8280 and the built web app served
+  as plain files on 5280 and 5281, checking two origins, deep links, a refused origin and a
+  reconnect after a server restart; the e2e config runs the server from source.
+- Contract (additions, version 1): close code 1001 on shutdown, the rules for `PORT`, `HOST` and
+  `VITE_API_URL`, the 16 KB request size limit (431).
+- Hygiene: `.claude/worktrees/` in `.gitignore`.
+
+Tests: 607 unit, component and contract tests (was 537); 185 Playwright tests in `pnpm e2e`
+(was 171, one skipped on macOS); 6 smoke tests. Specs: `deployment` (new, 5 requirements);
+`navigation`, `stock-list`, `stock-detail` and `price-history` gain 6 requirements; 4 are
+qualified by the request size limit. Decision 0019.
+
+**Gates.**
+
+| Gate | What the user approved |
+|---|---|
+| Proposal | Scope and five decisions: `tsc` build; 1001 and a 5 s cap; the smoke test as its own command; one last-resort boundary; the "Live" chip left as it is (it shows the socket's state) |
+| Contract | `socket.md` 1001, the settings table, decision 0019; no package |
+| Run report | "Fix as recommended": drop silent sockets 2 s after the close; document the 431 limit; ten review nits |
+| 431 | "Qualify the rules": the sentences and requirements that say "every" hold for any request within the 16 KB limit; no code for the 431 |
+| Archive | Part of "fix as recommended"; specs synced, archived 2026-12-18 |
+
+**Runs.**
+
+| Run | Agents | Result |
+|---|---|---|
+| `build-feature` (`wf_e6c40f17-02a`, both sides) | backend ∥ frontend, test-engineer, then `evaluate-optimize` | 20 agents, about 21 min, 1.4M tokens. Every task built except 4.4 (below). Round 1 (code, contract, test, ui reviewers): 3 blocking, fixed. Round 2 (code, contract, test): clean. 2 needs-decision, 26 nits |
+| Fix pass (subagents) | contract-agent, then backend ∥ frontend, then test-engineer, then code-reviewer | contract-agent (rest.md 431, socket.md 2 s drop, specs), then backend ∥ frontend (2 s drop; boundary resets before render; credit height; trimmed `VITE_API_URL`), then test-engineer (10 test nits). code-reviewer (Opus) on the fix commit: 1 blocking (the smoke build test never ran the root `build`), 3 nits, all fixed. Then contract-agent qualified 4 requirements and 5 `rest.md` sentences by the request size limit |
+
+**Measured** (0009, 0019):
+
+- First JavaScript download 188.6 KB gzipped (was 188.2 KB; budget 200 KB); chart chunk 55.0 KB.
+- Stress run, 5,000 stocks at 60 updates a second: frame work p50 2.1 ms, p95 3.6 ms, max
+  4.8 ms, 0 long animation frames, 55 messages a second.
+- `pnpm e2e:smoke`: 6 of 6 in 7.2 s, built server under `node`, web app as plain files.
+
+**What the loop did not catch, and what did.**
+- *A symbol over 1,000 characters got 400, not 404.* Raising Fastify's `maxParamLength` to
+  1,000 moved the edge instead of removing it. test-reviewer found it in round 1.
+- *A symbol over 16 KB gets 431 from Node itself*, before Fastify runs. contract-agent found it
+  by sending one to the running test server; documented, not coded around.
+- *A client whose network vanished held the shutdown open* until the 5 s cap, so a routine deploy
+  would exit 1. code-reviewer found it by reading `ws`'s close logic; the user chose to drop
+  silent sockets after 2 s.
+- *The root-build test ran the web build inside `pnpm test`*, written to cover "One build
+  command for both apps"; a `VITE_API_URL` in the developer's shell would have failed
+  `pnpm check`. Moved to the smoke suite.
+- *The process test for "new sockets refused during shutdown"* connected after the process had
+  already exited, so it would have passed with the feature broken. Rewritten to hold the
+  shutdown open.
+
+**Course corrections worth noting.**
+- The flaky phone `@ui` loading screenshot did not fail in 30 runs (idle, under CPU load, after
+  the edit). Its waits went from 5 to 15 s; the cause is not confirmed. The server's "expected
+  snapshot" flake had a clear cause (a heartbeat between two messages read by position) and was
+  fixed. Task 4.4 was closed with that note.
+- Spec texts changed after the proposal gate, each checked against its spec and `docs/api`:
+  - "The not-found message names the stock" now says "for any request the server can read";
+    the 404 tests ran 10 of 10.
+  - "Graceful shutdown" gained the 2 s drop and the scenario "A client that does not answer
+    the close"; the shutdown process tests ran 10 of 10.
+  - contract-agent's conflict check found that Node's 431 (no `code`, no CORS headers) broke
+    three main-spec requirements that say "every". The user chose to qualify them, so
+    "Range and symbol are checked", "Cross-origin access", "REST errors use the documented
+    shape" and "REST errors follow one order" now hold "for any request within the request size
+    limit" (MODIFIED in the change). `rest.test.ts` ran 10 of 10, the CORS start tests 10 of
+    10, and the two cross-origin smoke tests 20 of 20.
+- An independent code review of the fix commit found that the moved build test only checked
+  that a root `build` script existed. It now checks that the root `build` is `pnpm -r build`.
+  The error-boundary test was made to fail on the old code (checked by swapping it back in).
+- One `chartCredit.test.tsx` run failed while frontend-agent was still editing that file during
+  backend-agent's `pnpm check`; it then passed 10 of 10.
+- The root `e2e:smoke` script and the `.gitignore` line were added by the orchestrator, since no
+  builder owns root files.
+- One `hardening.spec.ts` test failed twice in about 6 review runs with a Playwright artifact
+  `ENOENT`, not an assertion; it passed in every later run. Most likely two Playwright runs
+  sharing `test-results/artifacts` during the review.
+- The servers on 5173 and 8080 kept their process ids through every run.
+
+**Docs.** The README was rewritten for a reviewer who has never seen the project: what the
+app does with three screenshots (`docs/screens/`, copied from the `@ui` run), quick start,
+every script, settings, deploying each app on its own, tests, an architecture diagram, the
+decisions, the measured numbers (hand FPS marked pending), the AI setup with what went wrong,
+and the limits. Brought up to date: `CLAUDE.md` (build, the e2e commands and their ports), the
+`e2e-testing` skill and ui-reviewer (they still named `pnpm exec playwright test`, which has no
+config at the root, and ports 8080 and 5173), decisions 0009 and 0019 (evidence), and a root
+`e2e:install` script. A fresh clone of the branch was then set up by following the README.
+
+**Follow-ups.**
+- The user measures FPS by hand on the 120 Hz Mac and records it in 0009 (still open).
+- Whether to add exported planning transcripts to `docs/ai-sessions/` after a privacy review.
+- Left as nits: "Live" on the list-error screen (as for loading, the chip shows the socket); the
+  search and stats controls stay on the list-error screen; `range=1W&range=1M` falls back to 1D
+  (older than this change); the e2e focus check accepts any box-shadow.

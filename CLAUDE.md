@@ -16,7 +16,12 @@ detail page with a history chart, and a watchlist. Prices are simulated.
 ## Commands
 
 - `pnpm dev` runs server (8080) and web (5173). `pnpm check` runs lint, the app boundary
-  check (no app imports another app), typecheck and tests.
+  check (no app imports another app), typecheck and tests. `pnpm build` builds both apps; the
+  server's `dist/` runs with plain `node` (`pnpm --filter @app/server start`).
+- `pnpm e2e` (end-to-end and `@ui`), `pnpm e2e:perf` and `pnpm e2e:smoke` (the built apps on
+  two origins) start their own servers on 8180/8181/5180/5181 and 8280/5280/5281. Never start
+  anything on 8080 or 5173: the user's `pnpm dev` may hold them. `pnpm e2e:install` puts
+  Chromium in `node_modules`.
 - `pnpm -s openspec <args>` runs the OpenSpec CLI. The skills say `openspec ...`; always use
   this form instead, because the CLI is a local dev dependency, not a global one.
 - `pnpm --filter @app/web exec shadcn <args>` runs the shadcn CLI (pinned). Never `shadcn@latest`.

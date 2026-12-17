@@ -36,4 +36,8 @@ After the watchlist (2026-12-17): first download 188.2 KB gzipped (188,180 B); s
 the star column: frame work p50 2.5 to 3.1 ms, p95 4.0 to 4.7 ms, max 4.8 to 5.3 ms, 0 long
 animation frames, 54 messages a second.
 
+After hardening, the final build (2026-12-18): first download 188.6 KB gzipped (188,626 B),
+chart chunk 55.0 KB; stress run: frame work p50 2.1 ms, p95 3.6 ms, max 4.8 ms, 0 long
+animation frames, 55 messages a second, 101 rows updated a second.
+
 Hand-measured FPS on the user's 120 Hz Mac (target 110+): to be filled in.

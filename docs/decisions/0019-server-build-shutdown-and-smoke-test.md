@@ -54,8 +54,15 @@ The web app needs no change for 1001: it already reconnects after any close but 
   --rootDir src --rewriteRelativeImportExtensions` (with an `--outDir`) wrote `.js` files whose
   relative imports end in `.js`. It also wrote the `*.test.ts` files, hence the exclusions of
   `**/*.test.ts` and `src/socket/test-client.ts`.
-- Smoke results (`pnpm e2e:smoke`, run time, the process seen on 8280, the close code seen by
-  clients): to be filled in after the build.
+- Smoke results, final build (2026-12-18): `pnpm e2e:smoke` passed 6 of 6 in 7.2 s, with the
+  built server under `node` on 8280 and the built web app as plain files on 5280 and 5281:
+  the list, Live and moving prices across origins; a deep link to `/stocks/AAPL?range=1W`
+  drawing its chart; the origin 5281 refused; a page reconnecting after the server restarts;
+  and the root build command writing both apps. The two cross-origin tests passed 20 of 20.
+- Shutdown, `apps/server/src/process.test.ts` on the real entry: two subscribed clients get
+  1001 and `server shutting down`, and the process exits 0; a client that never answers the
+  close is dropped and the process still exits 0 within 5 s; a socket opened during the
+  shutdown gets `503` while the process is alive. 10 of 10 runs.
 - After the run report: a client that never answers the 1001 close held the shutdown open until
   the 5 s cap exited 1, which is why A drops sockets still open 2 s after the close. A symbol
   of about 20,000 characters is answered `431` by Node's HTTP layer (its 16 KB `maxHeaderSize`
