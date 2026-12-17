@@ -42,4 +42,9 @@ agree but costs about 105,000 steps for a 1Y request at 5-minute resolution.
   list.
 
 ## Evidence
-To be measured in the build: generation time for 1Y, response sizes per range.
+Measured 2026-12-17 on the development machine:
+- Computing one history takes 23 to 26 µs for any range (`history()` under tsx, 2,000 runs
+  per range), so computing on each request costs nothing worth caching on the server.
+- Responses for AAPL: 1D 10.4 KB (1.5 KB gzipped), 1W 12.1 KB (2.1 KB), 1M 13.0 KB (2.3 KB),
+  1Y 13.2 KB (2.7 KB). The server does not compress; a host in front of it can.
+- `Cache-Control` per range as in `docs/api/rest.md`: `max-age` 60, 300, 900 and 3600.

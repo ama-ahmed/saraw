@@ -45,5 +45,7 @@ screen (sparklines in the list or watchlist): uPlot or our own SVG for those.
 ## Evidence
 - Sizes from bundlejs (lightweight-charts, uplot) and Bundlephobia (recharts), whole package,
   2026-12-17. License from the library's LICENSE file (Apache-2.0).
-- Measured in the build after install: chart chunk size, first download unchanged; to be
-  filled in.
+- Measured in the build (`e2e/perf/size.spec.ts`, 2026-12-17): the chart chunk
+  `PriceChart-*.js` (Lightweight Charts and our chart component) is 55.0 KB gzipped
+  (55,027 B), loaded only by the stock page. The first download does not hold it: 185.7 KB
+  gzipped of 200 KB, the growth from 176.1 KB being the router and the page itself (0015).

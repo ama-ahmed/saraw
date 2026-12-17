@@ -41,4 +41,7 @@ rendering (see 0001): React Router's framework mode.
 
 ## Evidence
 - Sizes from bundlejs (esbuild, minified, gzipped, whole package), 2026-12-17.
-- Measured in the build after install: to be filled in (first download before and after).
+- Measured in the build (`e2e/perf/size.spec.ts`, 2026-12-17): the first download went from
+  176.1 KB to 185.7 KB gzipped (185,669 B of the 200 KB budget). The 9.6 KB holds wouter, our
+  routing layer, the stock page without its chart, and the shadcn tabs; wouter is at most its
+  5.8 KB package size of that.
