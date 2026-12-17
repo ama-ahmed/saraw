@@ -715,7 +715,22 @@ decisions, the measured numbers (hand FPS marked pending), the AI setup with wha
 and the limits. Brought up to date: `CLAUDE.md` (build, the e2e commands and their ports), the
 `e2e-testing` skill and ui-reviewer (they still named `pnpm exec playwright test`, which has no
 config at the root, and ports 8080 and 5173), decisions 0009 and 0019 (evidence), and a root
-`e2e:install` script. A fresh clone of the branch was then set up by following the README.
+`e2e:install` script.
+
+**Fresh-clone check.** The branch was cloned into a scratch folder and set up by following the
+README, with the Claude-only environment (`PLAYWRIGHT_BROWSERS_PATH`) removed and on other ports
+(`corepack enable` is denied to Claude, so the pnpm 10.20.0 already installed was used):
+`pnpm install`; each app's dev server (health, the list through the dev proxy); `pnpm
+e2e:install` (Chromium into the clone's `node_modules`); `pnpm check` (607 tests); `pnpm build`;
+`pnpm e2e` (184 passed, 1 skipped); `pnpm e2e:perf` (188.6 KB, p95 3.6 ms); `pnpm e2e:smoke`
+(6 of 6). The server deploy steps worked as written: bad settings listed with exit 1, CORS
+headers for the configured origin, and `SIGTERM` to `pnpm start` ending in exit 0. So did the
+web build with `VITE_API_URL`, which also refused `ftp://x`. The README needed no change.
+
+**Privacy check before publishing.** No names, personal paths, emails (other than the
+`you@company.com` placeholder in a vendored skill) or tokens in the 450 tracked files; no
+secret files tracked. Every commit's author and committer is the same personal work address;
+that was reported to the user, and history was not rewritten.
 
 **Follow-ups.**
 - The user measures FPS by hand on the 120 Hz Mac and records it in 0009 (still open).
