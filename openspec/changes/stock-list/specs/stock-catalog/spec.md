@@ -50,6 +50,7 @@ A request whose `If-None-Match` holds the current `ETag` SHALL get status 304 wi
 - **GIVEN** a `GET /api/stocks` response with `ETag` E
 - **WHEN** the client sends `GET /api/stocks` again with `If-None-Match: E`
 - **THEN** the status is 304 and the body is empty
+- **AND** the response carries the same `ETag` E and `Cache-Control: no-cache`
 
 #### Scenario: Stale tag
 - **WHEN** the client sends `GET /api/stocks` with `If-None-Match` holding a tag that is not the
@@ -71,8 +72,9 @@ A request whose `If-None-Match` holds the current `ETag` SHALL get status 304 wi
 - **THEN** the response has `Cache-Control: no-cache`
 
 ### Requirement: Cross-origin access
-When `CORS_ORIGIN` is set, a REST response to a request whose `Origin` header equals it SHALL
-carry `Access-Control-Allow-Origin` with that origin and `Vary: Origin`. Requests from any other
+When `CORS_ORIGIN` is set, every response under `/api` (including `304` and errors) SHALL carry
+`Vary: Origin`, and `Access-Control-Allow-Origin` with that origin when the request's `Origin`
+header equals it. Requests from any other
 origin, and every request while `CORS_ORIGIN` is not set, SHALL get no
 `Access-Control-Allow-Origin` header.
 

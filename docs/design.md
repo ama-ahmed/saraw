@@ -212,7 +212,7 @@ Updates per second               [1|10|30|60]
   order. Desktop: the Symbol and Sector header buttons; clicking the active one reverses it.
   Phone: a select with "Symbol, A to Z", "Symbol, Z to A", "Sector, A to Z", "Sector, Z to A".
   Default: symbol A to Z. Company names are found with search rather than sorted.
-- **Updates per second.** A segmented control (radio group) with 1, 10, 30 and 60. The selected
+- **Updates per second.** A segmented control (a toggle group with one pressed button) with 1, 10, 30 and 60. The selected
   option is the rate this connection asked for; it starts at the server's default (10).
 - **Stats.** A toggle button that shows a small dark panel fixed to the bottom right (a full-width
   strip on phone) with frames per second, socket messages per second and rows updated per
@@ -279,7 +279,7 @@ up without overrides:
 
 Extra variables for this app: `--gain`, `--gain-tint`, `--loss`, `--loss-tint`, `--warn`,
 `--warn-tint`, and one tint/letter pair per sector. shadcn components used on this screen:
-`Input`, `Button`, `ToggleGroup` (updates per second), `Select` (phone sort), `Badge` (chips),
+`Input`, `Button`, `ToggleGroup` (updates per second), `NativeSelect` (phone sort: the OS picker), `Badge` (chips),
 `Skeleton`, `Alert` (banners), `Tooltip` (simulated prices), `Table`.
 
 ## Not in this design yet

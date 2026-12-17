@@ -229,20 +229,47 @@ subscriptions (decision 6).
 
 ## Packages
 
-Names and versions are confirmed by contract-agent against the registry at the contract step;
-nothing is installed before the user approves.
+Confirmed by contract-agent against the npm registry on 2026-12-17 (`pnpm view`, read only);
+nothing is installed before the user approves. Ranges are the latest published versions.
 
-| Workspace | Package | Kind | Why |
-|---|---|---|---|
-| `apps/web` | `@tanstack/react-virtual` | dependency | Renders only the rows in view (0004) |
-| `apps/web` | `@tanstack/react-query` | dependency | The stock list cache (0008) |
-| `apps/web` | `@tanstack/react-query-persist-client` | dependency | Persists that cache with a buster, a max age and a whitelist |
-| `apps/web` | `@tanstack/query-sync-storage-persister` | dependency | `localStorage` storage for the persister |
-| `apps/web` | `tailwindcss`, `@tailwindcss/vite` | dev dependency | Styling; required by shadcn/ui |
-| `apps/web` | the shadcn/ui runtime (expected: `@base-ui/react`, `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react`, `tw-animate-css`) | dependency | Whatever `shadcn init` and `shadcn add` install for the components in decision 4; contract-agent lists the exact set |
-| repository root | `@playwright/test` | dev dependency | End-to-end, screenshot and performance specs |
-| repository root | `@axe-core/playwright` | dev dependency | Accessibility checks inside the `@ui` specs |
-| `apps/server` | none | | |
+| Workspace | Package | Kind | Range | Why |
+|---|---|---|---|---|
+| `apps/web` | `@tanstack/react-virtual` | dependency | `^3.15.3` | `useWindowVirtualizer`: renders only the rows in view (0004). Peer `react` up to `^19.0.0` |
+| `apps/web` | `@tanstack/react-query` | dependency | `^5.108.7` | The stock list cache (0008). Peer `react ^18 \|\| ^19` |
+| `apps/web` | `@tanstack/react-query-persist-client` | dependency | `^5.108.7` | `PersistQueryClientProvider`: `maxAge`, `buster`, the `['stocks']` whitelist (`dehydrateOptions.shouldDehydrateQuery`) and `onSuccess` for the one invalidation after the restore. Peer `@tanstack/react-query ^5.108.7`: install both at the same version |
+| `apps/web` | `@tanstack/query-async-storage-persister` | dependency | `^5.108.7` | `createAsyncStoragePersister({ storage: window.localStorage })`. Replaces `@tanstack/query-sync-storage-persister`, which the TanStack docs mark as deprecated and to be removed in the next major version (npm has no deprecation flag on it). Its storage type takes synchronous storages such as `localStorage` (`getItem` returns a value or a promise) |
+| `apps/web` | `tailwindcss` | dev dependency | `^4.3.5` | Styling; required by shadcn/ui. Compiled at build time |
+| `apps/web` | `@tailwindcss/vite` | dev dependency | `^4.3.5` | Tailwind's Vite plugin. Peer `vite ^5.2.0 \|\| ^6 \|\| ^7 \|\| ^8`, so Vite 8 is supported |
+| `apps/web` | `@base-ui/react` | dependency | `^1.9.0` | Installed by `shadcn init` (base `base`). Primitives under `button`, `input` (in `input-group`), `toggle`, `toggle-group`, `badge`, `tooltip`. Peer `react` up to `^19`; `date-fns` peers are optional |
+| `apps/web` | `class-variance-authority` | dependency | `^0.7.1` | Installed by `shadcn init`. Variants in `button`, `toggle`, `toggle-group`, `badge`, `alert`, `empty`, `input-group`; brings `clsx` |
+| `apps/web` | `cn` | dependency | `^0.5.2` | Installed by `shadcn init` (`utils` item): the `cn()` class merger used by every component. shadcn's replacement for `clsx` plus `tailwind-merge` (published by shadcn, repository `shadcn-ui/cn`, MIT, no dependencies), so those two are not installed directly |
+| `apps/web` | `lucide-react` | dependency | `^1.94.0` | Installed by `shadcn init` (the preset's icon library): the chevron in `native-select`, the up and down icons |
+| `apps/web` | `tw-animate-css` | dependency | `^1.5.0` | Installed by `shadcn init`: animation classes the components use (tooltip open and close), imported in the CSS |
+| `apps/web` | `shadcn` | dev dependency, already there | `^4.24.1` (unchanged) | The CSS imports `shadcn/tailwind.css` after init. Init asks for `shadcn@latest`, which today is 4.24.1, the pinned version; keep the existing dev dependency and range |
+| repository root | `@playwright/test` | dev dependency | `^1.66.0` | End-to-end, screenshot and performance specs. Brings `playwright` and `playwright-core` 1.66.0; Chromium for 1.66 comes from `pnpm exec playwright install chromium` |
+| repository root | `@axe-core/playwright` | dev dependency | `^4.14.1` | Accessibility checks in the `@ui` specs. Versioned with `axe-core` (4.14), not with Playwright: peer `playwright-core >= 1.0.0`, built and tested against `@playwright/test ^1.60` and `playwright-core ^1.63`, so it matches 1.66. pnpm 10 resolves the peer to the `playwright-core` 1.66.0 that `@playwright/test` brings. Needs Node 22.12 or later (the repository requires 22.20) |
+| `apps/server` | none | | | |
+
+How the shadcn set was found: `shadcn view` (pinned 4.24.1, read only) on the registry item
+`shadcn init` fetches for base `base` and the default preset (`nova`), and on each `base-nova`
+component item, plus the CLI source for how it installs them. Init's item lists `shadcn@latest`,
+`class-variance-authority`, `cn`, `tw-animate-css`, `@base-ui/react` and `lucide-react`; the ten
+components and the items they pull in (`input`, `textarea`, `toggle`) need only `cn` and import
+nothing beyond that set and `react`. Not confirmed by a dry run: `shadcn add --dry-run` needs a
+`components.json`, and `init` has no dry run.
+
+Not wanted, and installed by init anyway: every preset sets a web font (`nova`: Geist), and init
+adds `@fontsource-variable/geist` with an `@import` and a `--font-sans` override in the CSS.
+The CLI has no "no font" choice (`font` must be one of 26 web fonts). The design uses the system
+font, so remove that package, its import and the override right after init.
+
+Install order for the orchestrator: the TanStack packages; `tailwindcss` and `@tailwindcss/vite`
+(init needs Tailwind and the `@/*` path alias in place first); `shadcn init`, then
+`shadcn add` for the ten components; the root dev dependencies with `pnpm add -Dw`. Afterwards,
+check that `apps/web/package.json` still has `shadcn` as a dev dependency at `^4.24.1`.
+Brought in by these and not listed in `package.json`: `@tanstack/query-core`,
+`@tanstack/query-persist-client-core`, `@tanstack/virtual-core`, `clsx`, `@floating-ui/react-dom`,
+`playwright`, `playwright-core`, `axe-core`.
 
 ## Risks / Trade-offs
 
