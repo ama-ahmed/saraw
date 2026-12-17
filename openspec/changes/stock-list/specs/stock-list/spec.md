@@ -62,7 +62,7 @@ request. The header and toolbar SHALL keep working.
 The list SHALL be kept in the browser's local storage for 24 hours, tied to the app's version,
 and shown at once on the next visit while it is fetched again in the background. A cached list
 SHALL pass the same checks as a fetched one when it is loaded back, and one that cannot be read
-SHALL be ignored. The page SHALL work when the browser refuses access to storage. Live prices
+or holds no valid stock SHALL be ignored. The page SHALL work when the browser refuses access to storage. Live prices
 SHALL never be stored.
 
 #### Scenario: Second visit while offline
@@ -92,6 +92,11 @@ SHALL never be stored.
 - **GIVEN** a cached value from this app version whose list is not an array
 - **WHEN** the page opens and `GET /api/stocks` takes 2 seconds to answer
 - **THEN** placeholder rows are shown until the response arrives, and then the stock rows
+
+#### Scenario: Cache with no valid stock
+- **GIVEN** a cached list from this app version that is empty, or whose entries are all invalid
+- **WHEN** the page opens and `GET /api/stocks` takes 2 seconds to answer
+- **THEN** placeholder rows are shown until the response arrives, not "No stocks to show"
 
 #### Scenario: Storage blocked
 - **GIVEN** the browser throws on every access to `localStorage` and `sessionStorage`
@@ -184,7 +189,8 @@ of changes sends its first and its last state.
 - **WHEN** the user scrolls continuously for 1 second across hundreds of rows
 - **THEN** subscription messages for the list are sent at most once per 150 ms
 - **AND** within 150 ms after scrolling stops, the symbols subscribed for the list include every
-  visible row and lie within one screen of rows above and below them
+  visible row and number at most three screens of rows (the window keeps its place while the
+  visible rows stay inside it, so it can reach up to two screens past them on one side)
 
 #### Scenario: Search narrows the subscriptions
 - **GIVEN** the first 24 rows are subscribed

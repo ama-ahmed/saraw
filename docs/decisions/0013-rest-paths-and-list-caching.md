@@ -41,6 +41,12 @@ fetch after the change was noticed.
   accept several origins: switch to `@fastify/cors`.
 - The list grows past a few thousand rows in production: add response compression (a
   deployment concern today) and consider paging.
+- The first endpoint with a path parameter or a body (the price history in the stock detail
+  feature): settle how client errors map under `/api` before it lands. Today the server turns
+  every client error on an existing endpoint into `bad_request` ("body could not be parsed"),
+  including 413, 415 and any 4xx a handler throws, and describes every framework error as an
+  invalid URL (also a too-long path parameter). No request reaches either today. Left on
+  purpose after the stock list's review (user decision, 2026-12-17).
 
 ## Evidence
 - Size of the list: about 300 KB of JSON at 5,000 stocks, uncompressed; 151 stocks about
