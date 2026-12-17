@@ -23,6 +23,7 @@ How the web app builds a REST address, here for `GET /api/stocks`:
 | [`GET /health`](#get-health) | Is the server up? Not called by the web app | [`rest/get-health.json`](examples/rest/get-health.json) |
 | [`GET /api/stocks`](#get-apistocks) | Every stock the server offers: symbol, company name, sector | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
 | any other path under `/api` | No endpoint: an [error](#errors) | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| a path under `/api` that cannot be decoded, for example `GET /api/%zz` | A request the server cannot read: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 
 Responses are JSON (`Content-Type: application/json; charset=utf-8`), except a `304`, which
 has no body. Only the methods listed here are part of the contract. Paths outside `/api` other
@@ -117,8 +118,9 @@ every response under `/api`, including `304` and errors:
 
 ## Errors
 
-Every error response under `/api` is a JSON object with these fields. Example (a `not_found`
-error): [`examples/rest/error-not-found.json`](examples/rest/error-not-found.json).
+Every error response under `/api` is a JSON object with these fields. Each code has its own
+example, linked from the [error codes](#error-codes) table. Error responses carry the
+[CORS headers](#cross-origin-requests) like any other response under `/api`.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -127,10 +129,16 @@ error): [`examples/rest/error-not-found.json`](examples/rest/error-not-found.jso
 
 ### Error codes
 
-| `code` | Status | Sent when |
-|---|---|---|
-| `not_found` | 404 | No endpoint for this method and path under `/api`, for example `GET /api/nope` |
-| `internal_error` | 500 | An unexpected failure while answering, for example building the stock list threw. The body says nothing about the cause |
+| `code` | Status | Sent when | Example |
+|---|---|---|---|
+| `bad_request` | 400 | The server cannot read the request: its path under `/api` cannot be decoded (a `%` not followed by two hexadecimal digits, for example `GET /api/%zz`), or it has a body that cannot be parsed on an endpoint that exists for its method and path. No endpoint takes a body today | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
+| `not_found` | 404 | The request can be read, but there is no endpoint for this method and path under `/api`, for example `GET /api/nope`, or `OPTIONS /api/stocks`. Any other client error on a request with no endpoint (a body that cannot be parsed, too large, of an unknown media type) is also `not_found`: the missing endpoint is the answer | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| `internal_error` | 500 | An unexpected failure while answering, for example building the stock list threw. The body says nothing about the cause | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
+
+The server decides in this order: a path that cannot be decoded is `bad_request` (it cannot be
+matched to an endpoint); then a method and path with no endpoint is `not_found`; then a body
+that cannot be parsed is `bad_request`. No REST error code adds fields to `code` and `message`
+today.
 
 Within version 1 the server may add codes. A client that does not know a code goes by the
 HTTP status. Clients must not depend on an error body at all: a proxy in front of the server

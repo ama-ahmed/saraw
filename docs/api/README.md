@@ -40,7 +40,10 @@ There is no shared code, so the compiler cannot catch a mismatch. Three checks d
      its tests.
    - **Server:** its tests check that what it really sends (each socket message, each
      endpoint's response, each REST error body) has the same fields and types as the example
-     for it, and that every client example passes its own validation.
+     for it, and that every client example passes its own validation. For REST errors that
+     means every `examples/rest/error-*.json` file: a test makes the server send that code
+     (for `internal_error`, by making the handler fail) and compares the body with the
+     example, with no field missing and none added.
    - **Types come from the document, not from the example's literal.** A field documented as
      `integer` must be a whole number. A field documented as `number` may hold any number,
      including a whole one: a price of `412` matches the example's `412.1`.
@@ -102,7 +105,8 @@ check REST responses for CORS, but not WebSockets.
 examples/rest/<method>-<path>.json        a response, path slashes as dashes:
                                           get-health.json, get-api-stocks.json
 examples/rest/error-<code>.json           a REST error body, underscores as dashes:
-                                          error-not-found.json
+                                          error-bad-request.json, error-not-found.json,
+                                          error-internal-error.json
 examples/socket/client/<type>.json        what the web app sends
 examples/socket/server/<type>.json        what the server sends
 ```
