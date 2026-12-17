@@ -21,7 +21,7 @@ How this app was built with Claude Code, and a log of every run.
 1. Spec (OpenSpec proposal) ................................ user approves   [orchestrator, Opus]
 2. Contract (docs/api) + list of new packages ............... user approves   [contract-agent, Opus]
    ── one workflow run: build-feature ───────────────────────────────────────────
-3. Build: backend-agent ∥ frontend-agent                                     [Sonnet]
+3. Build: backend-agent ∥ frontend-agent, then test-engineer (Tests tasks)   [Sonnet]
 4. evaluate-optimize (up to 4 rounds)
      evaluate: scripted checks [Haiku] + routed reviewers [Opus/Sonnet] + spec check [Opus] + scenario-to-test check [Sonnet]
      optimize: each blocking finding → the agent that owns that code
