@@ -43,5 +43,9 @@ If the list stops being virtualized, or if another screen needs the same pattern
 moves into the market layer).
 
 ## Evidence
-To be measured with the `@perf` spec: subscription messages per second during the 5 s scroll
-phase at 5,000 rows.
+- First view at 1280 x 800: 10 rows on screen, one `subscribe` with rows 0 to 19
+  (`e2e/stock-list.spec.ts`, exact check). The first build subscribed 0 to 27, because it
+  counted rows under the header and decided before the list's offset was measured; both fixed.
+- Fast scrolling over a 5,000-row list: subscription changes at least 125 ms apart, timed
+  inside the page when each message is sent; after the stop, every visible row is subscribed
+  and the window holds at most three screens of rows. Passed 30 runs in a row (2026-12-17).

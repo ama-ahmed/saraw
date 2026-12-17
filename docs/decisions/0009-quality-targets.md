@@ -19,4 +19,13 @@ alternative.
 All of these are blocking in the evaluate loop.
 
 ## Evidence
-To be filled in after the stock list feature: hand-measured FPS, the perf spec's numbers.
+Automated proxy, headless Chromium on a production build, 5,000 stocks at 60 updates a second,
+10 s (5 s still, 5 s scrolling), `e2e/perf/stress.spec.ts`, every run during the build
+(2026-12-17):
+- Frame work p50 2.1 to 2.7 ms, p95 3.2 to 4.0 ms (target under 8 ms), max 4.4 to 10.7 ms.
+- Long animation frames: 0 in every run (target: none over 50 ms).
+- Messages received: 56 to 59 per second (floor 50). Rows updated: 74 to 96 per second.
+
+First JavaScript download (`e2e/perf/size.spec.ts`): 175.7 to 176.1 KB gzipped (budget 200 KB).
+
+Hand-measured FPS on the user's 120 Hz Mac (target 110+): to be filled in.

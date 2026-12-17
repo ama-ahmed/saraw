@@ -25,7 +25,7 @@ the price flash, and the tick-rate controls.
 | On a phone | Spreadsheet that scrolls sideways | Table on desktop, cards on phone |
 | Sort, search, column menus | Built in | We build sort and search (small) |
 | Keyboard and screen reader | Built in and already tested | We build and test them |
-| Bundle size and memory | Heavier; tablecn's own benchmark shows a slower first render and more memory than react-data-grid | Smaller (to be measured) |
+| Bundle size and memory | Heavier; tablecn's own benchmark shows a slower first render and more memory than react-data-grid | The whole first download with the list is 176 KB gzipped (see Evidence); not measured against tablecn |
 | Time to first version | Faster | Slower |
 | Maintenance | Code we didn't write; upstream fixes merged by hand | Every line explainable |
 
@@ -42,3 +42,6 @@ library such as AG Grid.
 - tablecn `benchmarks/data-grid/results.md`.
 - The user measured tablecn at 110-120 FPS with 5,000 rows and 60 ticks/s on a 120 Hz Mac;
   our list must match it (see 0009).
+- Measured with the stock list (2026-12-17, `e2e/perf/size.spec.ts`): the first JavaScript
+  download is 176 KB gzipped (budget 200 KB), including React, React Query and its persister,
+  Base UI and the market layer. The page before the list was 94 KB.

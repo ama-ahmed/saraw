@@ -49,7 +49,8 @@ fetch after the change was noticed.
   purpose after the stock list's review (user decision, 2026-12-17).
 
 ## Evidence
-- Size of the list: about 300 KB of JSON at 5,000 stocks, uncompressed; 151 stocks about
-  10 KB (to be confirmed with the built endpoint).
+- Size of the list, measured on the built endpoint (2026-12-17): 151 stocks 10,383 bytes (2,300
+  gzipped); 5,000 stocks 386,050 bytes (31,971 gzipped at level 9). A request with the current
+  `If-None-Match` answered `304`.
 - The reviewer's stress path (`STOCK_COUNT=5000` after a first visit) is an end-to-end
   scenario in `openspec/changes/stock-list/specs/stock-list/` ("Server list changed").
