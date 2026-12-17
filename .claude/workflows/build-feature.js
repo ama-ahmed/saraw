@@ -74,9 +74,22 @@ const TREE = {
         required: ['path', 'hash'],
       },
     },
+    root: { type: 'string' },
   },
-  required: ['ok', 'commit', 'error', 'changed'],
+  required: ['ok', 'commit', 'error', 'changed', 'root'],
 };
+
+// evaluate-optimize picks reviewers and owners from repo-relative paths (apps/web/...,
+// docs/api/...). Agents sometimes return absolute ones, so the changed list and the failing
+// tests' files handed on are made repo-relative here.
+// `root` is the checkout's absolute path as workflow-git.mjs reports it.
+function repoPath(file, root) {
+  const r = String(root || '').replace(/\/+$/, '');
+  let f = String(file || '').trim();
+  if (r && f.startsWith(`${r}/`)) f = f.slice(r.length + 1);
+  while (f.startsWith('./')) f = f.slice(2);
+  return f;
+}
 
 function buildPrompt(side) {
   return [
@@ -85,7 +98,7 @@ function buildPrompt(side) {
     'The proposal, design, spec scenarios and the written contract in docs/api are approved.',
     'Write your own types for the contract inside your app. Never import from the other app.',
     'Do not change docs/api. If it cannot express what you need, add that to needsDecision and skip the task.',
-    'Finish with `pnpm check` passing. Return the files you changed (paths from the repo root).',
+    'Finish with `pnpm check` passing. Return the files you changed as repo-relative paths, such as `apps/web/src/App.tsx`, never absolute ones.',
   ].join('\n');
 }
 
@@ -97,7 +110,7 @@ function testsPrompt(builtFiles) {
     'Edit only test files and e2e/. Never change docs/api or app code: to show that a test catches a wrong example or wrong code, use a scratch or in-memory copy.',
     'If a test fails because the app code or a docs/api example is wrong, keep the test, never weaken it, and list it under failing: the test name, its file, the failure output (at most 30 lines), the owner of the code at fault (backend-agent for apps/server, frontend-agent for apps/web, contract-agent for docs/api) and, if you can tell, the code file. The workflow commits the build and hands these to the review-and-fix loop as blocking findings: a bug needs no decision.',
     'Use needsDecision only for a question the user must answer: the spec or the contract is unclear, contradicts itself, or allows two reasonable behaviours. Bugs go under failing; remarks and documentation notes go in notes. A needsDecision item stops the run after the build is committed.',
-    'Finish with `pnpm check` passing, apart from the tests under failing. Return the files you changed (paths from the repo root).',
+    'Finish with `pnpm check` passing, apart from the tests under failing. Return the files you changed as repo-relative paths, such as `apps/web/src/App.tsx`, never absolute ones.',
   ].join('\n');
 }
 
@@ -219,7 +232,7 @@ if (decisions.length) {
 const findings = failing.map((t) => ({
   kind: 'blocking',
   title: `Test fails: ${t.test}`,
-  file: t.codeFile || t.testFile,
+  file: repoPath(t.codeFile || t.testFile, committed.root),
   scenario: `"${t.test}" in ${t.testFile} fails after the build. The test is the spec: fix the code, not the test.\n${t.output}`,
   owner: t.owner,
   // test-reviewer runs the tests, so it confirms the fix in the next round.
@@ -230,7 +243,9 @@ if (findings.length) {
 }
 
 phase('Evaluate & fix');
-const changed = [...new Set(done.flatMap((b) => b.files || []))];
+const changed = [
+  ...new Set(done.flatMap((b) => b.files || []).map((f) => repoPath(f, committed.root))),
+].filter(Boolean);
 const evaluation = await workflow('evaluate-optimize', {
   change,
   changed,

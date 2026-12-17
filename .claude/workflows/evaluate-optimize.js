@@ -100,15 +100,16 @@ const TREE = {
         required: ['path', 'hash'],
       },
     },
+    root: { type: 'string' },
   },
-  required: ['ok', 'commit', 'error', 'changed'],
+  required: ['ok', 'commit', 'error', 'changed', 'root'],
 };
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-// Who fixes a finding about a file. A finding about a test file (a missing or wrong test) goes
-// to test-engineer.
+// Who fixes a finding about a repo-relative file. A finding about a test file (a missing or
+// wrong test) goes to test-engineer. null when no builder owns the file: see owned().
 function ownerOf(file) {
   const f = file || '';
   if (/^e2e\//.test(f) || /\.test\.tsx?$/.test(f)) return 'test-engineer';
@@ -117,15 +118,20 @@ function ownerOf(file) {
 
 // Who fixes a failing scripted check: the owner of the folder. A failing unit test means the
 // code is wrong until shown otherwise, so it goes to the app's builder, not to test-engineer
-// (who may not change app code).
+// (who may not change app code). null when no builder owns the file: see owned().
 function folderOwner(file) {
   const f = file || '';
   if (/^e2e\//.test(f)) return 'test-engineer';
   if (/^apps\/server\//.test(f)) return 'backend-agent';
   if (/^apps\/web\//.test(f)) return 'frontend-agent';
   if (/^(docs\/api|openspec)\//.test(f)) return 'contract-agent';
-  return 'frontend-agent';
+  return null;
 }
+
+// Who gets a finding whose file no builder owns: a root config file, scripts/, a path the
+// workflow could not place. The finding says so and the log names it, so it is never a
+// silent guess (see owned()).
+const FALLBACK_OWNER = 'frontend-agent';
 
 function keyOf(f) {
   return `${f.file || ''}::${String(f.title || '').toLowerCase().slice(0, 60)}`;
@@ -139,22 +145,85 @@ function unique(list) {
   return [...new Set(list.filter(Boolean))];
 }
 
+// Reviewer routing matches repo-relative paths (apps/web/..., docs/api/...), as git prints
+// them. Agents sometimes return absolute paths: in the stock-detail run that made round 2
+// skip code-reviewer and ui-reviewer. `root` is the checkout's absolute path
+// as workflow-git.mjs reports it (a workflow has no filesystem access); it is set from the
+// first tree check, before any path is used.
+let root = '';
+function repoPath(file) {
+  let f = String(file || '').trim();
+  if (root && f.startsWith(`${root}/`)) f = f.slice(root.length + 1);
+  while (f.startsWith('./')) f = f.slice(2);
+  return f;
+}
+
+// The repository's top-level folders. A finding's path that starts with none of them was
+// usually printed by a tool relative to its own package: `pnpm -r typecheck` prints
+// "apps/server typecheck: src/app.ts(1,47): ...", and Vitest prints
+// "FAIL |@app/server| src/x.test.ts > ...".
+const TOP = /^(apps|packages|e2e|docs|openspec|scripts|\.claude|\.agents)\//;
+
+// A finding's file, repo-relative. A package-relative path is joined to the one app that the
+// failure's output names for it: on the output lines that mention the path first, then
+// anywhere in the output. An app is named by its folder (`apps/server`, the pnpm -r prefix)
+// or its package (`@app/server`, the pnpm filter and Vitest project name). With two apps
+// named, or none, the path stays as it is: the workflow never guesses between apps.
+function findingPath(file, output) {
+  const f = repoPath(file);
+  if (!f || f.startsWith('/') || TOP.test(f)) return f;
+  const text = String(output || '');
+  const named = (s) => unique([...s.matchAll(/(?:\bapps\/|@app\/)([\w-]+)/g)].map((m) => m[1]));
+  let apps = named(
+    text
+      .split('\n')
+      .filter((l) => l.includes(f))
+      .join('\n'),
+  );
+  if (!apps.length) apps = named(text);
+  return apps.length === 1 ? `apps/${apps[0]}/${f}` : f;
+}
+
+// Every finding gets its file and owner here: the file is made repo-relative first, then an
+// owner given by the reviewer or the build is kept, else `pick` (ownerOf, or folderOwner for a
+// failing check) decides from the file. When no builder owns the file, the finding goes to
+// FALLBACK_OWNER, logged, and the fix prompt tells that agent to hand it back if the file is
+// not in its folder.
+function owned(finding, pick, output) {
+  const file = finding.file ? findingPath(finding.file, output) : finding.file;
+  const owner = OWNERS.includes(finding.owner) ? finding.owner : pick(file);
+  if (owner) return { ...finding, file, owner };
+  log(
+    `No builder owns ${file ? `"${file}"` : 'a finding with no file'} (${finding.title}): it goes to ${FALLBACK_OWNER}, told to hand it back if the file is not in its folder.`,
+  );
+  return { ...finding, file, owner: FALLBACK_OWNER, ownerUnsure: true };
+}
+
 // Blocking findings handed over by build-feature (failing tests from its Tests step). They join
-// round 1 like any reviewer's finding.
+// round 1 like any reviewer's finding. Built after the first tree check, which gives `root`.
 const given = Array.isArray(args?.findings) ? args.findings : [];
-const seeded = given
-  .filter((f) => f?.title && f.file && f.scenario)
-  .map((f) => ({
-    kind: 'blocking',
-    title: String(f.title),
-    file: f.file,
-    line: f.line,
-    scenario: String(f.scenario),
-    owner: OWNERS.includes(f.owner) ? f.owner : ownerOf(f.file),
-    by: f.by || 'test-reviewer',
-  }));
-if (seeded.length < given.length) {
-  log(`${given.length - seeded.length} finding(s) from the build had no file or scenario and were dropped.`);
+let seeded = [];
+function seed() {
+  seeded = given
+    .filter((f) => f?.title && f.file && f.scenario)
+    .map((f) =>
+      owned(
+        {
+          kind: 'blocking',
+          title: String(f.title),
+          file: f.file,
+          line: f.line,
+          scenario: String(f.scenario),
+          owner: f.owner,
+          by: f.by || 'test-reviewer',
+        },
+        ownerOf,
+        f.scenario,
+      ),
+    );
+  if (seeded.length < given.length) {
+    log(`${given.length - seeded.length} finding(s) from the build had no file or scenario and were dropped.`);
+  }
 }
 
 // Routing: who evaluates this round. Round 1 runs every reviewer that applies. Later rounds
@@ -220,13 +289,23 @@ function fixPrompt(owner, items) {
     `Fix these blocking findings for OpenSpec change ${change}. Stay in your own folder.`,
     ...items.map(
       (f, i) =>
-        `${i + 1}. ${f.title} — ${f.file || 'no file'}${f.line ? `:${f.line}` : ''}\n   Scenario: ${f.scenario}`,
+        `${i + 1}. ${f.title} — ${f.file || 'no file'}${f.line ? `:${f.line}` : ''}\n   Scenario: ${f.scenario}${
+          f.ownerUnsure
+            ? '\n   The workflow could not tell whose file this is. If it is not in your folder, change nothing for it: list it under notFixed with its repo-relative path and the folder it belongs to.'
+            : ''
+        }`,
     ),
     'A failing test is the spec: fix the code. Change a test only when it contradicts the spec or the contract, and say so.',
     'If a finding is wrong, do not change code for it: list it under notFixed with one line on why.',
-    'Finish with `pnpm check` passing. Return the files you changed.',
+    'Finish with `pnpm check` passing. Return the files you changed as repo-relative paths, such as `apps/web/src/App.tsx`, never absolute ones: the next round picks its reviewers from them.',
   ].join('\n');
 }
+
+// The failing check's file decides who fixes it, so it must say which app it is in.
+const CHECKS_PROMPT = [
+  'Run `pnpm check` from the repository root and report every failure.',
+  'Give each file as a repo-relative path, such as `apps/server/src/app.ts`. Some tools print paths relative to their own package, and the line then names the package: `apps/server typecheck: src/app.ts(1,47)` from pnpm, `FAIL |@app/server| src/x.test.ts` from Vitest. Join the two (`apps/server/src/x.test.ts`), and keep the line that names the package in output.',
+].join('\n');
 
 // All git goes through a committed script: it refuses to commit on main and writes the
 // co-author line itself, so the small agent that runs it has nothing to type or reword.
@@ -254,7 +333,14 @@ function gitProblem(result) {
 // ---------------------------------------------------------------------------
 // The loop
 // ---------------------------------------------------------------------------
-let touched = unique(args?.changed || []);
+// The files the next round reviews. Every path enters here, repo-relative: the build's list,
+// the fix agents' lists and the files changed during review.
+let touched = [];
+function setTouched(files) {
+  touched = unique(files.map(repoPath));
+  const outside = touched.filter((f) => f.startsWith('/'));
+  if (outside.length) log(`Not inside this checkout, so no reviewer is routed by them: ${outside.join(', ')}`);
+}
 let previous = [];
 let blockingBy = new Set();
 const resolvedEarlier = new Set();
@@ -305,13 +391,16 @@ if (start.changed.length) {
   log('Uncommitted changes before round 1: commit them, then run the loop again.');
   return report('dirty-start', 0, [], { uncommitted: start.changed.map((c) => c.path) });
 }
+root = String(start.root || '').replace(/\/+$/, '');
+setTouched(args?.changed || []);
+seed();
 
 for (let round = 1; round <= MAX_ROUNDS; round++) {
   const phaseName = `Round ${round}`;
   phase(phaseName);
 
   // 1. Scripted checks: cheap and objective, every round.
-  const checks = await agent('Run `pnpm check` from the repository root and report every failure.', {
+  const checks = await agent(CHECKS_PROMPT, {
     label: `checks r${round}`,
     phase: phaseName,
     agentType: 'checks-runner',
@@ -359,7 +448,9 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
     title: `Changed during review: ${c.path}`,
     file: c.path,
     scenario: `Reviewers change nothing, but ${c.path} changed during evaluation round ${round} (checks-runner, then ${names}). Read the change (\`git diff -- ${c.path}\`, or the whole file if it is new). Keep it if it is correct and belongs in your folder; otherwise undo it (\`git checkout -- ${c.path}\`, or delete the file if it is new). Say which under fixed or notFixed.`,
-    owner: ownerOf(c.path),
+    // git prints repo-relative paths. A file no builder owns goes to FALLBACK_OWNER, whose
+    // scenario above already says to undo a change outside its folder.
+    owner: ownerOf(c.path) || FALLBACK_OWNER,
     by: 'tree-check',
     stray: true,
   }));
@@ -372,8 +463,8 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   const blocking = round === 1 ? [...seeded] : [];
   for (const { r, x } of answered) {
     for (const f of x.findings || []) {
-      const item = { ...f, by: r.agent };
-      if (f.kind === 'blocking' && f.file && f.scenario) blocking.push({ ...item, owner: f.owner || ownerOf(f.file) });
+      const item = { ...f, file: f.file ? findingPath(f.file) : f.file, by: r.agent };
+      if (f.kind === 'blocking' && f.file && f.scenario) blocking.push(owned(item, ownerOf));
       else if (f.kind === 'needs-decision') decisions.set(keyOf(item), item);
       else nits.set(keyOf(item), { ...item, kind: 'nit' });
     }
@@ -386,15 +477,22 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
     }
   }
   for (const c of checks?.failures || []) {
-    blocking.push({
-      kind: 'blocking',
-      title: `${c.check} failed${c.file ? ` in ${c.file}` : ''}`,
-      file: c.file,
-      line: c.line,
-      scenario: c.output,
-      owner: folderOwner(c.file),
-      by: 'checks-runner',
-    });
+    // Placed against the output first, so the title names the repo-relative file too.
+    const file = c.file ? findingPath(c.file, c.output) : c.file;
+    blocking.push(
+      owned(
+        {
+          kind: 'blocking',
+          title: `${c.check} failed${file ? ` in ${file}` : ''}`,
+          file,
+          line: c.line,
+          scenario: c.output,
+          by: 'checks-runner',
+        },
+        folderOwner,
+        c.output,
+      ),
+    );
   }
   if (!checks) log(`Round ${round}: checks-runner returned nothing; scripted checks unverified.`);
   blocking.push(...stray);
@@ -432,7 +530,7 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
     ),
   );
   // A kept stray edit is reviewed next round like any fix.
-  touched = unique([...fixes.filter(Boolean).flatMap((f) => f.files || []), ...stray.map((s) => s.file)]);
+  setTouched([...fixes.filter(Boolean).flatMap((f) => f.files || []), ...stray.map((s) => s.file)]);
   const saved = await commit(`fix(${change}): evaluate round ${round}`, phaseName);
   if (!saved?.ok || saved.changed.length) {
     return report('git-failed', round, blocking, { step: `commit round ${round}`, error: gitProblem(saved) });
