@@ -1,0 +1,64 @@
+# Mini Trading App
+
+A small trading app built for the Sarwa take-home: a live stock list over a socket, a stock
+detail page with a history chart, and a watchlist. Prices are simulated.
+
+## Layout
+
+- `apps/server`: Node + Fastify. Simulates prices, serves REST and the price socket.
+- `apps/web`: Vite + React 19 + TypeScript. The UI.
+- `packages/contracts`: zod schemas and types for every REST response and socket message.
+  Both apps import it. It is the single source of truth for what crosses the wire.
+- `openspec/`: specs and changes. Every feature starts as an OpenSpec change.
+- `docs/decisions/`: one note per decision, with the trade-offs. `docs/ai-workflow.md`: run log.
+
+## Commands
+
+- `pnpm dev` runs server (8080) and web (5173). `pnpm check` runs lint, typecheck and tests.
+- `pnpm -s openspec <args>` runs the OpenSpec CLI. The skills say `openspec ...`; always use
+  this form instead, because the CLI is a local dev dependency, not a global one.
+- `pnpm --filter @app/web exec shadcn <args>` runs the shadcn CLI (pinned). Never `shadcn@latest`.
+
+## Rules for every agent
+
+1. **Contract first.** Never change a socket message or REST response without changing its
+   schema in `packages/contracts` first. Validate incoming data with the schema at the
+   boundary (socket client, REST client, server handlers).
+2. **Stay in your folder.** backend-agent edits `apps/server`, frontend-agent edits
+   `apps/web`, contract-agent edits `packages/contracts` and `openspec/`, test-engineer edits
+   test files and `e2e/`. Reviewers edit nothing.
+3. **No new packages without approval.** Packages for a feature are listed in its OpenSpec
+   design and installed when the user approves the contract. Builders never run `pnpm add`.
+4. **Everything stays in this project.** No global installs (`-g`, `--global`, `brew`,
+   `curl | sh`). Install skills only with `pnpm skills add <repo> --skill <name> -a claude-code`
+   and only after the user approves. A hook blocks global installs.
+5. **Use only the skills in `.claude/skills/`.** Skills synced from a personal claude.ai
+   account are not part of this project.
+6. **Live prices never go into React Query** or into component state of a parent list.
+   Read the `live-data-ui` skill before touching anything that renders prices.
+7. **Write a decision note** (`decision-record` skill) whenever you choose between real
+   alternatives: a library, a protocol shape, a performance trade-off.
+8. **Done means `pnpm check` passes.** Builders are stopped from finishing while typecheck fails.
+
+## How work flows
+
+Each feature is one OpenSpec change. The orchestrator (main session) runs it:
+
+1. `/openspec-propose` writes the proposal, design, tasks and spec scenarios. User approves.
+2. contract-agent writes the schemas and lists new packages. User approves; packages installed.
+3. The `build-feature` workflow runs backend-agent and frontend-agent in parallel, then the
+   `evaluate-optimize` loop (see `.claude/workflows/`). It commits each round on the feature
+   branch. It never commits to `main` and never pushes.
+4. The user reviews the run report and approves.
+5. `/openspec-archive-change`, merge to `main`, run summary added to `docs/ai-workflow.md`.
+
+`build-feature` replaces `/openspec-apply-change`: do not use apply-change directly.
+
+## Quality targets (blocking in the evaluate loop)
+
+- Stock list with 5,000 rows at 60 ticks/s: at least 110 FPS on the user's 120 Hz Mac,
+  checked by hand. Automated proxy in headless Chromium: p95 frame work under 8 ms and no
+  long animation frame over 50 ms during a 10 s run.
+- First JavaScript download at most 200 KB gzipped (the chart loads on demand).
+- Zero serious or critical axe accessibility violations.
+- `pnpm check` and the Playwright suite pass.
