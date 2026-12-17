@@ -20,10 +20,25 @@ describe('livePoint', () => {
     });
   });
 
-  it('puts a quote before the last point on the last point', () => {
-    expect(livePoint(last, INTERVAL, { ts: T - 1_000_000, price: 99 })).toEqual({
+  it('ignores a quote from before the last point', () => {
+    expect(livePoint(last, INTERVAL, { ts: T - 1_000_000, price: 99 })).toBeNull();
+  });
+
+  it('moves the last point for a quote exactly at its start', () => {
+    expect(livePoint(last, INTERVAL, { ts: T, price: 103 })).toEqual({
       time: T / 1000,
-      value: 99,
+      value: 103,
+    });
+  });
+
+  it('ignores a quote one millisecond before the last point', () => {
+    expect(livePoint(last, INTERVAL, { ts: T - 1, price: 99 })).toBeNull();
+  });
+
+  it('adds a point for a quote exactly at the next interval start', () => {
+    expect(livePoint(last, INTERVAL, { ts: T + INTERVAL, price: 104 })).toEqual({
+      time: (T + INTERVAL) / 1000,
+      value: 104,
     });
   });
 

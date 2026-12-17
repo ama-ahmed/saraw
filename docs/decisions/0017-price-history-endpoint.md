@@ -22,6 +22,11 @@ price is), give the same answer for the same moment, and look plausible. 0008 pl
 Shape A, simulation B, cache A, deep link A. Cache lifetimes: 60 s (1D), 5 min (1W), 15 min (1M),
 1 h (1Y), as `Cache-Control: public, max-age` and as React Query's `staleTime`.
 
+Added at the run report (2026-12-17): the web app ignores a live quote from an earlier interval
+than the chart's last point. Such a quote is older than the history (the socket is still
+reconnecting), so the chart keeps the server's newer price until the next snapshot, instead of
+matching the older price text above it for that moment.
+
 ## Trade-offs
 | | Chosen | What we give up |
 |---|---|---|

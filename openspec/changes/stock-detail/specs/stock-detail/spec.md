@@ -123,8 +123,9 @@ so nothing below it moves when the chart appears.
 ### Requirement: The chart follows the live price
 While the page is open, the chart's last point SHALL move to the latest live price, at most 4
 times a second, and a quote in a later interval than the last point SHALL add a point for that
-interval. When the chart is drawn, it SHALL start from the latest live price. Live prices SHALL
-NOT re-render the chart's React component.
+interval. When the chart is drawn, it SHALL start from the latest live price, unless that price
+is from an earlier interval than the history's last point: a quote older than the last point
+SHALL be ignored. Live prices SHALL NOT re-render the chart's React component.
 
 #### Scenario: Last point follows
 - **GIVEN** the 1D chart of `AAPL` is drawn and its last point is in the current interval
@@ -141,6 +142,14 @@ NOT re-render the chart's React component.
 - **GIVEN** a history whose last point is $100.00 and a stored live price of $101.00
 - **WHEN** the chart is drawn
 - **THEN** its last point is $101.00 at once
+
+#### Scenario: Live price older than the history
+- **GIVEN** a 1D history whose last point is the interval starting 10:05 at $105.00, and a
+  stored live price of $100.00 with a `ts` at 09:40
+- **WHEN** the chart is drawn
+- **THEN** its last point stays $105.00
+- **WHEN** a quote of $104.00 with a `ts` at 10:06 arrives
+- **THEN** the last point is $104.00 and no point is added
 
 #### Scenario: No React render per tick
 - **GIVEN** the chart is drawn

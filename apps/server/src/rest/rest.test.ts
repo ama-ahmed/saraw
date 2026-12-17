@@ -222,6 +222,10 @@ describe('CORS_ORIGIN', () => {
 describe('GET /api/stocks/{symbol}/history', () => {
   const NOW = 1_797_521_234_567;
   const build = (corsOrigin?: string) => buildApp({ simulator: { now: () => NOW }, corsOrigin });
+  // Prices held still: the draw is above moveShare, so no step moves any symbol. Use it in tests
+  // that compare two responses or two prices from separate requests.
+  const buildStill = () =>
+    buildApp({ simulator: { now: () => NOW, random: () => 0.99, moveShare: 0.5 } });
   const get = (app: ReturnType<typeof buildApp>, url: string, origin?: string) =>
     app.inject({ method: 'GET', url, headers: origin ? { origin } : {} });
 
@@ -254,7 +258,7 @@ describe('GET /api/stocks/{symbol}/history', () => {
   });
 
   it('ignores extra query parameters', async () => {
-    const app = build();
+    const app = buildStill();
     const plain = await get(app, '/api/stocks/AAPL/history?range=1D');
     const extra = await get(app, '/api/stocks/AAPL/history?range=1D&foo=bar');
     expect(extra.statusCode).toBe(200);

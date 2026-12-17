@@ -150,10 +150,14 @@ e2e test decides).
   `chart.remove()` on unmount. Times are seconds (`ts / 1000`).
 - **Live updates outside React.** An effect subscribes to the quote store for the symbol. Each
   notification marks the latest quote; a trailing throttle applies it at most every 250 ms. A
-  pure helper decides the change: the quote's interval (`floor(ts / intervalMs)`) at or before
+  pure helper decides the change: the quote's interval (`floor(ts / intervalMs)`) the same as
   the last point's → `series.update({ time: last.time, value })`; later → append
-  `{ time: interval start, value }`. Right after `setData`, the stored quote (if any) is applied
-  at once. Lightweight Charts spaces points evenly regardless of time, so adding a point per
+  `{ time: interval start, value }`; earlier → ignored, as `docs/api/rest.md` says (a client
+  moves the last point to newer quotes only). That happens when the history is newer than the
+  stored quote, for example while the socket reconnects; the next snapshot brings the chart
+  and the price text together again (decided at the run report, 2026-12-17). Right after
+  `setData`, the stored quote (if any) is applied at once by the same rule. Lightweight Charts
+  spaces points evenly regardless of time, so adding a point per
   tick would squeeze the history; one point per interval keeps the spacing.
 - **Look** (see `docs/design.md`): area series, line `accent` 2 px, fill from accent at 16 %
   opacity to transparent; horizontal grid lines in `line`, no vertical grid; system font 12 px

@@ -31,6 +31,17 @@ describe('fetchHistory', () => {
     ).rejects.toBeInstanceOf(HistoryNotFoundError);
   });
 
+  it('throws a load error for an answer about another symbol or range', async () => {
+    const other = vi.fn(async () => json({ ...body, range: '1D' }));
+    await expect(
+      fetchHistory('AAPL', '1W', undefined, other as unknown as typeof fetch),
+    ).rejects.toBeInstanceOf(HistoryLoadError);
+    const symbol = vi.fn(async () => json({ ...body, symbol: 'MSFT' }));
+    await expect(
+      fetchHistory('AAPL', '1D', undefined, symbol as unknown as typeof fetch),
+    ).rejects.toBeInstanceOf(HistoryLoadError);
+  });
+
   it('throws a load error on a 500, a network error and a body that is not JSON', async () => {
     const f500 = vi.fn(async () => json({ code: 'internal_error', message: 'x' }, 500));
     await expect(

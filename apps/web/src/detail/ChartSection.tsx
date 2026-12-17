@@ -1,9 +1,9 @@
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Suspense, useMemo, useRef, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import type { History, Range } from '@/market/protocol/history.ts';
 import { ChartBoundary } from './ChartBoundary.tsx';
 import { ChartCard, ChartMessage, ChartPlaceholder } from './ChartStates.tsx';
-import { currentChart, renewChart } from './chart/lazyChart.ts';
+import { currentChart, importKeepsFailing, renewChart } from './chart/lazyChart.ts';
 import { summarize } from './summary.ts';
 
 /** Text alternative: built from the loaded points, so it follows the range and never a tick. */
@@ -17,14 +17,13 @@ function Caption({ name, history }: { name: string; history: History }) {
 
 function Chart({ symbol, name, history }: { symbol: string; name: string; history: History }) {
   const [Component, setComponent] = useState(currentChart);
-  const retries = useRef(0);
   const retry = () => {
-    // Some browsers keep a failed import for good: after one new attempt, load the page again.
-    if (retries.current >= 1) {
+    // Some browsers keep a failed import for good: after one new attempt that failed too, load
+    // the page again. A draw error is not an import failure and is always retried in place.
+    if (importKeepsFailing()) {
       window.location.reload();
       return;
     }
-    retries.current += 1;
     setComponent(() => renewChart());
   };
   return (
@@ -36,6 +35,16 @@ function Chart({ symbol, name, history }: { symbol: string; name: string; histor
             <Component symbol={symbol} history={history} />
           </Suspense>
         </ChartCard>
+        <p className="mt-2 text-right text-xs leading-4 text-muted-foreground">
+          <a
+            href="https://www.tradingview.com/"
+            target="_blank"
+            rel="noreferrer noopener"
+            className="underline-offset-2 hover:underline"
+          >
+            Chart by TradingView
+          </a>
+        </p>
       </figure>
     </ChartBoundary>
   );
@@ -81,19 +90,5 @@ export function ChartSection({ symbol, name, range, history }: ChartSectionProps
       </ChartCard>
     );
   }
-  return (
-    <div data-range={range}>
-      {content}
-      <p className="mt-2 text-right text-xs leading-4 text-muted-foreground">
-        <a
-          href="https://www.tradingview.com/"
-          target="_blank"
-          rel="noreferrer noopener"
-          className="underline-offset-2 hover:underline"
-        >
-          Chart by TradingView
-        </a>
-      </p>
-    </div>
-  );
+  return <div data-range={range}>{content}</div>;
 }

@@ -104,5 +104,9 @@ export async function fetchHistory(
   } catch {
     throw new HistoryLoadError('The response is not JSON');
   }
-  return parseHistory(json);
+  const history = parseHistory(json);
+  if (history.symbol !== symbol || history.range !== range) {
+    throw new HistoryLoadError(`GET ${path} answered for ${history.symbol} ${history.range}`);
+  }
+  return history;
 }

@@ -256,6 +256,13 @@ describe('Range tabs', () => {
     expect(fake.series.data).toHaveLength(336);
   });
 
+  it('keeps other parameters of the address when the range changes', async () => {
+    await open('/stocks/AAPL?range=1W&ref=x');
+    await drawn();
+    click(tab('1M'));
+    await waitFor(() => expect(window.location.search).toBe('?range=1M&ref=x'));
+  });
+
   it('reads the range from the address and cleans an unknown one', async () => {
     await open('/stocks/AAPL?range=1Y');
     await drawn();
@@ -316,6 +323,15 @@ describe('History chart', () => {
     await open('/stocks/AAPL');
     await drawn();
     expect(all('a').some((a) => a.textContent === 'Chart by TradingView')).toBe(true);
+  });
+});
+
+describe('Chart credit', () => {
+  it('is absent when no chart is drawn', async () => {
+    historyStatus = () => 500;
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(text()).toContain("Couldn't load the price history"), 5000);
+    expect(text()).not.toContain('Chart by TradingView');
   });
 });
 
@@ -380,6 +396,22 @@ describe('The chart follows the live price', () => {
     expect(fake.series.data).toHaveLength(288);
   });
 
+  it('Live price older than the history: ignores the stored quote, then follows a quote in the last interval', async () => {
+    await open('/stocks/AAPL');
+    snapshot('AAPL', 55, 1.24, LAST - 1_000_000);
+    await drawn();
+    expect(fake.series.data.at(-1)).toEqual({ time: LAST / 1000, value: 102.5 });
+    expect(fake.series.data).toHaveLength(288);
+    expect(fake.series.updates).toHaveLength(0);
+    vi.useFakeTimers();
+    tick('AAPL', 104, LAST + 60_000);
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(fake.series.data.at(-1)).toEqual({ time: LAST / 1000, value: 104 });
+    expect(fake.series.data).toHaveLength(288);
+  });
+
   it('updates the last point at most 4 times a second, then adds a point for a new interval', async () => {
     await open('/stocks/AAPL');
     await drawn();
@@ -428,7 +460,7 @@ describe('The chart follows the live price', () => {
     await waitFor(() => expect(fake.series.data).toHaveLength(336));
     const week = fake.series;
     vi.useFakeTimers();
-    tick('AAPL', 123, LAST + 1000);
+    tick('AAPL', 123, LAST + INTERVAL['1W']);
     act(() => {
       vi.advanceTimersByTime(250);
     });
@@ -532,6 +564,31 @@ describe('Chart failures are contained', () => {
     click(button('Try again'));
     await drawn();
     expect(text()).not.toContain("Couldn't load the chart");
+  });
+});
+
+describe('Chart retry', () => {
+  it('retries a draw error in place on the same chart, however often, without reloading the page', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fake.createThrows = true;
+      await open('/stocks/AAPL');
+      await waitFor(() => expect(text()).toContain("Couldn't load the chart"));
+      click(button('Try again'));
+      await waitFor(() => expect(text()).toContain("Couldn't load the chart"));
+      click(button('Try again'));
+      await waitFor(() => expect(text()).toContain("Couldn't load the chart"));
+      expect(reload).not.toHaveBeenCalled();
+      fake.createThrows = false;
+      click(button('Try again'));
+      await drawn();
+      expect(text()).not.toContain("Couldn't load the chart");
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+      reload.mockRestore();
+    }
   });
 });
 

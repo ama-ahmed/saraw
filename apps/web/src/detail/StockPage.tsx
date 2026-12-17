@@ -163,9 +163,11 @@ export function StockPage({ symbol }: { symbol: string }) {
       stock={stock}
       range={range}
       history={history}
-      onRange={(next) =>
-        navigate(`/stocks/${encodeURIComponent(symbol)}?range=${next}`, { replace: true })
-      }
+      onRange={(next) => {
+        const params = new URLSearchParams(search);
+        params.set('range', next);
+        navigate(`/stocks/${encodeURIComponent(symbol)}?${params.toString()}`, { replace: true });
+      }}
     />
   );
 }
