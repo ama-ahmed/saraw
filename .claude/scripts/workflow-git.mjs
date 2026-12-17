@@ -4,9 +4,11 @@
 //   node .claude/scripts/workflow-git.mjs status
 //   node .claude/scripts/workflow-git.mjs commit "<subject>"
 //
-// Both print one JSON object: { ok, branch, commit, error, changed }. `changed` lists every
-// file that differs from HEAD (staged or not, and untracked files git does not ignore), each
-// with a hash of its content, so a workflow can tell whether a step changed the tree.
+// Both print one JSON object: { ok, branch, commit, error, changed, root }. `changed` lists
+// every file that differs from HEAD (staged or not, and untracked files git does not ignore),
+// each with a hash of its content, so a workflow can tell whether a step changed the tree.
+// `root` is the absolute path of the checkout: workflows have no filesystem access, and use it
+// to turn absolute paths that agents return into repo-relative ones.
 //
 // `commit` refuses on main or with no branch, and refuses a subject that is empty, has more
 // than one line, or carries its own co-author line. It stages everything, writes the message
@@ -49,7 +51,7 @@ function changedFiles() {
 }
 
 function print(result) {
-  const out = { ok: true, branch: '', commit: '', error: '', changed: [], ...result };
+  const out = { ok: true, branch: '', commit: '', error: '', changed: [], root, ...result };
   process.stdout.write(`${JSON.stringify(out)}\n`);
   process.exit(out.ok ? 0 : 1);
 }

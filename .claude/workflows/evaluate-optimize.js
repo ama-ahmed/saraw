@@ -100,8 +100,9 @@ const TREE = {
         required: ['path', 'hash'],
       },
     },
+    root: { type: 'string' },
   },
-  required: ['ok', 'commit', 'error', 'changed'],
+  required: ['ok', 'commit', 'error', 'changed', 'root'],
 };
 
 // ---------------------------------------------------------------------------
@@ -137,6 +138,19 @@ function sameTitle(a, b) {
 
 function unique(list) {
   return [...new Set(list.filter(Boolean))];
+}
+
+// Reviewer routing matches repo-relative paths (apps/web/..., docs/api/...), as git prints
+// them. Agents sometimes return absolute paths: in the stock-detail run that made round 2
+// skip code-reviewer and ui-reviewer. `root` is the checkout's absolute path
+// as workflow-git.mjs reports it (a workflow has no filesystem access); it is set from the
+// first tree check, before any path is used.
+let root = '';
+function repoPath(file) {
+  let f = String(file || '').trim();
+  if (root && f.startsWith(`${root}/`)) f = f.slice(root.length + 1);
+  while (f.startsWith('./')) f = f.slice(2);
+  return f;
 }
 
 // Blocking findings handed over by build-feature (failing tests from its Tests step). They join
@@ -224,7 +238,7 @@ function fixPrompt(owner, items) {
     ),
     'A failing test is the spec: fix the code. Change a test only when it contradicts the spec or the contract, and say so.',
     'If a finding is wrong, do not change code for it: list it under notFixed with one line on why.',
-    'Finish with `pnpm check` passing. Return the files you changed.',
+    'Finish with `pnpm check` passing. Return the files you changed as repo-relative paths, such as `apps/web/src/App.tsx`, never absolute ones: the next round picks its reviewers from them.',
   ].join('\n');
 }
 
@@ -254,7 +268,14 @@ function gitProblem(result) {
 // ---------------------------------------------------------------------------
 // The loop
 // ---------------------------------------------------------------------------
-let touched = unique(args?.changed || []);
+// The files the next round reviews. Every path enters here, repo-relative: the build's list,
+// the fix agents' lists and the files changed during review.
+let touched = [];
+function setTouched(files) {
+  touched = unique(files.map(repoPath));
+  const outside = touched.filter((f) => f.startsWith('/'));
+  if (outside.length) log(`Not inside this checkout, so no reviewer is routed by them: ${outside.join(', ')}`);
+}
 let previous = [];
 let blockingBy = new Set();
 const resolvedEarlier = new Set();
@@ -305,6 +326,8 @@ if (start.changed.length) {
   log('Uncommitted changes before round 1: commit them, then run the loop again.');
   return report('dirty-start', 0, [], { uncommitted: start.changed.map((c) => c.path) });
 }
+root = String(start.root || '').replace(/\/+$/, '');
+setTouched(args?.changed || []);
 
 for (let round = 1; round <= MAX_ROUNDS; round++) {
   const phaseName = `Round ${round}`;
@@ -432,7 +455,7 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
     ),
   );
   // A kept stray edit is reviewed next round like any fix.
-  touched = unique([...fixes.filter(Boolean).flatMap((f) => f.files || []), ...stray.map((s) => s.file)]);
+  setTouched([...fixes.filter(Boolean).flatMap((f) => f.files || []), ...stray.map((s) => s.file)]);
   const saved = await commit(`fix(${change}): evaluate round ${round}`, phaseName);
   if (!saved?.ok || saved.changed.length) {
     return report('git-failed', round, blocking, { step: `commit round ${round}`, error: gitProblem(saved) });

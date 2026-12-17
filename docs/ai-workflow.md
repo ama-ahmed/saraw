@@ -315,6 +315,25 @@ feature 3, so that the stock detail run needs no rescues by hand. Nothing in the
 - code-reviewer, ui-reviewer and contract-agent (when checking) now say they change nothing.
   contract-agent still has edit tools for its writing job. The git status check covers it.
 
+**Found in feature 3's run, fixed after it** (branch `chore/workflow-path-routing`).
+In `wf_03cd0b22-201`, frontend-agent and test-engineer returned absolute paths for the files
+they fixed. Reviewer routing matches repo-relative paths (`apps/web/...`), so round 2 ran only
+test-reviewer: code-reviewer and ui-reviewer were skipped although `apps/web` had changed.
+- `workflow-git.mjs` also prints `root`, the checkout's absolute path. A workflow script has no
+  filesystem access, so it learns the root from the git call it already makes.
+- `evaluate-optimize`: every path that enters the touched list (the build's list, the fix
+  agents' lists, files changed during review) goes through one helper that strips the root and
+  a leading `./`. A path outside the checkout is kept as given and logged.
+- `build-feature` makes its `changed` list repo-relative the same way before handing it on.
+- The build, Tests and fix prompts ask for repo-relative paths such as `apps/web/src/App.tsx`,
+  never absolute ones. They used to say "paths from the repo root", which reads either way.
+- Trade-off: stripping the known root is exact but needs the script's answer. The alternative,
+  cutting everything before the first `apps/`, `docs/` or `e2e/`, needs no root but goes wrong
+  when the checkout's own path contains such a folder.
+- The dry run below gained 6 cases (46 in all), one of them a replay of that round 2. On
+  `main`'s scripts all 6 fail and the replay skips code-reviewer and ui-reviewer; with the fix
+  all 46 pass. No extra agent calls.
+
 **Dry run.** No harness was in the repo; the earlier dry runs (9 and 14 cases) were scratch
 files. This one, `dryrun.mjs` in the session scratchpad (outside the repo), works like this:
 - It loads each workflow script as an async function and passes fake `agent`, `parallel`,
