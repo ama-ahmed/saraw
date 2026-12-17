@@ -504,3 +504,103 @@ About 1.5M agent tokens in the workflow run and 0.24M in the fix pass.
     while the chart's code loads.
   - `lazyChart.test.ts` starts a lazy import through React's internal `_init` and `_payload`.
 - Merged into `main` with `chore/workflow-path-routing` after the user's go-ahead.
+
+### Session 5: feature 4, watchlist (2026-12-17)
+
+OpenSpec change `watchlist`, archived as `openspec/changes/archive/2026-12-17-watchlist/`.
+Branch `feat/watchlist`. Run by a session started from the orchestrator session. The first run
+after the reviewer routing fix of Session 4.
+
+**What was built.** Web only: no server change, no contract change, no new package.
+- A watchlist store outside React (0018): saved in `localStorage` under
+  `mini-trading-app:watchlist:v1` as `{"symbols":[...]}`, checked with zod on read (bad JSON,
+  wrong shape, invalid or repeated symbols), kept in memory with a quiet note when storage is
+  missing or full, and followed across tabs through the `storage` event. Components read it
+  per symbol with `useSyncExternalStore`, so a toggle renders one star and the count.
+- A star button on every desktop row and phone card (40 px, outside the row's link) and on the
+  stock page. It is a real toggle: `aria-pressed`, the name "Watch AAPL", and a message in a
+  second, hidden live region ("AAPL added to your watchlist.").
+- An "All / Watchlist" switch with the count, kept in the address as `?view=watchlist` and
+  replacing the history entry (0015 updated). The Watchlist view keeps search and sort, keeps
+  the list's own subscriptions (0014), shows an empty state with "Show all stocks", and moves
+  focus when a row is removed. Saved symbols the list does not hold are hidden and kept.
+
+Tests: store and component tests, 54 Playwright tests in the two watchlist specs (e2e, `@ui`
+screenshots with axe at two sizes), and 26 existing tests changed to find the connection chip
+by name, now that the page has two `role=status` regions. Specs: `watchlist` (new, 16
+requirements, 46 scenarios), `stock-list` (2 changed) and `navigation` (1 changed); 11 tasks;
+537 unit tests and 172 e2e tests.
+
+**Gates.**
+
+| Gate | What the user approved |
+|---|---|
+| Proposal | Scope and five decisions: `?view=watchlist` with replace; hide and keep stale symbols; remove a row at once and move focus; the constant name "Watch AAPL" with `aria-pressed`; a muted note when storage is unavailable, no banner |
+| Contract | No contract change and no package (contract-agent's check); decision 0018; 0015, 0008 and the decisions index updated |
+| Run report | Focus to "Clear search" when a removal empties the search results; three nits fixed before archiving |
+| Archive | Approved with the run report's fixes ("fix first, then archive") |
+
+**Runs.**
+
+| Run | Agents | Result |
+|---|---|---|
+| `build-feature` (`wf_968c27e3-05e`, frontend only) | frontend-agent, test-engineer, then `evaluate-optimize` | 25 agents, about 26 min. Every task built; 4 failing Playwright tests handed on. Round 1 (code, contract, test, ui reviewers): 5 blocking, all fixed. Round 2 (code, test, ui): 1 blocking, fixed. Round 3 (test, ui): clean. 1 needs-decision, 3 nits worth fixing |
+| Hand check | orchestrator, on servers 8190 and 5190 | Star in the list and on the page, saved value, announcement, the view after a reload, 375 px sizes, two tabs in step without an announcement |
+| Fix pass (subagents) | frontend-agent, then test-engineer | The decision and three nits; three new scenarios, each test 10 runs of 10 |
+
+About 1.8M agent tokens in the workflow run and 0.07M in the fix pass.
+
+**Measured** (decisions 0009, 0018):
+
+| | Result | Target |
+|---|---|---|
+| First JavaScript download | 188.2 KB gzipped (185.7 KB before) | ≤ 200 KB |
+| Chart chunk, loaded on demand | 55.0 KB gzipped, not in the first download | |
+| Frame work at 5,000 rows, 60 per second, star in every row (headless) | p95 4.0 to 4.7 ms, max 4.8 to 5.3 ms, 0 long animation frames | p95 < 8 ms, none over 50 ms |
+| Messages received in that run | 54 per second | ≥ 50 |
+| axe on Markets and the stock page with the watchlist | no serious or critical violation in 6 screenshots | none |
+| Phone sizes at 375 px | cards 68 px, stars 40 × 40, view tabs 41 px, no sideways scroll | targets ≥ 40 px |
+| FPS by hand on the 120 Hz Mac | not measured yet | 110+ |
+
+**The Session 4 routing fix in its first real run.** code-reviewer and ui-reviewer ran in
+every round that changed `apps/web` (rounds 1 and 2). In round 3 only test files had changed:
+code-reviewer was rightly skipped, and ui-reviewer ran again because it had reported the
+blocking finding of round 2. contract-agent ran in round 1 only. Every path in the run's
+lists was repo-relative.
+
+**What the loop did not catch, and what did.**
+- *Focus lost when a removal empties the search results.* code-reviewer raised it in rounds 1
+  and 2 as a question for the user: with the search showing only MSFT in the Watchlist view,
+  unstarring it left no row and no "Show all stocks", so focus fell to the page. The user chose
+  "Clear search", and the spec gained the scenario "The last match of a search".
+- *The tab's name read "Watchlist3".* Seen in the hand check and in ui-reviewer's notes: the
+  count was a flex item with no space before it. The label is now one inline run, and a
+  Playwright test checks the accessible name "Watchlist 2" in Chromium.
+- *"0 of 0 stocks in your watchlist"* over the empty state with search text, and the switch
+  sitting 8 px under the header but 24 px over the search box. Both fixed and specified.
+- *No focus outline on the star* (Tailwind v4: `outline-none` with `focus-visible:outline-2`
+  draws nothing without `outline-solid`). Caught by the build's failing tests, fixed in round 1.
+- *The 150 ms limit for subscribing a new row was not checked.* test-reviewer asked twice;
+  the final test times the socket message inside the page.
+
+**Course corrections worth noting.**
+- Three spec scenarios were added after the proposal gate ("Name of the option", "Nothing
+  saved, with search text", "The last match of a search") and two requirements reworded. Each
+  new test passed 10 runs of 10, then the whole suite twice.
+- The new live region made `getByRole('status')` match two elements, which broke 26 tests in
+  the older specs. test-engineer added a `connectionChip` helper instead of loosening them.
+- A macOS `sed -i -E` call left a stray `watchlistMarkets.test.tsx-E` file behind; it was
+  compared with the real file and removed before the commit.
+- The servers on 5173 and 8080 kept their process ids through every run; the hand check used
+  servers of its own, stopped afterwards.
+
+**Follow-ups.**
+- The user measures FPS by hand on the 120 Hz Mac and records it in 0009 (still open).
+- Left as nits:
+  - Tests: "Stock list still loading" does not check where the star's place sits or the 2 s
+    wait; "Add from the page" returns through the Markets link instead of Back.
+  - An older `@ui` loading screenshot on the phone failed once under full-suite load during
+    the review loop, then passed.
+  - ui-reviewer suggested a visible header over the star column and a star nearer the title on
+    the stock page; both are as designed (the header has a hidden label).
+- Merge into `main` when the user says so.
