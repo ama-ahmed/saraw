@@ -1,0 +1,27 @@
+{
+  "name": "mini-trading-app",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.20.0",
+  "engines": {
+    "node": ">=22.20"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @app/server --filter @app/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "openspec": "XDG_DATA_HOME=$PWD/.cache/xdg-data XDG_CONFIG_HOME=$PWD/.cache/xdg-config OPENSPEC_TELEMETRY=0 DO_NOT_TRACK=1 openspec",
+    "skills": "DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 pnpm dlx skills@1.11.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@fission-ai/openspec": "^2.4.1",
+    "@types/node": "^22.20.8",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

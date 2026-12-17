@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+*.log
+.env
+.env.*
+# Playwright
+playwright-report/
+test-results/
+# Personal Claude Code settings stay local
+.claude/settings.local.json
+
+# Tool data kept inside the project (OpenSpec registry, etc.)
+.cache/
