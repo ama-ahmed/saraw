@@ -1,0 +1,23 @@
+# 0008. Cache by kind of data; never cache live prices
+
+Status: accepted (to implement with the list and detail features) · Date: 2026-12-17
+
+## Context
+The prototype persisted live prices to localStorage forever, so prices from days ago could
+appear as live.
+
+## Decision
+| Data | Where | Saved to disk | Fresh for |
+|---|---|---|---|
+| Stock list (symbol, name, sector) | React Query | Yes, 24 h | 1 h |
+| Chart history 1W / 1M / 1Y | React Query | Yes | 5 min (1W) to 1 h (1Y) |
+| Chart history 1D | React Query, with live ticks appended | No | Live |
+| Live prices | Quote store outside React | No | Live |
+| Watchlist | localStorage | Yes | User data, never expires |
+
+The persisted cache carries the app version as a buster and a whitelist of which queries
+are saved.
+
+## Why
+React Query is built for request/response data. At 10-60 updates a second, live prices
+would churn its cache and trigger synchronous localStorage writes.

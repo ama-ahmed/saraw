@@ -1,0 +1,16 @@
+# Decisions
+
+One note per real choice, with what we gave up. Template: `.claude/skills/decision-record`.
+
+| # | Decision |
+|---|---|
+| [0001](0001-vite-react-spa-over-nextjs.md) | Vite + React SPA, not Next.js |
+| [0002](0002-subscribe-to-prices-by-symbol.md) | Subscribe to prices by symbol, per connection, in memory |
+| [0003](0003-evaluate-optimize-loop.md) | Stop the review-and-fix loop on progress, not a fixed count |
+| [0004](0004-lean-list-over-tablecn-data-grid.md) | Lean stock list instead of tablecn's data grid |
+| [0005](0005-orchestration.md) | Subagents for approval steps, workflow for build + evaluate; models per role |
+| [0006](0006-spec-driven-with-openspec.md) | OpenSpec, installed in the project only |
+| [0007](0007-parse-on-main-thread-validate-at-boundary.md) | Parse on the main thread, validate at the boundary |
+| [0008](0008-cache-policy.md) | Cache by kind of data; never cache live prices |
+| [0009](0009-quality-targets.md) | Quality targets (110+ FPS, frame budget, bundle, axe) |
+| [0010](0010-tooling.md) | pnpm workspaces, TypeScript 7, Biome, Vitest |
