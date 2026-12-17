@@ -49,5 +49,8 @@ cheap, and browsers answer pings themselves.
   format.
 
 ## Evidence
-To be measured during the build: the simulator's step time at 5,000 symbols, and the server's
-CPU with one client at 60 ticks per second and 1,000 subscriptions.
+- Simulator step at 5,000 symbols: about 0.07 ms (unit test in `simulator.test.ts`, 2026-12-17).
+- Checked by hand through the dev proxy: `hello`, `snapshot`, `unknown_symbol`, then `quotes`
+  with `seq` 1 to 47 in 6 s at 20 ticks/s.
+- To be measured with the stock list: server CPU with one client at 60 ticks per second and
+  1,000 subscriptions.
