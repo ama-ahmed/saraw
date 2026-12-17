@@ -1,0 +1,311 @@
+# live-quotes Specification
+
+## Purpose
+
+Keeps live prices in the web app correct and cheap to render: one shared connection per tab
+that recovers on its own, validation of everything it receives, and per-symbol subscriptions
+that re-render only what changed.
+
+## Requirements
+
+### Requirement: One shared connection with a visible state
+The web app SHALL open at most one price socket per tab, shared by everything that shows
+prices, and SHALL expose its state as one of `connecting`, `live`, `reconnecting` or `offline`.
+The state becomes `live` when the server's `hello` arrives.
+
+#### Scenario: First connect
+- **WHEN** the app starts and the server is reachable
+- **THEN** the state is `connecting` until `hello` arrives, then `live`
+
+#### Scenario: Many consumers, one socket
+- **GIVEN** 50 components that each show a price
+- **WHEN** they are all mounted
+- **THEN** exactly one socket is open
+
+#### Scenario: Reading the state
+- **GIVEN** a component that reads the connection state
+- **WHEN** the state changes from `live` to `reconnecting`
+- **THEN** that component re-renders with `reconnecting`
+- **AND** components that read only quotes do not re-render because of it
+
+### Requirement: Socket address
+The socket address SHALL be the server address with the documented socket path and the web
+app's protocol version. The server address is `VITE_API_URL` when set, otherwise the page's
+own origin (the dev server proxies the socket path to the server).
+
+#### Scenario: Same origin
+- **GIVEN** `VITE_API_URL` is empty and the page is `http://localhost:5173/`
+- **WHEN** the socket connects
+- **THEN** it uses `ws://localhost:5173` with the documented path and version 1
+
+#### Scenario: Separate server
+- **GIVEN** `VITE_API_URL` is `https://api.example.com`
+- **WHEN** the socket connects
+- **THEN** it uses `wss://api.example.com` with the documented path and version 1
+
+### Requirement: Reconnect with backoff and jitter
+When the connection is lost or cannot be opened, the state SHALL become `reconnecting` and the
+client SHALL retry after delays that double from 0.5 s up to a cap of 15 s, each randomized
+within a documented range. A connection that reaches `live` SHALL reset the delay.
+
+#### Scenario: Server unreachable
+- **GIVEN** the server refuses connections
+- **WHEN** six attempts fail in a row
+- **THEN** each delay lies within its documented range for 0.5 s, 1 s, 2 s, 4 s, 8 s and 15 s
+- **AND** no delay is longer than 15 s
+
+#### Scenario: Delay resets after success
+- **GIVEN** three failed attempts followed by a connection that reached `live`
+- **WHEN** that connection drops
+- **THEN** the next attempt is scheduled within the range for 0.5 s
+
+### Requirement: Dead connection detection
+While connected, the client SHALL treat a silence of more than 2.5 heartbeat intervals (as
+announced in `hello`) as a dead connection: close it and reconnect. Any message counts as a
+sign of life.
+
+#### Scenario: Heartbeats stop
+- **GIVEN** a `live` connection with a 5,000 ms heartbeat interval
+- **WHEN** no message arrives for 12.5 s
+- **THEN** the client closes that socket and the state becomes `reconnecting`
+
+#### Scenario: Heartbeats keep coming
+- **GIVEN** a `live` connection
+- **WHEN** a heartbeat arrives every interval for one minute
+- **THEN** the client never closes the socket
+
+### Requirement: Resubscribe after reconnect
+After every reconnect the client SHALL send the tick rate it was asked to use (if not the
+default) and one `subscribe` with every symbol it keeps subscribed (at most 1,000, see "Client
+subscription limit"), and nothing for symbols released while disconnected.
+
+#### Scenario: Subscriptions survive a reconnect
+- **GIVEN** consumers of `AAPL` and `MSFT`, tick rate set to 30, and a consumer of `TSLA` that
+  unmounted while the connection was down
+- **WHEN** the client reconnects
+- **THEN** it sends `config` with tick rate 30 and `subscribe` with exactly `AAPL` and `MSFT`
+
+#### Scenario: Reconnect at the limit
+- **GIVEN** 1,000 subscribed symbols and 5 waiting symbols, and 2 subscribed symbols whose last
+  consumer unmounted while the connection was down
+- **WHEN** the client reconnects
+- **THEN** it sends exactly one `subscribe`, with 1,000 symbols: the 998 still subscribed and
+  the first 2 waiting symbols
+
+### Requirement: Offline
+When the browser reports it is offline, the state SHALL become `offline` and no attempts SHALL
+be made until the browser is online again; then the client SHALL reconnect at once. When the
+server rejects the protocol version, the state SHALL become `offline` and the client SHALL NOT
+retry.
+
+#### Scenario: Browser goes offline and back
+- **GIVEN** a `live` connection
+- **WHEN** the browser fires `offline`
+- **THEN** the state is `offline` and no connection attempt is made while offline
+- **WHEN** the browser fires `online`
+- **THEN** a connection attempt starts immediately
+
+#### Scenario: Version rejected
+- **WHEN** the server answers with an `error` with code `unsupported_version` and closes
+- **THEN** the state is `offline` and no further attempt is made
+
+### Requirement: Last prices are kept on disconnect
+Quotes already received SHALL stay readable while the connection is down. After a reconnect,
+the `snapshot` SHALL replace the stored quote of each of its symbols, whatever its time,
+because times from different server runs cannot be compared.
+
+#### Scenario: Disconnect keeps prices
+- **GIVEN** a component showing the quote of `AAPL`
+- **WHEN** the connection drops
+- **THEN** the component still shows the last quote of `AAPL`
+
+#### Scenario: Snapshot after a server restart replaces an older-looking quote
+- **GIVEN** a stored `AAPL` quote with time T, received before a server restart
+- **WHEN** after reconnecting, a `snapshot` arrives with an `AAPL` quote whose time is before T
+- **THEN** the stored `AAPL` quote is the snapshot's
+- **AND** later `quotes` for `AAPL` with a time at or after the snapshot's are applied
+
+### Requirement: Validation at the boundary
+Every message from the server SHALL be parsed and validated against the web app's own schemas
+before use. Invalid messages and messages of an unknown type SHALL be dropped and counted, and
+SHALL NOT reach the quote store or throw. Unknown fields SHALL be ignored. One invalid quote in
+a batch SHALL be dropped on its own; the valid quotes in that batch are applied.
+
+#### Scenario: Contract examples decode
+- **WHEN** each example in `docs/api/examples/socket/server/` is decoded
+- **THEN** it decodes to the message it shows
+
+#### Scenario: Not JSON
+- **WHEN** the socket receives `not json`
+- **THEN** the message is dropped, the invalid counter goes up by one and no quote changes
+
+#### Scenario: Unknown type
+- **WHEN** the socket receives `{"type":"news","headline":"..."}`
+- **THEN** it is dropped without an error and the unknown-type counter goes up by one
+
+#### Scenario: Unknown field
+- **WHEN** a `heartbeat` arrives with an extra field `"region":"eu"`
+- **THEN** it is accepted as a heartbeat
+
+#### Scenario: One bad quote in a batch
+- **WHEN** a `quotes` message holds a valid quote for `AAPL` and a quote for `MSFT` whose price
+  is the string `"412.10"`
+- **THEN** the `AAPL` quote is applied, the `MSFT` quote is dropped and counted, and the stored
+  `MSFT` quote is unchanged
+
+### Requirement: Reference-counted subscriptions
+Consumers SHALL subscribe per symbol. The client SHALL send `subscribe` for a symbol only when
+it gets its first consumer (or, if it had to wait, when it gets a place under the client
+subscription limit) and `unsubscribe` only when it loses its last one. Changes made in the same
+task SHALL be sent together in as few messages as possible.
+
+#### Scenario: Two consumers of one symbol
+- **GIVEN** two consumers of `AAPL`
+- **WHEN** the first unmounts
+- **THEN** no `unsubscribe` is sent
+- **WHEN** the second unmounts
+- **THEN** one `unsubscribe` with `AAPL` is sent
+
+#### Scenario: Many consumers mount at once
+- **GIVEN** a `live` connection
+- **WHEN** 100 consumers of 100 different symbols mount in the same task
+- **THEN** one `subscribe` message with all 100 symbols is sent
+
+#### Scenario: Mount and unmount in the same task
+- **WHEN** a consumer of `AAPL` mounts and unmounts in the same task, with no other consumer
+- **THEN** no message is sent
+
+### Requirement: Updates once per frame, only for what changed
+Received quotes SHALL be applied at most once per animation frame. A consumer of a symbol SHALL
+be notified only when that symbol's quote changed, and at most once per frame. A quote in a
+`quotes` message older than the stored one SHALL be ignored. A quote in a `snapshot` SHALL
+always replace the stored one, whatever its time.
+
+#### Scenario: Several quotes before a frame
+- **GIVEN** a consumer of `AAPL`
+- **WHEN** three quotes for `AAPL` arrive before the next frame
+- **THEN** the consumer is notified once, with the last of them
+
+#### Scenario: Other symbols do not re-render
+- **GIVEN** consumers of `AAPL` and `MSFT`
+- **WHEN** a batch contains only `MSFT`
+- **THEN** the `AAPL` consumer is not re-rendered
+
+#### Scenario: Older quote
+- **GIVEN** a stored `AAPL` quote with time T
+- **WHEN** a `quotes` message with an `AAPL` quote whose time is before T arrives
+- **THEN** the stored quote is unchanged
+
+#### Scenario: Older snapshot quote
+- **GIVEN** a stored `AAPL` quote with time T
+- **WHEN** a `snapshot` with an `AAPL` quote whose time is before T arrives
+- **THEN** the stored quote is the snapshot's and consumers of `AAPL` are notified
+
+### Requirement: Tick rate setting
+The client SHALL let the app set the tick rate for its connection from 1 to 60. It is sent at
+once when connected and again after every reconnect. Values outside the range SHALL be refused
+without sending anything.
+
+#### Scenario: Set while live
+- **GIVEN** a `live` connection
+- **WHEN** the app sets the tick rate to 30
+- **THEN** one `config` with tick rate 30 is sent
+
+#### Scenario: Invalid value
+- **WHEN** the app sets the tick rate to 0 or 61
+- **THEN** it is refused and no message is sent
+
+### Requirement: Client subscription limit
+The client SHALL keep at most 1,000 symbols subscribed on a connection, counting every symbol
+it has sent in a `subscribe` and not since in an `unsubscribe`, whether the server knows it or
+not. A symbol that gets its first consumer while 1,000 are subscribed SHALL wait, in the order
+symbols got their first consumer, and the client SHALL log a warning in development naming it.
+
+#### Scenario: One symbol over the limit
+- **GIVEN** a `live` connection with no subscriptions
+- **WHEN** consumers of 1,001 different valid symbols mount in the same task
+- **THEN** exactly one `subscribe` is sent, with the first 1,000 symbols in mount order
+- **AND** the 1,001st symbol is not sent, and in development a warning naming it is logged
+
+#### Scenario: No warning in production
+- **GIVEN** the app runs in production mode and 1,000 symbols are subscribed
+- **WHEN** a consumer of another symbol mounts
+- **THEN** that symbol waits and nothing is logged
+
+### Requirement: Waiting symbols take freed places
+When a subscribed symbol loses its last consumer while symbols are waiting, the client SHALL
+subscribe the first waiting symbol, sending the `unsubscribe` for the released symbol before
+the `subscribe` that takes its place. A waiting symbol that loses its last consumer SHALL leave
+the queue without any message.
+
+#### Scenario: Release makes room
+- **GIVEN** a `live` connection with 1,000 subscribed symbols including `AAPL`, and `XOM`
+  waiting
+- **WHEN** the last consumer of `AAPL` unmounts
+- **THEN** the client sends `unsubscribe` with `AAPL`, then `subscribe` with exactly `XOM`, in
+  that order
+- **AND** 1,000 symbols are subscribed
+
+#### Scenario: The waiting consumer gets its price
+- **GIVEN** `XOM` was waiting and has just been sent in a `subscribe`
+- **WHEN** the `snapshot` for that `subscribe` arrives with a quote for `XOM`
+- **THEN** the consumer of `XOM` is notified with that quote
+
+#### Scenario: Waiting symbol released
+- **GIVEN** 1,000 subscribed symbols, and `XOM` then `CVX` waiting
+- **WHEN** the last consumer of `XOM` unmounts
+- **THEN** no message is sent
+- **WHEN** a subscribed symbol then loses its last consumer
+- **THEN** the `subscribe` that follows its `unsubscribe` holds exactly `CVX`
+
+### Requirement: Symbol format checked before sending
+The client SHALL refuse locally a symbol that does not match the documented symbol format: it
+is never sent, never counted toward the limit or queued, nothing is thrown to the consumer, and
+a warning naming it is logged in development. Valid symbols retained in the same task are sent
+as usual.
+
+#### Scenario: Lower-case symbol
+- **GIVEN** a `live` connection
+- **WHEN** a consumer of `aapl` mounts
+- **THEN** no message is sent
+- **AND** in development a warning naming `aapl` is logged
+
+#### Scenario: One bad symbol does not block a batch
+- **GIVEN** a `live` connection
+- **WHEN** consumers of `aapl` and `MSFT` mount in the same task
+- **THEN** one `subscribe` with exactly `MSFT` is sent
+
+### Requirement: Non-fatal server errors are logged
+Every `error` from the server other than `unsupported_version`, including codes the client does
+not know, SHALL be logged in development with its code. It SHALL NOT change the connection
+state, close the socket or change any quote.
+
+#### Scenario: Unknown symbol reported
+- **GIVEN** a `live` connection
+- **WHEN** an `error` with code `unknown_symbol` and `symbols` `["NOPE"]` arrives
+- **THEN** in development it is logged with its code and symbols
+- **AND** the state stays `live` and the socket stays open
+
+#### Scenario: Unknown error code
+- **GIVEN** a `live` connection
+- **WHEN** an `error` with code `rate_limited` arrives
+- **THEN** in development it is logged with its code
+- **AND** the state stays `live` and the socket stays open
+
+### Requirement: A socket that cannot be created is retried
+When creating the WebSocket throws (for example an invalid `VITE_API_URL`, or a `ws://` address
+from an `https` page), the client SHALL NOT throw to its caller and SHALL NOT stop retrying:
+the attempt counts as failed, the state becomes `reconnecting` (or `offline` while the browser
+reports it is offline) and the next attempt is scheduled with the normal backoff.
+
+#### Scenario: Constructor throws on the first attempt
+- **GIVEN** the browser is online and creating the socket throws
+- **WHEN** the client starts
+- **THEN** starting returns without throwing and the state is `reconnecting`
+- **AND** one attempt is scheduled within the range for 0.5 s
+
+#### Scenario: Creation succeeds later
+- **GIVEN** creating the socket threw on the first two attempts
+- **WHEN** the third attempt creates the socket and `hello` arrives
+- **THEN** the state is `live` and the next lost connection is retried within the range for
+  0.5 s

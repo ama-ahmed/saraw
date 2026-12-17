@@ -1,0 +1,493 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeSocket, quote } from './fakeSocket.ts';
+import { MarketSocket, type NetworkStatus } from './marketSocket.ts';
+import { createDecodeStats } from './protocol/decode.ts';
+import type { Quote } from './protocol/schemas.ts';
+
+function fakeNetwork() {
+  let online = true;
+  let listener: ((online: boolean) => void) | null = null;
+  const network: NetworkStatus = {
+    isOnline: () => online,
+    subscribe(cb) {
+      listener = cb;
+      return () => {
+        listener = null;
+      };
+    },
+  };
+  return {
+    network,
+    set(value: boolean) {
+      online = value;
+      listener?.(value);
+    },
+  };
+}
+
+function setup(
+  randomValue = 1,
+  extra: Partial<ConstructorParameters<typeof MarketSocket>[0]> = {},
+) {
+  const net = fakeNetwork();
+  const quotes: Quote[] = [];
+  const warnings: Array<{ message: string; detail?: unknown }> = [];
+  const stats = createDecodeStats();
+  const socket = new MarketSocket({
+    url: 'ws://test/ws?v=1',
+    createSocket: (url) => new FakeSocket(url),
+    onQuotes: (q) => quotes.push(...q),
+    random: () => randomValue,
+    network: net.network,
+    stats,
+    logger: { warn: (message, detail) => warnings.push({ message, detail }) },
+    dev: true,
+    ...extra,
+  });
+  const states: string[] = [];
+  socket.subscribeState(() => states.push(socket.getState()));
+  return { socket, net, quotes, stats, states, warnings };
+}
+
+const flush = () => Promise.resolve();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  FakeSocket.reset();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('connection state', () => {
+  it('is connecting until hello, then live', () => {
+    const { socket } = setup();
+    expect(socket.getState()).toBe('connecting');
+    socket.start();
+    FakeSocket.last.open();
+    expect(socket.getState()).toBe('connecting');
+    FakeSocket.last.receive({ type: 'hello', version: 1, tickRate: 10, heartbeatMs: 5000 });
+    expect(socket.getState()).toBe('live');
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(FakeSocket.last.url).toBe('ws://test/ws?v=1');
+  });
+
+  it('start is idempotent: one socket however often it is called', () => {
+    const { socket } = setup();
+    socket.start();
+    socket.start();
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it('forwards snapshot and quotes and counts a seq gap', () => {
+    const { socket, quotes, stats } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 1, 1)] });
+    FakeSocket.last.receive({ type: 'quotes', seq: 1, quotes: [quote('AAPL', 2, 2)] });
+    FakeSocket.last.receive({ type: 'quotes', seq: 3, quotes: [quote('AAPL', 3, 3)] });
+    expect(quotes.map((q) => q.price)).toEqual([1, 2, 3]);
+    expect(stats.seqGaps).toBe(1);
+  });
+});
+
+describe('reconnect with backoff and jitter', () => {
+  it('waits within each documented range and never more than 15 s', () => {
+    const lows = [250, 500, 1000, 2000, 4000, 7500];
+    const highs = [500, 1000, 2000, 4000, 8000, 15000];
+    for (const [random, bounds] of [
+      [0, lows],
+      [1, highs],
+    ] as const) {
+      FakeSocket.reset();
+      const { socket } = setup(random);
+      socket.start();
+      for (const bound of bounds) {
+        FakeSocket.last.serverClose();
+        expect(socket.getState()).toBe('reconnecting');
+        const count = FakeSocket.instances.length;
+        vi.advanceTimersByTime(bound - 1);
+        expect(FakeSocket.instances).toHaveLength(count);
+        vi.advanceTimersByTime(1);
+        expect(FakeSocket.instances).toHaveLength(count + 1);
+      }
+      FakeSocket.last.serverClose();
+      vi.advanceTimersByTime(15000);
+      expect(FakeSocket.instances).toHaveLength(bounds.length + 2);
+      socket.dispose();
+    }
+  });
+
+  it('resets the delay after reaching live', () => {
+    const { socket } = setup(1);
+    socket.start();
+    for (const wait of [500, 1000, 2000]) {
+      FakeSocket.last.serverClose();
+      vi.advanceTimersByTime(wait);
+    }
+    FakeSocket.last.hello();
+    FakeSocket.last.serverClose();
+    const count = FakeSocket.instances.length;
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.instances).toHaveLength(count + 1);
+  });
+
+  it('treats a connection that sends no hello within 10 s as failed', () => {
+    const { socket } = setup(1);
+    socket.start();
+    FakeSocket.last.open();
+    vi.advanceTimersByTime(10_000);
+    expect(socket.getState()).toBe('reconnecting');
+    expect(FakeSocket.instances[0]?.closeCalls).toBe(1);
+  });
+});
+
+describe('dead connection detection', () => {
+  it('reconnects after 12.5 s of silence', () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    vi.advanceTimersByTime(12_499);
+    expect(socket.getState()).toBe('live');
+    vi.advanceTimersByTime(1);
+    expect(socket.getState()).toBe('reconnecting');
+    expect(FakeSocket.instances[0]?.closeCalls).toBe(1);
+  });
+
+  it('stays connected while heartbeats keep coming', () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    for (let i = 0; i < 12; i++) {
+      vi.advanceTimersByTime(5000);
+      FakeSocket.last.receive({ type: 'heartbeat', ts: Date.now() });
+    }
+    expect(socket.getState()).toBe('live');
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(FakeSocket.last.closeCalls).toBe(0);
+  });
+});
+
+describe('reference-counted subscriptions', () => {
+  it('subscribes on the first consumer and unsubscribes on the last', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.retain('AAPL');
+    socket.retain('AAPL');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([{ type: 'subscribe', symbols: ['AAPL'] }]);
+    socket.release('AAPL');
+    await flush();
+    expect(FakeSocket.last.sent).toHaveLength(1);
+    socket.release('AAPL');
+    await flush();
+    expect(FakeSocket.last.sent.at(-1)).toEqual({ type: 'unsubscribe', symbols: ['AAPL'] });
+  });
+
+  it('sends one subscribe for many consumers mounted in the same task', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    const symbols = Array.from({ length: 100 }, (_, i) => `S${i}`);
+    for (const symbol of symbols) socket.retain(symbol);
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([{ type: 'subscribe', symbols }]);
+  });
+
+  it('sends nothing for mount and unmount in the same task', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.retain('AAPL');
+    socket.release('AAPL');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+  });
+});
+
+describe('resubscribe after reconnect', () => {
+  it('sends config and exactly the symbols still wanted', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.retain('AAPL');
+    socket.retain('MSFT');
+    socket.retain('TSLA');
+    socket.setTickRate(30);
+    await flush();
+    FakeSocket.last.serverClose();
+    socket.release('TSLA');
+    await flush();
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.last.sent).toEqual([]); // nothing before hello
+    FakeSocket.last.hello();
+    expect(FakeSocket.last.sent).toEqual([
+      { type: 'config', tickRate: 30 },
+      { type: 'subscribe', symbols: ['AAPL', 'MSFT'] },
+    ]);
+  });
+
+  it('does not send config when the tick rate is the default', () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.setTickRate(10);
+    FakeSocket.last.serverClose();
+    vi.advanceTimersByTime(500);
+    FakeSocket.last.hello();
+    expect(FakeSocket.last.sent).toEqual([]);
+  });
+});
+
+describe('offline', () => {
+  it('goes offline without attempts, and reconnects at once when back online', () => {
+    const { socket, net } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    net.set(false);
+    expect(socket.getState()).toBe('offline');
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    net.set(true);
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(socket.getState()).toBe('connecting');
+  });
+
+  it('starts offline when the browser is offline', () => {
+    const { socket, net } = setup();
+    net.set(false);
+    socket.start();
+    expect(socket.getState()).toBe('offline');
+    expect(FakeSocket.instances).toHaveLength(0);
+  });
+
+  it('is offline for good after unsupported_version', () => {
+    const { socket, net } = setup();
+    socket.start();
+    FakeSocket.last.open();
+    FakeSocket.last.receive({ type: 'error', code: 'unsupported_version', message: 'no' });
+    FakeSocket.last.serverClose(4000);
+    expect(socket.getState()).toBe('offline');
+    vi.advanceTimersByTime(60_000);
+    net.set(false);
+    net.set(true);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+});
+
+describe('tick rate setting', () => {
+  it('sends config while live', () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    expect(socket.setTickRate(30)).toBe(true);
+    expect(FakeSocket.last.sent).toEqual([{ type: 'config', tickRate: 30 }]);
+  });
+
+  it('refuses values outside 1 to 60 without sending', () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    for (const bad of [0, 61, 2.5, Number.NaN]) expect(socket.setTickRate(bad)).toBe(false);
+    expect(FakeSocket.last.sent).toEqual([]);
+  });
+});
+
+const names = (count: number, prefix = 'S') =>
+  Array.from({ length: count }, (_, i) => `${prefix}${i}`);
+
+describe('client subscription limit', () => {
+  it('sends the first 1,000 symbols in one subscribe and holds the rest back', async () => {
+    const { socket, warnings } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    const all = names(1001);
+    for (const symbol of all) socket.retain(symbol);
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([{ type: 'subscribe', symbols: all.slice(0, 1000) }]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain('S1000');
+  });
+
+  it('logs nothing in production', async () => {
+    const { socket, warnings } = setup(1, { dev: false });
+    socket.start();
+    FakeSocket.last.hello();
+    for (const symbol of names(1001)) socket.retain(symbol);
+    await flush();
+    expect(warnings).toEqual([]);
+  });
+});
+
+describe('waiting symbols take freed places', () => {
+  async function full() {
+    const ctx = setup();
+    ctx.socket.start();
+    FakeSocket.last.hello();
+    const all = names(1000);
+    for (const symbol of all) ctx.socket.retain(symbol);
+    ctx.socket.retain('XOM');
+    ctx.socket.retain('CVX');
+    await flush();
+    FakeSocket.last.sent.length = 0;
+    return ctx;
+  }
+
+  it('sends unsubscribe before the subscribe that takes the place', async () => {
+    const { socket } = await full();
+    socket.release('S5');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([
+      { type: 'unsubscribe', symbols: ['S5'] },
+      { type: 'subscribe', symbols: ['XOM'] },
+    ]);
+  });
+
+  it('gives the waiting consumer its snapshot quote', async () => {
+    const { socket, quotes } = await full();
+    socket.release('S5');
+    await flush();
+    FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('XOM', 100, 1)] });
+    expect(quotes.map((q) => q.symbol)).toEqual(['XOM']);
+  });
+
+  it('lets a released waiting symbol leave the queue silently', async () => {
+    const { socket } = await full();
+    socket.release('XOM');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+    socket.release('S5');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([
+      { type: 'unsubscribe', symbols: ['S5'] },
+      { type: 'subscribe', symbols: ['CVX'] },
+    ]);
+  });
+
+  it('reconnects at the limit with one subscribe', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    const all = names(1000);
+    for (const symbol of all) socket.retain(symbol);
+    for (const symbol of names(5, 'W')) socket.retain(symbol);
+    await flush();
+    FakeSocket.last.serverClose();
+    socket.release('S1');
+    socket.release('S2');
+    await flush();
+    vi.advanceTimersByTime(500);
+    FakeSocket.last.hello();
+    const sent = FakeSocket.last.sent;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.symbols).toEqual([...all.filter((s) => s !== 'S1' && s !== 'S2'), 'W0', 'W1']);
+  });
+});
+
+describe('symbol format', () => {
+  it('refuses a lower-case symbol with a warning and sends nothing', async () => {
+    const { socket, warnings } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.retain('aapl');
+    socket.release('aapl');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+    expect(warnings[0]?.message).toContain('aapl');
+  });
+
+  it('does not let one bad symbol block the batch', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.retain('aapl');
+    socket.retain('MSFT');
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([{ type: 'subscribe', symbols: ['MSFT'] }]);
+  });
+});
+
+describe('server errors', () => {
+  it.each([
+    ['unknown_symbol', ['NOPE']],
+    ['rate_limited', undefined],
+  ])('logs %s and stays live', (code, symbols) => {
+    const { socket, warnings } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    FakeSocket.last.receive({ type: 'error', code, message: 'x', ...(symbols ? { symbols } : {}) });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toContain(code);
+    expect(JSON.stringify(warnings[0]?.detail)).toContain(symbols ? 'NOPE' : 'x');
+    expect(socket.getState()).toBe('live');
+    expect(FakeSocket.last.closeCalls).toBe(0);
+  });
+});
+
+describe('a socket that cannot be created', () => {
+  it('does not throw, retries with the normal backoff and recovers', () => {
+    let failures = 2;
+    const { socket, warnings } = setup(0, {
+      createSocket: (url) => {
+        if (failures-- > 0) throw new Error('bad url');
+        return new FakeSocket(url);
+      },
+    });
+    expect(() => socket.start()).not.toThrow();
+    expect(socket.getState()).toBe('reconnecting');
+    expect(warnings).toHaveLength(1);
+    vi.advanceTimersByTime(250); // 0.5 s base, equal jitter, random 0: 250 ms
+    expect(socket.getState()).toBe('reconnecting');
+    vi.advanceTimersByTime(500); // second delay: 500 ms
+    expect(FakeSocket.instances).toHaveLength(1);
+    FakeSocket.last.hello();
+    expect(socket.getState()).toBe('live');
+  });
+
+  it('goes offline instead when the browser is offline', () => {
+    const { socket, net } = setup(1, {
+      createSocket: () => {
+        throw new Error('bad url');
+      },
+    });
+    socket.start();
+    net.set(false);
+    expect(socket.getState()).toBe('offline');
+  });
+});
+
+describe('snapshot after a server restart', () => {
+  it('replaces an older-looking quote, then applies quotes from the snapshot time on', async () => {
+    const { QuoteStore } = await import('./quoteStore.ts');
+    const frames: Array<() => void> = [];
+    const store = new QuoteStore((cb) => {
+      frames.push(cb);
+      return () => {};
+    });
+    const frame = () => {
+      for (const cb of frames.splice(0)) cb();
+    };
+    const { socket } = setup(1, { onQuotes: (q, source) => store.apply(q, source) });
+    socket.start();
+    FakeSocket.last.hello();
+    FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 10, 1000)] });
+    frame();
+    expect(store.get('AAPL')?.ts).toBe(1000);
+
+    FakeSocket.last.serverClose();
+    vi.advanceTimersByTime(15000);
+    FakeSocket.last.hello();
+    FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 7, 400)] });
+    frame();
+    expect(store.get('AAPL')).toMatchObject({ price: 7, ts: 400 });
+
+    FakeSocket.last.receive({ type: 'quotes', seq: 1, quotes: [quote('AAPL', 8, 400)] });
+    frame();
+    expect(store.get('AAPL')?.price).toBe(8);
+    FakeSocket.last.receive({ type: 'quotes', seq: 2, quotes: [quote('AAPL', 9, 500)] });
+    frame();
+    expect(store.get('AAPL')?.price).toBe(9);
+    socket.dispose();
+  });
+});

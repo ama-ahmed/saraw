@@ -1,0 +1,6 @@
+{
+  "type": "hello",
+  "version": 1,
+  "tickRate": 10,
+  "heartbeatMs": 5000
+}

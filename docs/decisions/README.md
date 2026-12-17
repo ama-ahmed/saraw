@@ -15,3 +15,4 @@ One note per real choice, with what we gave up. Template: `.claude/skills/decisi
 | [0009](0009-quality-targets.md) | Quality targets (110+ FPS, frame budget, bundle, axe) |
 | [0010](0010-tooling.md) | pnpm workspaces, TypeScript 7, Biome, Vitest |
 | [0011](0011-written-contract-no-shared-code.md) | The apps share a written contract, not code |
+| [0012](0012-price-socket-details.md) | Price socket: hello first, reject versions after the handshake, send only the latest value |

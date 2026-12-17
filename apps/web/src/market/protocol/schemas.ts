@@ -1,0 +1,68 @@
+import { z } from 'zod';
+
+// The web app's own schemas for docs/api/socket.md (protocol version 1).
+// Readers are tolerant: no `.strict()`, unknown fields are dropped by zod.
+
+export const PROTOCOL_VERSION = 1;
+export const SOCKET_PATH = '/ws';
+/** Most symbols one connection may keep subscribed (docs/api/socket.md). */
+export const MAX_SUBSCRIBED_SYMBOLS = 1000;
+export const MIN_TICK_RATE = 1;
+export const MAX_TICK_RATE = 60;
+export const CONNECT_TIMEOUT_MS = 10_000;
+export const DEAD_AFTER_HEARTBEATS = 2.5;
+
+export const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
+
+export const Quote = z.object({
+  symbol: z.string().regex(SYMBOL_PATTERN),
+  price: z.number().positive(),
+  change: z.number(),
+  changePercent: z.number(),
+  ts: z.number().int(),
+});
+export type Quote = z.infer<typeof Quote>;
+
+export const HelloMessage = z.object({
+  type: z.literal('hello'),
+  version: z.number().int(),
+  tickRate: z.number().int().min(MIN_TICK_RATE).max(MAX_TICK_RATE),
+  heartbeatMs: z.number().int().positive(),
+});
+export type HelloMessage = z.infer<typeof HelloMessage>;
+
+export const SnapshotMessage = z.object({
+  type: z.literal('snapshot'),
+  quotes: z.array(Quote),
+});
+export type SnapshotMessage = z.infer<typeof SnapshotMessage>;
+
+export const QuotesMessage = z.object({
+  type: z.literal('quotes'),
+  seq: z.number().int().min(1),
+  quotes: z.array(Quote),
+});
+export type QuotesMessage = z.infer<typeof QuotesMessage>;
+
+export const HeartbeatMessage = z.object({
+  type: z.literal('heartbeat'),
+  ts: z.number().int(),
+});
+export type HeartbeatMessage = z.infer<typeof HeartbeatMessage>;
+
+export const ErrorMessage = z.object({
+  type: z.literal('error'),
+  code: z.string(),
+  message: z.string(),
+  symbols: z.array(z.string()).optional(),
+});
+export type ErrorMessage = z.infer<typeof ErrorMessage>;
+
+export type ServerMessage =
+  HelloMessage | SnapshotMessage | QuotesMessage | HeartbeatMessage | ErrorMessage;
+
+// Client messages the web app sends (built in code, so types only).
+export type ClientMessage =
+  | { type: 'subscribe'; symbols: string[] }
+  | { type: 'unsubscribe'; symbols: string[] }
+  | { type: 'config'; tickRate: number };

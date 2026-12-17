@@ -1,0 +1,9 @@
+{
+  // Test files and vite.config.ts only: the one place Node's types are allowed.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src/**/*.test.ts", "src/**/*.test.tsx", "vite.config.ts"],
+  "exclude": []
+}

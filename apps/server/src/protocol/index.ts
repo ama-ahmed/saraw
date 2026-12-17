@@ -1,0 +1,100 @@
+// The server's own copy of the price socket contract (docs/api/socket.md, protocol version 1).
+// Client messages are validated with zod (tolerant: unknown fields are dropped, never an
+// error). Server messages are plain types: we build them, so we do not parse them.
+import { z } from 'zod';
+
+export const PROTOCOL_VERSION = 1;
+export const SUPPORTED_VERSIONS: readonly number[] = [1];
+
+export const LIMITS = {
+  defaultTickRate: 10,
+  minTickRate: 1,
+  maxTickRate: 60,
+  heartbeatMs: 5_000,
+  maxSymbolsPerMessage: 1_000,
+  maxSymbolsPerConnection: 1_000,
+  maxClientMessageBytes: 65_536,
+  slowClientBufferedBytes: 1_048_576,
+  unsupportedVersionCloseCode: 4_000,
+} as const;
+
+export const SYMBOL_PATTERN = /^[A-Z][A-Z0-9.]{0,9}$/;
+
+export const ERROR_CODES = [
+  'unsupported_version',
+  'invalid_json',
+  'invalid_message',
+  'unknown_type',
+  'unknown_symbol',
+  'too_many_symbols',
+] as const;
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+const SymbolText = z.string().regex(SYMBOL_PATTERN);
+const Symbols = z.array(SymbolText).min(1).max(LIMITS.maxSymbolsPerMessage);
+
+export const SubscribeMessage = z.object({ type: z.literal('subscribe'), symbols: Symbols });
+export const UnsubscribeMessage = z.object({ type: z.literal('unsubscribe'), symbols: Symbols });
+export const ConfigMessage = z.object({
+  type: z.literal('config'),
+  tickRate: z.number().int().min(LIMITS.minTickRate).max(LIMITS.maxTickRate),
+});
+
+export const ClientMessage = z.discriminatedUnion('type', [
+  SubscribeMessage,
+  UnsubscribeMessage,
+  ConfigMessage,
+]);
+export type SubscribeMessage = z.infer<typeof SubscribeMessage>;
+export type UnsubscribeMessage = z.infer<typeof UnsubscribeMessage>;
+export type ConfigMessage = z.infer<typeof ConfigMessage>;
+export type ClientMessage = z.infer<typeof ClientMessage>;
+
+export const CLIENT_MESSAGE_TYPES: readonly string[] = ['subscribe', 'unsubscribe', 'config'];
+
+export interface Quote {
+  symbol: string;
+  price: number;
+  change: number;
+  changePercent: number;
+  ts: number;
+}
+
+export type ServerMessage =
+  | { type: 'hello'; version: number; tickRate: number; heartbeatMs: number }
+  | { type: 'snapshot'; quotes: Quote[] }
+  | { type: 'quotes'; seq: number; quotes: Quote[] }
+  | { type: 'heartbeat'; ts: number }
+  | { type: 'error'; code: ErrorCode; message: string; symbols?: string[] };
+
+export type ParsedClientMessage =
+  | { ok: true; message: ClientMessage }
+  | { ok: false; code: 'invalid_json' | 'invalid_message' | 'unknown_type'; message: string };
+
+/** Turns one received frame into a client message or the documented error. */
+export function parseClientFrame(data: string, isBinary: boolean): ParsedClientMessage {
+  if (isBinary) {
+    return { ok: false, code: 'invalid_message', message: 'Binary frames are not supported' };
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(data);
+  } catch {
+    return { ok: false, code: 'invalid_json', message: 'Message is not valid JSON' };
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    return { ok: false, code: 'invalid_message', message: 'Message must be a JSON object' };
+  }
+  const type = (json as { type?: unknown }).type;
+  if (typeof type !== 'string') {
+    return { ok: false, code: 'invalid_message', message: 'Message needs a string "type"' };
+  }
+  if (!CLIENT_MESSAGE_TYPES.includes(type)) {
+    return { ok: false, code: 'unknown_type', message: `Unknown message type: ${type}` };
+  }
+  const result = ClientMessage.safeParse(json);
+  if (!result.success) {
+    return { ok: false, code: 'invalid_message', message: `Invalid ${type} message` };
+  }
+  return { ok: true, message: result.data };
+}

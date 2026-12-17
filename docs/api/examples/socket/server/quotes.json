@@ -1,0 +1,27 @@
+{
+  "type": "quotes",
+  "seq": 42,
+  "quotes": [
+    {
+      "symbol": "AAPL",
+      "price": 231.52,
+      "change": 1.72,
+      "changePercent": 0.75,
+      "ts": 1797517804233
+    },
+    {
+      "symbol": "NVDA",
+      "price": 138.92,
+      "change": 2.52,
+      "changePercent": 1.85,
+      "ts": 1797517804198
+    },
+    {
+      "symbol": "TSLA",
+      "price": 247.66,
+      "change": -3.64,
+      "changePercent": -1.45,
+      "ts": 1797517804251
+    }
+  ]
+}
