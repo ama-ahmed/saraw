@@ -37,6 +37,7 @@ function subtitleFor(
   if (loading) return 'Loading stocks';
   if (failed) return 'Stock list unavailable';
   if (watchlist) {
+    if (total === 0) return '0 stocks in your watchlist';
     if (searching) return `${formatCount(shown)} of ${formatCount(total)} stocks in your watchlist`;
     return `${formatCount(total)} ${total === 1 ? 'stock' : 'stocks'} in your watchlist`;
   }
@@ -163,6 +164,7 @@ export function Markets() {
   // After a removal in the Watchlist view, focus goes to the row now in its place.
   const removal = useRef<string | null>(null);
   const showAllRef = useRef<HTMLButtonElement>(null);
+  const clearRef = useRef<HTMLButtonElement>(null);
   const previousSymbols = useRef<readonly string[]>(symbols);
   useLayoutEffect(() => {
     const removed = removal.current;
@@ -175,7 +177,7 @@ export function Markets() {
     if (at < 0) return;
     const target = symbols[Math.min(at, symbols.length - 1)];
     if (target === undefined) {
-      showAllRef.current?.focus();
+      (showAllRef.current ?? clearRef.current)?.focus();
       return;
     }
     document.querySelector<HTMLElement>(`[data-watch-star="${CSS.escape(target)}"]`)?.focus();
@@ -205,7 +207,11 @@ export function Markets() {
   } else if (inWatchlist && held === 0) {
     content = <EmptyWatchlist onShowAll={() => setView('all')} buttonRef={showAllRef} />;
   } else if (rows.length === 0) {
-    content = searching ? <NoMatch query={deferredSearch} onClear={clearSearch} /> : <NoStocks />;
+    content = searching ? (
+      <NoMatch query={deferredSearch} onClear={clearSearch} buttonRef={clearRef} />
+    ) : (
+      <NoStocks />
+    );
   } else {
     content = <StockList rows={rows} symbols={symbols} sort={sort} onSort={onSort} />;
   }

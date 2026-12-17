@@ -127,8 +127,8 @@ needs a developer to change `STOCK_COUNT`).
   watchlist`, `1 of 3 stocks in your watchlist` while searching. The page title and the `<h1>`
   stay "Markets": it is the same screen.
 - Content order in the Watchlist view: loading and error as in All; then the empty watchlist
-  when no saved stock is in the list (even with search text); then "No stocks match" when the
-  search finds none; else the list. The storage note (a muted `<p>`, 13/18) sits under the
+  when no saved stock is in the list (even with search text, and then the subtitle is `0 stocks
+  in your watchlist`); then "No stocks match" when the search finds none; else the list. The storage note (a muted `<p>`, 13/18) sits under the
   switch, only in the Watchlist view, only when persistence is `'memory'`.
 - Subscriptions need nothing new: `StockList` gets the filtered rows and `useSubscriptionWindow`
   windows them as before.
@@ -161,7 +161,8 @@ When a star is pressed in the Watchlist view while it has focus and the stock is
 the star records the request (symbol and its index in the shown rows) in a ref provided by
 Markets. Markets, in a layout effect on the new rows, focuses the star of the row now at that
 index, or at the index before it, through `[data-watch-star=...]`; with no rows left, the empty
-state's "Show all stocks" button (by ref). Rows next to a focused one are always rendered (the
+state's "Show all stocks" button (by ref) when the watchlist is empty, or "No stocks match"'s
+"Clear search" button (by ref) when only the search hides the rest (added at the run report). Rows next to a focused one are always rendered (the
 virtualizer's overscan), so the target exists.
 
 Alternative: keep removed rows until the view changes (no focus move, no rows moving under the

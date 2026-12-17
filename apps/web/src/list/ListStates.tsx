@@ -69,7 +69,15 @@ export function LoadError({ onRetry, retrying }: { onRetry: () => void; retrying
   );
 }
 
-export function NoMatch({ query, onClear }: { query: string; onClear: () => void }) {
+export function NoMatch({
+  query,
+  onClear,
+  buttonRef,
+}: {
+  query: string;
+  onClear: () => void;
+  buttonRef?: Ref<HTMLButtonElement>;
+}) {
   return (
     <Empty className={`${SURFACE} py-12`}>
       <EmptyHeader>
@@ -83,6 +91,7 @@ export function NoMatch({ query, onClear }: { query: string; onClear: () => void
       </EmptyHeader>
       <EmptyContent>
         <Button
+          ref={buttonRef}
           type="button"
           variant="outline"
           onClick={onClear}

@@ -432,15 +432,18 @@ Updates per second               [1|10|30|60]
 ```
 
 - **The switch.** "All" and "Watchlist" as a segmented control in the style of the range tabs
-  (shadcn `Tabs`), directly under the header and above the search box: `w-fit` and 32 px high
-  on desktop, full width and 40 px high on phone. "Watchlist" carries the count of saved stocks
-  in 13/20 600 tabular figures, `ink-muted` (`ink` when selected), 6 px after the word.
+  (shadcn `Tabs`), under the header and above the search box, 24 px below the header (or the
+  banner) and 16 px above the search box, so it reads as the list's control, not part of the
+  title: `w-fit` and 32 px high on desktop, full width and 40 px high on phone. "Watchlist"
+  carries the count of saved stocks in 13/20 600 tabular figures, `ink-muted` (`ink` when
+  selected), 6 px after the word; screen readers hear "Watchlist 3".
 - **The star column (desktop).** A last column 56 px wide with no visible header (its header
   cell is named "Watchlist" for screen readers). Every other column keeps its share.
 - **The star on a card (phone).** At the very end of the card, after the price block, with
   4 px between. The company name gives up the width.
 - **Header subtitle in the Watchlist view.** `3 stocks in your watchlist`, `1 stock in your
-  watchlist`, `1 of 3 stocks in your watchlist` while searching. The title stays "Markets".
+  watchlist`, `1 of 3 stocks in your watchlist` while searching, and `0 stocks in your
+  watchlist` over the empty watchlist whatever the search text. The title stays "Markets".
 
 ### The star
 
@@ -458,7 +461,7 @@ Updates per second               [1|10|30|60]
 | State | What you see |
 |---|---|
 | Watchlist with stocks | The list as on All, only the starred stocks |
-| Empty watchlist | In the list area: a star icon, "Your watchlist is empty", "Press the star next to a stock to add it here.", outline button "Show all stocks" (switches to All) |
+| Empty watchlist | In the list area: a star icon, "Your watchlist is empty", "Press the star next to a stock to add it here.", outline button "Show all stocks" (switches to All). Shown even with search text |
 | Search with no match in the watchlist | As on All: "No stocks match “zzz”" and "Clear search" |
 | Storage not available | Under the switch, in the Watchlist view only, one muted line (13/18, `ink-muted`): "Your watchlist can't be saved in this browser. It lasts until you reload or close the page." No banner |
 | Loading, list failed, connection banners | As on All |
@@ -470,7 +473,8 @@ A starred stock that the server's list no longer has (for example after a change
 
 Pressing a star in the Watchlist view takes the row out at once. If the star had focus, focus
 moves to the star of the row now in its place, or of the row above if it was the last, or to
-"Show all stocks" when the watchlist is empty.
+"Show all stocks" when the watchlist is empty, or to "Clear search" when the search matches none
+of the stocks left.
 
 ### Accessibility
 

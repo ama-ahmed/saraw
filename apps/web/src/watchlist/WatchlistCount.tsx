@@ -11,14 +11,21 @@ export function useHeldSymbols(): readonly string[] | null {
   return useMemo(() => (listed ? saved.filter((s) => listed.has(s)) : null), [listed, saved]);
 }
 
-/** The count in the "Watchlist" option. Renders for a toggle; nothing around it does. */
+/**
+ * The label of the "Watchlist" option: the word and its count in one inline run, joined by a
+ * real space so the accessible name reads "Watchlist 3". Renders for a toggle; nothing around
+ * it does.
+ */
 export function WatchlistCount() {
   probeRender('WatchlistCount');
   const held = useHeldSymbols();
-  if (!held) return null;
+  if (!held) return <span>Watchlist</span>;
   return (
-    <span className="ml-1.5 text-[13px] leading-5 font-semibold text-muted-foreground tabular-nums in-data-active:text-foreground">
-      {held.length}
+    <span>
+      Watchlist{' '}
+      <span className="ml-0.5 text-[13px] leading-5 font-semibold text-muted-foreground tabular-nums in-data-active:text-foreground">
+        {held.length}
+      </span>
     </span>
   );
 }

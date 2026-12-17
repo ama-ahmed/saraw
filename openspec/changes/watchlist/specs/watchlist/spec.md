@@ -193,7 +193,8 @@ when it is read at start.
 Markets SHALL offer "All" and "Watchlist" as a switch above the search box, "Watchlist" with
 the watchlist's count. The Watchlist view SHALL show only the watchlist's stocks in the list's
 usual layout, and the header SHALL say how many there are. The view SHALL be kept in the
-address as `?view=watchlist` (none for All), replacing the current history entry.
+address as `?view=watchlist` (none for All), replacing the current history entry. The
+"Watchlist" option's accessible name SHALL hold its count as a separate word, as in "Watchlist 2".
 
 #### Scenario: Switch to the watchlist
 - **GIVEN** `AAPL` and `MSFT` are in the watchlist and Markets shows All at `/`
@@ -219,14 +220,20 @@ address as `?view=watchlist` (none for All), replacing the current history entry
 - **WHEN** the user opens the page of `MSFT` from its row and presses Back
 - **THEN** the Watchlist view is shown at `/?view=watchlist` with the same rows
 
+#### Scenario: Name of the option
+- **GIVEN** `AAPL` and `MSFT` are in the watchlist
+- **WHEN** Markets is shown
+- **THEN** the "Watchlist" option's accessible name is "Watchlist 2"
+
 #### Scenario: Keyboard
 - **GIVEN** focus on the selected "All" option
 - **WHEN** the user presses the right arrow key
 - **THEN** focus and selection move to "Watchlist" and the Watchlist view is shown
 
 ### Requirement: Search and sort inside the watchlist
-In the Watchlist view, search SHALL match only the watchlist's stocks, the header SHALL show
-the matches against the watchlist's count, and sort SHALL work as in All. The search text and
+In the Watchlist view, search SHALL match only the watchlist's stocks and, while the watchlist
+holds any stock of the list, the header SHALL show the matches against the watchlist's count.
+Sort SHALL work as in All. The search text and
 the sort SHALL stay as they are when the user switches views.
 
 #### Scenario: Search
@@ -269,7 +276,8 @@ are not shown.
 ### Requirement: Empty watchlist
 When the watchlist holds none of the list's stocks, the Watchlist view SHALL show "Your
 watchlist is empty", "Press the star next to a stock to add it here." and a "Show all stocks"
-button that switches to All.
+button that switches to All, whatever the search text, with the header `0 stocks in your
+watchlist`.
 
 #### Scenario: Nothing saved
 - **GIVEN** an empty watchlist
@@ -279,10 +287,17 @@ button that switches to All.
 - **WHEN** the user presses "Show all stocks"
 - **THEN** "All" is selected, every stock is shown and the address is `/`
 
+#### Scenario: Nothing saved, with search text
+- **GIVEN** an empty watchlist and the Watchlist view
+- **WHEN** the user types `zzz`
+- **THEN** "Your watchlist is empty" is still shown, not "No stocks match", and the header shows
+  `0 stocks in your watchlist`
+
 ### Requirement: Removing in the Watchlist view
 In the Watchlist view, pressing a row's star SHALL remove the row at once. If the star had
 focus, focus SHALL move to the star of the row now in its place, or of the row above when it
-was the last row, or to "Show all stocks" when none is left.
+was the last row. When no row is left, focus SHALL move to "Show all stocks" if the watchlist is
+empty, or to "Clear search" if the search matches none of the stocks still in it.
 
 #### Scenario: A middle row
 - **GIVEN** the Watchlist view with `AAPL`, `MSFT` and `NVDA`, focus on the star of `MSFT`
@@ -299,6 +314,13 @@ was the last row, or to "Show all stocks" when none is left.
 - **GIVEN** the Watchlist view with `AAPL` only, focus on its star
 - **WHEN** the user presses Enter
 - **THEN** the empty watchlist is shown and focus is on "Show all stocks"
+
+#### Scenario: The last match of a search
+- **GIVEN** the Watchlist view with `AAPL`, `MSFT` and `NVDA`, the search `ms` showing only
+  `MSFT`, and focus on its star
+- **WHEN** the user presses Enter
+- **THEN** the list shows "No stocks match “ms”", focus is on "Clear search", and the header
+  shows `0 of 2 stocks in your watchlist`
 
 ### Requirement: Saved stocks the list does not hold
 A saved symbol that the stock list does not hold SHALL be left out of the Watchlist view and the

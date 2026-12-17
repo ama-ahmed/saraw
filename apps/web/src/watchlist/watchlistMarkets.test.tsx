@@ -105,10 +105,10 @@ describe('Stars in the list', () => {
 
   it('add from a row: pressed, count 1, the address stays', async () => {
     await open();
-    expect(tab('Watchlist').textContent).toBe('Watchlist0');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 0');
     click(star('AAPL'));
     expect(pressed('AAPL')).toBe('true');
-    expect(tab('Watchlist').textContent).toBe('Watchlist1');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 1');
     expect(window.location.pathname + window.location.search).toBe('/');
   });
 
@@ -117,7 +117,7 @@ describe('Stars in the list', () => {
     expect(pressed('AAPL')).toBe('true');
     click(star('AAPL'));
     expect(pressed('AAPL')).toBe('false');
-    expect(tab('Watchlist').textContent).toBe('Watchlist0');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 0');
   });
 
   it('the star is outside the link and does not open the page', async () => {
@@ -217,12 +217,12 @@ describe('Saved data on start', () => {
     await open({ storage: memoryStorage({ [WATCHLIST_KEY]: '{not json' }) });
     expect(rowSymbols()).toHaveLength(5);
     expect(all('[aria-pressed="true"]')).toHaveLength(0);
-    expect(tab('Watchlist').textContent).toBe('Watchlist0');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 0');
   });
 
   it('wrong shape', async () => {
     await open({ storage: memoryStorage({ [WATCHLIST_KEY]: '["AAPL"]' }) });
-    expect(tab('Watchlist').textContent).toBe('Watchlist0');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 0');
   });
 
   it('some entries invalid', async () => {
@@ -233,7 +233,7 @@ describe('Saved data on start', () => {
     });
     expect(pressed('AAPL')).toBe('true');
     expect(pressed('MSFT')).toBe('true');
-    expect(tab('Watchlist').textContent).toBe('Watchlist2');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 2');
   });
 
   it('another version: not read and not touched', async () => {
@@ -256,7 +256,7 @@ describe('Works without storage', () => {
     await open({ storage: null });
     click(star('AAPL'));
     expect(pressed('AAPL')).toBe('true');
-    expect(tab('Watchlist').textContent).toBe('Watchlist1');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 1');
     click(tab('Watchlist'));
     expect(rowSymbols()).toEqual(['AAPL']);
     expect(text()).toContain(
@@ -299,7 +299,7 @@ describe('Other tabs follow', () => {
       );
     });
     expect(rowSymbols()).toEqual(['AAPL', 'MSFT']);
-    expect(tab('Watchlist').textContent).toBe('Watchlist2');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 2');
   });
 
   it('cleared elsewhere gives the empty watchlist', async () => {
@@ -318,7 +318,7 @@ describe('Other tabs follow', () => {
       );
     });
     expect(pressed('AAPL')).toBe('false');
-    expect(tab('Watchlist').textContent).toBe('Watchlist0');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 0');
   });
 });
 
@@ -374,7 +374,7 @@ describe('The Watchlist view', () => {
     });
     await open({ path: '/?view=watchlist', storage });
     expect(rowSymbols()).toEqual(['AAPL']);
-    expect(tab('Watchlist').textContent).toBe('Watchlist1');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 1');
     click(tab('All'));
     click(star('MSFT'));
     expect(JSON.parse(storage.data.get(WATCHLIST_KEY) ?? '').symbols).toEqual([
@@ -393,7 +393,7 @@ describe('The Watchlist view', () => {
       await h.queryClient.refetchQueries();
     });
     await waitFor(() => expect(rowSymbols()).toEqual(['AAPL', 'ZZZZ']));
-    expect(tab('Watchlist').textContent).toBe('Watchlist2');
+    expect(tab('Watchlist').textContent).toBe('Watchlist 2');
   });
 });
 
@@ -482,6 +482,24 @@ describe('Removing in the Watchlist view', () => {
     pressFocused('AAPL');
     expect(text()).toContain('Your watchlist is empty');
     expect(document.activeElement?.textContent).toBe('Show all stocks');
+  });
+
+  it('the last match of a search: focus goes to Clear search', async () => {
+    await open({ path: '/?view=watchlist', saved: three });
+    typeInto(searchBox(), 'ms');
+    await waitFor(() => expect(rowSymbols()).toEqual(['MSFT']));
+    pressFocused('MSFT');
+    expect(text()).toContain('No stocks match “ms”');
+    expect(document.activeElement?.textContent).toBe('Clear search');
+    expect(text()).toContain('0 of 2 stocks in your watchlist');
+  });
+
+  it('an empty watchlist with search text reads 0 stocks', async () => {
+    await open({ path: '/?view=watchlist' });
+    typeInto(searchBox(), 'zzz');
+    await waitFor(() => expect(text()).toContain('Your watchlist is empty'));
+    expect(text()).toContain('0 stocks in your watchlist');
+    expect(text()).not.toContain('0 of 0');
   });
 
   it('a removal without focus on the star moves no focus', async () => {

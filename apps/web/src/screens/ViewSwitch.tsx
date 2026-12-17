@@ -27,7 +27,7 @@ export function ViewSwitch({
       onValueChange={(value) => {
         if (value === 'all' || value === 'watchlist') onChange(value);
       }}
-      className="mb-3 mt-2"
+      className="mt-6 mb-4"
     >
       <TabsList
         aria-label="Stocks to show"
@@ -38,7 +38,6 @@ export function ViewSwitch({
           All
         </TabsTrigger>
         <TabsTrigger value="watchlist" className={TRIGGER}>
-          Watchlist
           <WatchlistCount />
         </TabsTrigger>
       </TabsList>

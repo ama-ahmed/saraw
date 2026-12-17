@@ -551,6 +551,15 @@ test.describe('The Watchlist view', () => {
     await expect.poll(() => symbolsOfRows(page)).toEqual(['AAPL', 'MSFT']);
   });
 
+  test('Name of the option: with AAPL and MSFT saved, the accessible name is "Watchlist 2"', async ({
+    page,
+  }) => {
+    await seedSymbols(page, ['AAPL', 'MSFT']);
+    await openMarkets(page);
+    await expect(page.getByRole('tab', { name: 'Watchlist 2', exact: true })).toHaveCount(1);
+    await expect(watchTab(page)).toHaveAccessibleName('Watchlist 2');
+  });
+
   test('Keyboard on the switch: the right arrow moves focus and selection to Watchlist', async ({
     page,
   }) => {
@@ -694,6 +703,18 @@ test.describe('Empty watchlist', () => {
     await expect(rows(page).first()).toBeVisible();
     expect(where(page)).toBe('/');
   });
+
+  test('Nothing saved, with search text: still the empty message, the header reads 0 stocks', async ({
+    page,
+  }) => {
+    await openMarkets(page, '/?view=watchlist');
+    await expect(page.getByText('Your watchlist is empty')).toBeVisible();
+    await search(page).fill('zzz');
+    await expect(search(page)).toHaveValue('zzz');
+    await expect(page.getByText('Your watchlist is empty')).toBeVisible();
+    await expect(page.getByText(/No stocks match/)).toHaveCount(0);
+    await expect(headline(page, '0 stocks in your watchlist')).toBeVisible();
+  });
 });
 
 // --- Removing in the Watchlist view --------------------------------------------------------
@@ -731,6 +752,22 @@ test.describe('Removing in the Watchlist view', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByText('Your watchlist is empty')).toBeVisible();
     await expect(showAll(page)).toBeFocused();
+  });
+
+  test('The last match of a search: no match message, focus on "Clear search", header 0 of 2', async ({
+    page,
+  }) => {
+    await seedSymbols(page, ['AAPL', 'MSFT', 'NVDA']);
+    await openMarkets(page, '/?view=watchlist');
+    await expect.poll(() => symbolsOfRows(page)).toEqual(['AAPL', 'MSFT', 'NVDA']);
+    await search(page).fill('ms');
+    await expect.poll(() => symbolsOfRows(page)).toEqual(['MSFT']);
+    await star(page, 'MSFT').focus();
+    await expect(star(page, 'MSFT')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('No stocks match “ms”')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Clear search' })).toBeFocused();
+    await expect(headline(page, '0 of 2 stocks in your watchlist')).toBeVisible();
   });
 
   test('A removal by mouse in All moves no focus away from the star', async ({ page }) => {

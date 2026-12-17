@@ -44,4 +44,8 @@ watchlist works in memory and the Watchlist view says so in one muted line.
 ## Evidence
 - 0014 and the quote store: per-symbol `useSyncExternalStore` keeps a tick to the cells that
   changed; the same shape keeps a toggle to one star.
-- First JavaScript download after this change: to be measured (`e2e/perf/size.spec.ts`).
+- First JavaScript download after this change (`e2e/perf/size.spec.ts`, 2026-12-17): 188.2 KB
+  gzipped (188,180 B), from 185.7 KB: the store, the star, the switch, the empty state and the
+  announcer add about 2.5 KB; no package was added.
+- Stress run on the same build (`e2e/perf/stress.spec.ts`, star column in every row): frame work
+  p95 4.0 to 4.7 ms, 0 long animation frames, 54 messages a second.

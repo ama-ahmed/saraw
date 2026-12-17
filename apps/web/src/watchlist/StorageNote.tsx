@@ -4,7 +4,7 @@ import { useWatchlistPersistence } from './watchlist.tsx';
 export function StorageNote() {
   if (useWatchlistPersistence() !== 'memory') return null;
   return (
-    <p className="mt-2 text-[13px] leading-[18px] text-muted-foreground">
+    <p className="mt-2 mb-4 text-[13px] leading-[18px] text-muted-foreground">
       Your watchlist can't be saved in this browser. It lasts until you reload or close the page.
     </p>
   );
