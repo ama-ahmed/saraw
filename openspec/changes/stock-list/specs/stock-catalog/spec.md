@@ -1,0 +1,115 @@
+# Spec Delta
+
+## Purpose
+
+Tells clients which stocks the server offers, with the static facts a list needs (symbol,
+company name, sector), over REST, so the web app can show every stock before any price arrives.
+
+## ADDED Requirements
+
+### Requirement: Stock list endpoint
+The server SHALL answer `GET /api/stocks` with status 200 and a JSON object whose `stocks` array
+holds exactly one entry per stock in the universe. Each entry SHALL have a `symbol` matching the
+documented symbol format, a non-empty `name` and a non-empty `sector`, as documented in
+`docs/api/rest.md`.
+
+#### Scenario: Default universe
+- **GIVEN** the server runs with `STOCK_COUNT` not set
+- **WHEN** a client sends `GET /api/stocks`
+- **THEN** the status is 200 and the body is JSON
+- **AND** `stocks` has as many entries as the universe, each symbol once
+- **AND** every entry has a symbol matching the symbol format, a non-empty name and a non-empty
+  sector
+
+#### Scenario: Stress universe
+- **GIVEN** the server runs with `STOCK_COUNT=5000`
+- **WHEN** a client sends `GET /api/stocks`
+- **THEN** `stocks` has exactly 5,000 entries with unique symbols
+
+#### Scenario: Same shape as the contract example
+- **WHEN** a client sends `GET /api/stocks`
+- **THEN** the body and each entry have the same fields and types as
+  `docs/api/examples/rest/get-api-stocks.json`
+
+### Requirement: Same stocks as the price socket
+The symbols in the stock list SHALL be exactly the symbols the price socket accepts in a
+`subscribe` on the same server run.
+
+#### Scenario: Every listed stock can be subscribed
+- **GIVEN** the server runs with `STOCK_COUNT=20`
+- **WHEN** a client subscribes on the price socket to every symbol from `GET /api/stocks`
+- **THEN** the `snapshot` has one quote for each of them
+- **AND** no `unknown_symbol` error follows
+
+### Requirement: Cheap revalidation
+The stock list response SHALL carry an `ETag` that is the same for the same universe, on every
+server start, and different for a different universe, and SHALL carry `Cache-Control: no-cache`.
+A request whose `If-None-Match` holds the current `ETag` SHALL get status 304 with an empty body.
+
+#### Scenario: List unchanged
+- **GIVEN** a `GET /api/stocks` response with `ETag` E
+- **WHEN** the client sends `GET /api/stocks` again with `If-None-Match: E`
+- **THEN** the status is 304 and the body is empty
+
+#### Scenario: Stale tag
+- **WHEN** the client sends `GET /api/stocks` with `If-None-Match` holding a tag that is not the
+  current one
+- **THEN** the status is 200 with the full list and the current `ETag`
+
+#### Scenario: Stable across restarts
+- **GIVEN** two server starts with the same `STOCK_COUNT`
+- **WHEN** each answers `GET /api/stocks`
+- **THEN** both `ETag` values are equal
+
+#### Scenario: Different universe, different tag
+- **GIVEN** one server start with `STOCK_COUNT` not set and one with `STOCK_COUNT=5000`
+- **WHEN** each answers `GET /api/stocks`
+- **THEN** the `ETag` values differ
+
+#### Scenario: No-cache header
+- **WHEN** a client sends `GET /api/stocks`
+- **THEN** the response has `Cache-Control: no-cache`
+
+### Requirement: Cross-origin access
+When `CORS_ORIGIN` is set, a REST response to a request whose `Origin` header equals it SHALL
+carry `Access-Control-Allow-Origin` with that origin and `Vary: Origin`. Requests from any other
+origin, and every request while `CORS_ORIGIN` is not set, SHALL get no
+`Access-Control-Allow-Origin` header.
+
+#### Scenario: Allowed origin
+- **GIVEN** `CORS_ORIGIN` is `https://app.example.com`
+- **WHEN** a request to `GET /api/stocks` has `Origin: https://app.example.com`
+- **THEN** the response has `Access-Control-Allow-Origin: https://app.example.com` and
+  `Vary: Origin`
+
+#### Scenario: Other origin
+- **GIVEN** `CORS_ORIGIN` is `https://app.example.com`
+- **WHEN** a request to `GET /api/stocks` has `Origin: https://evil.example.com`
+- **THEN** the response has no `Access-Control-Allow-Origin` header
+
+#### Scenario: Not configured
+- **GIVEN** `CORS_ORIGIN` is not set
+- **WHEN** a request to `GET /api/stocks` has any `Origin`
+- **THEN** the response has no `Access-Control-Allow-Origin` header
+
+#### Scenario: Invalid setting
+- **GIVEN** `CORS_ORIGIN` is set to `not a url`
+- **WHEN** the server starts
+- **THEN** it does not start and prints a message saying `CORS_ORIGIN` must be an origin such as
+  `https://app.example.com`
+
+### Requirement: REST errors use the documented shape
+REST error responses under `/api` SHALL be JSON objects with a string `code` and a string
+`message`: `not_found` with status 404 for a path that does not exist, `internal_error` with
+status 500 for an unexpected failure.
+
+#### Scenario: Unknown path
+- **WHEN** a client sends `GET /api/nope`
+- **THEN** the status is 404 and the body has `code` `not_found` and a string `message`
+- **AND** the body has the same fields and types as `docs/api/examples/rest/error-not-found.json`
+
+#### Scenario: Unexpected failure
+- **GIVEN** building the stock list throws
+- **WHEN** a client sends `GET /api/stocks`
+- **THEN** the status is 500 and the body has `code` `internal_error` and a string `message`
+- **AND** the body does not contain the error's stack trace
