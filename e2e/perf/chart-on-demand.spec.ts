@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { connectionChip } from '../support.ts';
 import { chartFiles } from './dist.ts';
 
 // "The chart loads on demand": on the production build, Markets never requests the file holding
@@ -22,7 +23,7 @@ test('@perf Markets never requests the chart, and a stock page from the list doe
   const list = page.locator('tbody tr[aria-rowindex]');
   await expect(list.first()).toBeVisible();
   await expect(page.getByRole('cell', { name: PRICE }).first()).toBeVisible();
-  await expect(page.getByRole('status')).toHaveText('Live');
+  await expect(connectionChip(page)).toHaveText('Live');
   // Everything Markets loads has loaded once its prices are on screen; nothing of the chart.
   expect(requested, `chart files requested on Markets: ${requested.join(', ')}`).toEqual([]);
 

@@ -10,6 +10,8 @@ import {
   createQueryClient,
   refetchAfterRestore,
 } from './stocks/stocksQuery.ts';
+import { WatchlistStore } from './watchlist/store.ts';
+import { WatchlistProvider } from './watchlist/watchlist.tsx';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element');
@@ -25,6 +27,7 @@ try {
 } catch {
   storage = undefined; // blocked site data: run without the persisted cache
 }
+const watchlist = new WatchlistStore(storage ?? null);
 const persistOptions = createPersistOptions(storage, __APP_VERSION__);
 
 createRoot(root).render(
@@ -35,7 +38,9 @@ createRoot(root).render(
       onSuccess={() => refetchAfterRestore(queryClient)}
     >
       <MarketProvider market={market}>
-        <App />
+        <WatchlistProvider store={watchlist}>
+          <App />
+        </WatchlistProvider>
       </MarketProvider>
     </PersistQueryClientProvider>
   </StrictMode>,

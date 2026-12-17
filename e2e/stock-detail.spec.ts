@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
   CACHE_KEY,
+  connectionChip,
   fetchHistory,
   fetchStocks,
   historyUrl,
@@ -18,7 +19,7 @@ const PRICE = /^\$[\d,]+\.\d{2}$/;
 const CHART_CODE = /\/src\/detail\/chart\/PriceChart\.tsx/;
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
-const chip = (page: Page) => page.getByRole('status');
+const chip = connectionChip;
 const livePrice = (page: Page) => page.getByTestId('live-price');
 const chartCard = (page: Page) => page.getByTestId('chart-card');
 const canvas = (page: Page) => chartCard(page).locator('canvas').first();
@@ -914,7 +915,9 @@ test.describe('Keyboard access', () => {
           const label =
             el.getAttribute('role') === 'tab'
               ? `tab:${el.textContent?.trim()}`
-              : (el.textContent?.trim() ?? el.tagName);
+              : el.hasAttribute('data-watch-star')
+                ? `star:${el.getAttribute('aria-label')}`
+                : (el.textContent?.trim() ?? el.tagName);
           return { label, outlined };
         }),
       );
@@ -925,6 +928,11 @@ test.describe('Keyboard access', () => {
     const selected = labels.indexOf('tab:1D');
     expect(back, `Markets in ${labels.join(' > ')}`).toBeGreaterThanOrEqual(0);
     expect(selected, `tab 1D in ${labels.join(' > ')}`).toBeGreaterThan(back);
+    // Order of the page (watchlist spec, "Star a stock from its page"): link, star, range tab.
+    const star = labels.indexOf('star:Watch AAPL');
+    expect(star, `star in ${labels.join(' > ')}`).toBeGreaterThan(back);
+    expect(selected, `tab 1D after the star in ${labels.join(' > ')}`).toBeGreaterThan(star);
+    expect(stops[star]?.outlined).toBe(true);
     expect(stops[back]?.outlined).toBe(true);
     expect(stops[selected]?.outlined).toBe(true);
   });

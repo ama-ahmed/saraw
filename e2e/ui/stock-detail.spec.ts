@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { historyUrl } from '../support.ts';
+import { connectionChip, historyUrl } from '../support.ts';
 
 // Screens of the stock page in four states and two sizes, with axe on each, and the tab order.
 // Screenshots go to test-results/screens/stock-detail/<state>-<viewport>.png.
@@ -24,7 +24,7 @@ const STATES: Record<string, Setup> = {
     await page.goto('/stocks/AAPL');
     await expect(livePrice(page)).toHaveText(PRICE);
     await expect(canvas(page)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('status')).toHaveText('Live');
+    await expect(connectionChip(page)).toHaveText('Live');
     return () => {};
   },
   async loading(page) {

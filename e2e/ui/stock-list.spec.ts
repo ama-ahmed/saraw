@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { spyOnSocket } from '../support.ts';
+import { connectionChip, spyOnSocket } from '../support.ts';
 
 // Screens of the stock list in six states and two sizes, with axe on each, and the tab order.
 // Screenshots go to test-results/screens/stock-list/<state>-<viewport>.png.
@@ -12,7 +12,7 @@ const VIEWPORTS = {
   phone: { width: 375, height: 812 },
 } as const;
 
-const chip = (page: Page) => page.getByRole('status');
+const chip = connectionChip;
 const PRICE = /^\$[\d,]+\.\d{2}$/;
 
 type Setup = (

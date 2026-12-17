@@ -1,7 +1,8 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useSearch } from 'wouter';
 import { formatCount } from '@/lib/format.ts';
 import { ListBoundary } from '@/list/ListBoundary.tsx';
-import { ListSkeleton, LoadError, NoMatch, NoStocks } from '@/list/ListStates.tsx';
+import { EmptyWatchlist, ListSkeleton, LoadError, NoMatch, NoStocks } from '@/list/ListStates.tsx';
 import {
   buildIndex,
   DEFAULT_SORT,
@@ -14,11 +15,14 @@ import { StockList } from '@/list/StockList.tsx';
 import { getCurrentKey, savedEntry, setViewProvider } from '@/routing/entries.ts';
 import { pageTitle } from '@/routing/titles.ts';
 import { useStocks } from '@/stocks/useStocks.ts';
+import { StorageNote } from '@/watchlist/StorageNote.tsx';
+import { RemovalRequestContext, useWatchlistSymbols } from '@/watchlist/watchlist.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { Header } from './Header.tsx';
 import { StatsPanel } from './StatsPanel.tsx';
 import { readStatsOn, writeStatsOn } from './statsStorage.ts';
 import { Toolbar } from './Toolbar.tsx';
+import { type MarketsViewName, readView, ViewSwitch } from './ViewSwitch.tsx';
 
 const NO_ROWS: never[] = [];
 
@@ -28,9 +32,14 @@ function subtitleFor(
   shown: number,
   total: number,
   searching: boolean,
+  watchlist: boolean,
 ) {
   if (loading) return 'Loading stocks';
   if (failed) return 'Stock list unavailable';
+  if (watchlist) {
+    if (searching) return `${formatCount(shown)} of ${formatCount(total)} stocks in your watchlist`;
+    return `${formatCount(total)} ${total === 1 ? 'stock' : 'stocks'} in your watchlist`;
+  }
   if (searching) return `${formatCount(shown)} of ${formatCount(total)} stocks`;
   return `${formatCount(total)} ${total === 1 ? 'stock' : 'stocks'}`;
 }
@@ -65,6 +74,10 @@ function readSavedView(): { view: Partial<MarketsView>; scrollY: number } {
  */
 export function Markets() {
   const stocks = useStocks();
+  const addressSearch = useSearch();
+  const [, navigate] = useLocation();
+  const { view, dirty } = readView(addressSearch);
+  const inWatchlist = view === 'watchlist';
   const [restored] = useState(readSavedView);
   const [search, setSearch] = useState(restored.view.search ?? '');
   const deferredSearch = useDeferredValue(search);
@@ -80,10 +93,19 @@ export function Markets() {
   const searchRef = useRef<HTMLInputElement>(null);
 
   const index = useMemo(() => (stocks.data ? buildIndex(stocks.data) : null), [stocks.data]);
-  const rows = useMemo(
-    () => (index ? selectStocks(index, sort, deferredSearch) : NO_ROWS),
-    [index, sort, deferredSearch],
+  // Disabled in the All view: a toggle there never renders Markets.
+  const saved = useWatchlistSymbols(inWatchlist);
+  const savedSet = useMemo(() => new Set(saved), [saved]);
+  const held = useMemo(
+    () =>
+      inWatchlist && stocks.data ? stocks.data.filter((s) => savedSet.has(s.symbol)).length : 0,
+    [inWatchlist, stocks.data, savedSet],
   );
+  const rows = useMemo(() => {
+    if (!index) return NO_ROWS;
+    const found = selectStocks(index, sort, deferredSearch);
+    return inWatchlist ? found.filter((s) => savedSet.has(s.symbol)) : found;
+  }, [index, sort, deferredSearch, inWatchlist, savedSet]);
   const symbols = useMemo(() => rows.map((stock) => stock.symbol), [rows]);
 
   // Back and Forward: scroll to where the list was left, once its rows exist.
@@ -121,7 +143,45 @@ export function Markets() {
     return stop;
   }, [hasRows]);
 
-  const total = stocks.data?.length ?? 0;
+  // An unusable `view` is removed from the address (replacing the entry).
+  useEffect(() => {
+    if (!dirty) return;
+    const params = new URLSearchParams(addressSearch);
+    params.delete('view');
+    const rest = params.toString();
+    navigate(rest ? `/?${rest}` : '/', { replace: true });
+  }, [dirty, addressSearch, navigate]);
+
+  const setView = (next: MarketsViewName) => {
+    const params = new URLSearchParams(addressSearch);
+    if (next === 'watchlist') params.set('view', 'watchlist');
+    else params.delete('view');
+    const rest = params.toString();
+    navigate(rest ? `/?${rest}` : '/', { replace: true });
+  };
+
+  // After a removal in the Watchlist view, focus goes to the row now in its place.
+  const removal = useRef<string | null>(null);
+  const showAllRef = useRef<HTMLButtonElement>(null);
+  const previousSymbols = useRef<readonly string[]>(symbols);
+  useLayoutEffect(() => {
+    const removed = removal.current;
+    const before = previousSymbols.current;
+    previousSymbols.current = symbols;
+    if (removed === null) return;
+    removal.current = null;
+    if (!inWatchlist) return;
+    const at = before.indexOf(removed);
+    if (at < 0) return;
+    const target = symbols[Math.min(at, symbols.length - 1)];
+    if (target === undefined) {
+      showAllRef.current?.focus();
+      return;
+    }
+    document.querySelector<HTMLElement>(`[data-watch-star="${CSS.escape(target)}"]`)?.focus();
+  }, [symbols, inWatchlist]);
+
+  const total = inWatchlist ? held : (stocks.data?.length ?? 0);
   const searching = normalizeQuery(deferredSearch) !== '';
   const loading = !stocks.data && !stocks.isError;
   const failed = !stocks.data && stocks.isError;
@@ -142,6 +202,8 @@ export function Markets() {
   if (loading) content = <ListSkeleton />;
   else if (failed) {
     content = <LoadError onRetry={() => void stocks.refetch()} retrying={stocks.isFetching} />;
+  } else if (inWatchlist && held === 0) {
+    content = <EmptyWatchlist onShowAll={() => setView('all')} buttonRef={showAllRef} />;
   } else if (rows.length === 0) {
     content = searching ? <NoMatch query={deferredSearch} onClear={clearSearch} /> : <NoStocks />;
   } else {
@@ -152,8 +214,12 @@ export function Markets() {
     <>
       <title>{pageTitle('Markets')}</title>
       <main className="mx-auto min-h-screen w-full max-w-[1120px] px-4 py-6 sm:px-8 sm:py-8">
-        <Header subtitle={subtitleFor(loading, failed, rows.length, total, searching)} />
+        <Header
+          subtitle={subtitleFor(loading, failed, rows.length, total, searching, inWatchlist)}
+        />
         <ConnectionBanner />
+        <ViewSwitch view={view} onChange={setView} />
+        {inWatchlist ? <StorageNote /> : null}
         <Toolbar
           search={search}
           onSearch={setSearch}
@@ -167,7 +233,9 @@ export function Markets() {
           }}
         />
         <div aria-busy={loading}>
-          <ListBoundary onReset={() => void stocks.refetch()}>{content}</ListBoundary>
+          <RemovalRequestContext.Provider value={inWatchlist ? removal : null}>
+            <ListBoundary onReset={() => void stocks.refetch()}>{content}</ListBoundary>
+          </RemovalRequestContext.Provider>
         </div>
       </main>
       {statsOn ? <StatsPanel /> : null}

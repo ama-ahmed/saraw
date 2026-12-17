@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { connectionChip } from '../support.ts';
 
 // Design decision 13: 5,000 stocks at 60 updates per second on the production build (port 5181,
 // served against the server with STOCK_COUNT=5000), 5 s still then 5 s scrolling.
@@ -32,7 +33,7 @@ test.describe('stress run', () => {
 
     await page.goto('/');
     await expect(page.getByText('5,000 stocks', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('status')).toHaveText('Live');
+    await expect(connectionChip(page)).toHaveText('Live');
     await page
       .getByRole('group', { name: 'Updates per second' })
       .getByRole('button', { name: '60', exact: true })

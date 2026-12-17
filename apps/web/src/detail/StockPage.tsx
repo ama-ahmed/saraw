@@ -13,6 +13,7 @@ import { pageTitle } from '@/routing/titles.ts';
 import { ConnectionBanner } from '@/screens/ConnectionBanner.tsx';
 import { ConnectionChip, SimulatedPricesBadge } from '@/screens/Header.tsx';
 import { useStocks } from '@/stocks/useStocks.ts';
+import { WatchStar } from '@/watchlist/WatchStar.tsx';
 import { ChartSection } from './ChartSection.tsx';
 import { preloadChart } from './chart/lazyChart.ts';
 import { historyQuery } from './historyQuery.ts';
@@ -68,8 +69,10 @@ function TitleRow({ symbol, stock }: { symbol: string; stock: Stock | undefined 
           )}
         </div>
       </div>
-      {/* Keeps the place of the watchlist star (feature 4). */}
-      <div className="size-10 shrink-0" data-slot="watchlist-slot" />
+      {/* The star's place stays empty while the stock is not known. */}
+      <div className="size-10 shrink-0" data-slot="watchlist-slot">
+        {stock ? <WatchStar symbol={symbol} /> : null}
+      </div>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { TableCell, TableRow } from '@/components/ui/table.tsx';
 import { probeRender } from '@/lib/renderProbe.ts';
 import { cn } from '@/lib/utils.ts';
 import type { Stock } from '@/market/protocol/schemas.ts';
+import { WatchStar } from '@/watchlist/WatchStar.tsx';
 import { Avatar, ChangeValue, PriceValue } from './cells.tsx';
 import { ScrollStateContext } from './flash.ts';
 import type { Sort, SortKey } from './order.ts';
@@ -156,6 +157,9 @@ const TableStockRow = memo(function TableStockRow({
       <TableCell className={cn(CELL, 'text-right text-[15px]')}>
         <ChangeValue symbol={stock.symbol} kind="percent" />
       </TableCell>
+      <TableCell className={cn(CELL, 'px-2 text-center')}>
+        <WatchStar symbol={stock.symbol} />
+      </TableCell>
     </TableRow>
   );
 });
@@ -165,7 +169,7 @@ function Spacer({ height }: { height: number }) {
   return (
     // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a table row is not focusable; a spacer row is only layout, hidden from assistive technology
     <tr aria-hidden="true" style={{ height }}>
-      <td colSpan={5} className="p-0" />
+      <td colSpan={6} className="p-0" />
     </tr>
   );
 }
@@ -194,6 +198,7 @@ function DesktopTable({ rows, symbols, sort, onSort }: StockListProps) {
             <col />
             <col />
             <col />
+            <col style={{ width: 56 }} />
           </colgroup>
           <thead>
             <tr aria-rowindex={1}>
@@ -202,6 +207,9 @@ function DesktopTable({ rows, symbols, sort, onSort }: StockListProps) {
               <PlainHeader label="Price" />
               <PlainHeader label="Change" />
               <PlainHeader label="Change %" />
+              <th scope="col" className="sticky top-0 z-10 h-10 border-b border-border bg-card p-0">
+                <span className="sr-only">Watchlist</span>
+              </th>
             </tr>
           </thead>
           <tbody ref={bodyRef}>
@@ -261,6 +269,9 @@ const CardRow = memo(function CardRow({
         <div className="text-[13px] leading-[18px]">
           <ChangeValue symbol={stock.symbol} kind="percent" />
         </div>
+      </div>
+      <div className="-ml-2 shrink-0">
+        <WatchStar symbol={stock.symbol} />
       </div>
     </li>
   );

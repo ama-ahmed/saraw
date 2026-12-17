@@ -626,3 +626,68 @@ describe('Layout', () => {
     expect(tab('1D')?.className).toContain('min-w-14');
   });
 });
+
+describe('Star a stock from its page', () => {
+  const star = () => q<HTMLButtonElement>('[data-watch-star="AAPL"]');
+
+  it('shows the star in the title row slot once the stock is known, and toggles it', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(star()).not.toBeNull());
+    expect(q('[data-slot="watchlist-slot"]')?.contains(star())).toBe(true);
+    expect(star()?.getAttribute('aria-label')).toBe('Watch AAPL');
+    expect(star()?.getAttribute('aria-pressed')).toBe('false');
+    click(star());
+    expect(star()?.getAttribute('aria-pressed')).toBe('true');
+    expect(h.watchlist.has('AAPL')).toBe(true);
+  });
+
+  it('keeps an empty slot while the list loads, then shows the star in it', async () => {
+    let release: () => void = () => {};
+    listDelay = new Promise<void>((r) => {
+      release = r;
+    });
+    await open('/stocks/AAPL');
+    expect(q('[data-slot="watchlist-slot"]')).not.toBeNull();
+    expect(q('[data-slot="watchlist-slot"]')?.children).toHaveLength(0);
+    expect(star()).toBeNull();
+    await act(async () => release());
+    await waitFor(() =>
+      expect(q('[data-slot="watchlist-slot"] [data-watch-star="AAPL"]')).not.toBeNull(),
+    );
+  });
+
+  it('shows none for an unknown symbol', async () => {
+    await open('/stocks/NOPE');
+    await waitFor(() => expect(text()).toContain('No stock called NOPE'));
+    expect(q('[data-watch-star]')).toBeNull();
+  });
+
+  it('shows none when the stock could not be loaded', async () => {
+    listStatus = () => 500;
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(text()).toContain("Couldn't load this stock"), 5000);
+    expect(q('[data-watch-star]')).toBeNull();
+  });
+
+  it('is announced', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(star()).not.toBeNull());
+    click(star());
+    await waitFor(() =>
+      expect(q('[data-announcer]')?.textContent).toBe('AAPL added to your watchlist.'),
+    );
+  });
+
+  it('tab order: back link, the star, then the selected range tab', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(star()).not.toBeNull());
+    const stops = all('a[href], button, [role="tab"][tabindex="0"]');
+    const at = (el: Element | null | undefined) => stops.indexOf(el as Element);
+    const back = stops.find((el) => el.tagName === 'A');
+    const selected = q('[role="tab"][aria-selected="true"]');
+    expect(at(back)).toBeGreaterThanOrEqual(0);
+    expect(at(star())).toBeGreaterThan(at(back));
+    expect(at(selected)).toBeGreaterThan(at(star()));
+    expect(stops.slice(at(back) + 1, at(star())).filter((el) => el.tagName === 'A')).toEqual([]);
+  });
+});

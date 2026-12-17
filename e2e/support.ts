@@ -201,3 +201,9 @@ export async function fetchHistory(
 /** A matcher for the history requests of one stock. */
 export const historyUrl = (symbol: string) =>
   new RegExp(`/api/stocks/${symbol.replace('.', '\\.')}/history`);
+
+/** The connection chip. The app also holds one hidden live region (`role="status"`) for the watchlist. */
+export const connectionChip = (page: Page) => page.locator('[role="status"]:not([data-announcer])');
+
+/** The one polite live region that announces watchlist changes. */
+export const announcer = (page: Page) => page.locator('[role="status"][data-announcer]');
