@@ -79,8 +79,9 @@ const TREE = {
   required: ['ok', 'commit', 'error', 'changed', 'root'],
 };
 
-// evaluate-optimize picks reviewers from repo-relative paths (apps/web/..., docs/api/...).
-// Agents sometimes return absolute ones, so the list handed on is made repo-relative here.
+// evaluate-optimize picks reviewers and owners from repo-relative paths (apps/web/...,
+// docs/api/...). Agents sometimes return absolute ones, so the changed list and the failing
+// tests' files handed on are made repo-relative here.
 // `root` is the checkout's absolute path as workflow-git.mjs reports it.
 function repoPath(file, root) {
   const r = String(root || '').replace(/\/+$/, '');
@@ -231,7 +232,7 @@ if (decisions.length) {
 const findings = failing.map((t) => ({
   kind: 'blocking',
   title: `Test fails: ${t.test}`,
-  file: t.codeFile || t.testFile,
+  file: repoPath(t.codeFile || t.testFile, committed.root),
   scenario: `"${t.test}" in ${t.testFile} fails after the build. The test is the spec: fix the code, not the test.\n${t.output}`,
   owner: t.owner,
   // test-reviewer runs the tests, so it confirms the fix in the next round.

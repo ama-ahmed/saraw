@@ -334,6 +334,28 @@ test-reviewer: code-reviewer and ui-reviewer were skipped although `apps/web` ha
   `main`'s scripts all 6 fail and the replay skips code-reviewer and ui-reviewer; with the fix
   all 46 pass. No extra agent calls.
 
+The same mistake chose who fixes a finding: a path the owner patterns did not match went to
+frontend-agent without a word. Vitest prints test files relative to their package
+(`FAIL |@app/server| src/x.test.ts`), and so does `tsc` under `pnpm -r`
+(`apps/server typecheck: src/app.ts(1,47)`), so a failing server test or type error from
+`pnpm check` would have gone to frontend-agent.
+- Every finding (failing checks, reviewer findings, failing tests handed over from the build)
+  gets a repo-relative file before an owner is chosen: the root and `./` are stripped as above.
+- A path outside the repository's top-level folders is joined to the one app the failure's
+  output names for it: `apps/server` (the pnpm prefix) or `@app/server` (pnpm filter, Vitest
+  project), on the lines that mention the path first, then anywhere. Two apps named, or none:
+  the path stays as it is.
+- A file no builder owns (unplaced, root config, `scripts/`, no file) still goes to
+  frontend-agent, but the log names it and the fix prompt says to change nothing and hand it
+  back if the file is not in its folder. A wrong owner then ends the loop as stuck, with the
+  reason in the log, instead of editing another agent's folder.
+- The checks prompt asks checks-runner for repo-relative paths and shows both prefixes.
+- Why this way: checks-runner sees the prefix, so asking it is the cheap first line. It is a
+  Haiku agent, though, so the code does not trust it: it reads the same prefixes from the
+  output, and resolves a path only when exactly one app is named.
+- 11 more dry-run cases (57 in all). Before this change 10 of them fail; the 11th checks that a
+  placed finding gets no hand-back note.
+
 **Dry run.** No harness was in the repo; the earlier dry runs (9 and 14 cases) were scratch
 files. This one, `dryrun.mjs` in the session scratchpad (outside the repo), works like this:
 - It loads each workflow script as an async function and passes fake `agent`, `parallel`,
