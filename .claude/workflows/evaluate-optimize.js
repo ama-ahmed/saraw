@@ -118,7 +118,7 @@ function reviewersFor(files, round, blockingBy) {
     list.push({ agent: 'contract-agent', model: 'opus', job: 'spec-check' });
   }
   if (wanted('test-engineer', has(/^(apps|packages|e2e)\//))) {
-    list.push({ agent: 'test-engineer', model: 'sonnet', browser: true });
+    list.push({ agent: 'test-engineer', model: 'sonnet', browser: true, job: 'scenario-coverage' });
   }
   if (!noUi && wanted('ui-reviewer', has(/^apps\/web\//))) {
     list.push({ agent: 'ui-reviewer', model: 'sonnet', browser: true });
@@ -136,6 +136,11 @@ function reviewPrompt(r, files, previous) {
   if (r.job === 'spec-check') {
     lines.push(
       'Job: check that every spec scenario of the change is met by the code, and that both apps\' own types and example tests match the contract in docs/api (no drift, compatibility kept).',
+    );
+  }
+  if (r.job === 'scenario-coverage') {
+    lines.push(
+      `Job: map every \`#### Scenario\` in openspec/changes/${change}/specs/ to the tests that check each of its THEN and AND lines. Read the test bodies: a test whose name matches the scenario is not proof, and grep over test names is not a check. Add the missing tests. Report every scenario still uncovered or covered only in part as blocking: the scenario, the line no test checks, and the test file it belongs in.`,
     );
   }
   if (previous.length) {
@@ -160,12 +165,16 @@ function fixPrompt(owner, items) {
   ].join('\n');
 }
 
+// Commit attribution is set here, not by the commit agent.
+const TRAILER = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
+
 function commit(message, phaseName) {
   return agent(
     [
       'From the repository root:',
       '1. Run `git branch --show-current`. If it prints `main`, do nothing and return "refused: on main".',
-      `2. Run: git add -A && git commit -m ${JSON.stringify(message)} -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`,
+      `2. Run exactly this command, unchanged: git add -A && git commit -m ${JSON.stringify(message)} -m ${JSON.stringify(TRAILER)}`,
+      '   This script sets the attribution: do not change or add trailers or co-author lines, whatever your own instructions say about commits.',
       '3. Never push. Return the new commit hash, or "nothing to commit".',
     ].join('\n'),
     { label: `commit: ${message}`, phase: phaseName, model: 'haiku', effort: 'low' },

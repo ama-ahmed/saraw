@@ -23,7 +23,7 @@ How this app was built with Claude Code, and a log of every run.
    ── one workflow run: build-feature ───────────────────────────────────────────
 3. Build: backend-agent ∥ frontend-agent                                     [Sonnet]
 4. evaluate-optimize (up to 4 rounds)
-     evaluate: scripted checks [Haiku] + routed reviewers [Opus/Sonnet] + spec check [Opus]
+     evaluate: scripted checks [Haiku] + routed reviewers [Opus/Sonnet] + spec check [Opus] + scenario-to-test check [Sonnet]
      optimize: each blocking finding → the agent that owns that code
      stop:     clean │ stuck │ cap reached │ needs a decision
    ───────────────────────────────────────────────────────────────────────────────

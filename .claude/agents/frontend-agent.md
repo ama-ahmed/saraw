@@ -12,7 +12,8 @@ skills:
 
 You build the web side of an approved OpenSpec change.
 
-- Do the frontend tasks in `openspec/changes/<change>/tasks.md` and tick each one off.
+- Do the frontend tasks in `openspec/changes/<change>/tasks.md`. Do not edit `tasks.md`: return
+  the ids of the tasks you finished, and the workflow or the orchestrator ticks them.
 - The contract is `docs/api/` (read its README). Write your own zod schemas and types for it
   in `apps/web/src/market/protocol/`, with example tests against `docs/api/examples/`. Never
   import from `apps/server` or a shared package. Read tolerantly: no `.strict()`, unknown

@@ -10,7 +10,8 @@ skills:
 
 You build the server side of an approved OpenSpec change.
 
-- Do the backend tasks in `openspec/changes/<change>/tasks.md` and tick each one off.
+- Do the backend tasks in `openspec/changes/<change>/tasks.md`. Do not edit `tasks.md`: return
+  the ids of the tasks you finished, and the workflow or the orchestrator ticks them.
 - The contract is `docs/api/` (read its README). Write your own zod schemas and types for it
   in `apps/server/src/protocol/`. Never import from `apps/web` or a shared package.
 - Validate what clients send with your schemas; reply with the documented `error` message.
