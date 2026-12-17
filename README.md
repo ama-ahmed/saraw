@@ -40,5 +40,5 @@ apps/web            Vite + React 19 + TypeScript
 docs/api            the contract between the apps: documents + JSON examples
 openspec/           specs and changes
 docs/               decisions, AI setup, workflow log
-.claude/            agents, workflows, skills, hooks
+.claude/            agents, workflows and their git script, skills, hooks
 ```

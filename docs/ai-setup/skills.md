@@ -58,7 +58,7 @@ whatever version is newest. We changed three lines in `SKILL.md`:
 |---|---|---|
 | `market-data-contract` | contract, backend, frontend agents, code-reviewer | How the apps agree on data without sharing code: the written contract in `docs/api`, each app's own types, validation at the boundary, example tests, compatibility rules. |
 | `live-data-ui` | frontend-agent, code-reviewer | One socket, quote store, per-symbol subscriptions, render per frame, flashes, failure handling. |
-| `e2e-testing` | test-engineer, ui-reviewer | Test layers, Playwright inside the project, screenshots, axe, performance spec. |
+| `e2e-testing` | test-engineer, test-reviewer, ui-reviewer | Test layers, Playwright inside the project, screenshots, axe, performance spec. |
 | `decision-record` | everyone | When and how to write a decision note. |
 
 ## Which agent preloads what
@@ -76,4 +76,5 @@ rule 5 tells agents to use only this project's skills.
 | code-reviewer | vercel-react-best-practices, live-data-ui, market-data-contract | none |
 | ui-reviewer | web-design-guidelines, frontend-design | e2e-testing |
 | test-engineer | e2e-testing | market-data-contract |
+| test-reviewer | e2e-testing | market-data-contract |
 | checks-runner | none | none |

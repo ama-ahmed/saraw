@@ -29,7 +29,9 @@ together. Mistakes here spread to both sides: be precise and conservative.
 
 ## When asked to check a change
 
-Compare against `docs/api/` and the spec scenarios:
+You review only: change no file, also not through Bash. The workflow checks `git status` after
+every review and reports any change as a finding. Compare against `docs/api/` and the spec
+scenarios:
 - Each app's own types (`apps/server/src/protocol/`, `apps/web/src/market/protocol/`) match
   the document: no missing, extra or differently typed fields.
 - Both apps have example tests for every message and endpoint the change touched.

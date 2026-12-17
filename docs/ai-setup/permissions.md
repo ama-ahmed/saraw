@@ -10,6 +10,10 @@
     fixes; remaining lint errors go straight back to the agent.
   - `SubagentStop` for agents that write code, `require-typecheck.mjs`: the agent cannot
     finish while `pnpm typecheck` fails (one retry, then the evaluate loop takes over).
+- **Workflow git** (`.claude/scripts/workflow-git.mjs`, not a hook): the workflows' small
+  agents commit and read the tree only through this script. It refuses to commit on `main`,
+  writes the co-author line itself and checks the commit it made, so no agent types or
+  rewords attribution.
 - **Environment:** `OPENSPEC_TELEMETRY=0`, `PLAYWRIGHT_BROWSERS_PATH=0` (browsers go into
   `node_modules`).
 
@@ -34,7 +38,8 @@ them, add these yourself to `.claude/settings.local.json` (git-ignored, personal
       "Bash(git log *)",
       "Bash(git branch --show-current)",
       "Bash(git add -A)",
-      "Bash(git commit *)"
+      "Bash(git commit *)",
+      "Bash(node .claude/scripts/workflow-git.mjs *)"
     ]
   }
 }

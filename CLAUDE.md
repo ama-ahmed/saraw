@@ -29,7 +29,8 @@ detail page with a history chart, and a watchlist. Prices are simulated.
    other app or create a shared package. Within a protocol version, only add.
 2. **Stay in your folder.** backend-agent edits `apps/server`, frontend-agent edits
    `apps/web`, contract-agent edits `docs/api` and `openspec/`, test-engineer edits test
-   files and `e2e/`. Reviewers edit nothing.
+   files and `e2e/`. Reviewers edit nothing: the evaluate loop checks `git status` after
+   every review and turns any change into a finding.
 3. **No new packages without approval.** Packages for a feature are listed in its OpenSpec
    design and installed when the user approves the contract. Builders never run `pnpm add`.
 4. **Everything stays in this project.** No global installs (`-g`, `--global`, `brew`,
@@ -50,13 +51,31 @@ Each feature is one OpenSpec change. The orchestrator (main session) runs it:
 1. `/openspec-propose` writes the proposal, design, tasks and spec scenarios. User approves.
 2. contract-agent writes the contract in `docs/api` (documents and examples) and lists new
    packages. User approves; packages installed.
-3. The `build-feature` workflow runs backend-agent and frontend-agent in parallel, then the
-   `evaluate-optimize` loop (see `.claude/workflows/`). It commits each round on the feature
-   branch. It never commits to `main` and never pushes.
+3. The `build-feature` workflow runs backend-agent and frontend-agent in parallel, then
+   test-engineer on the Tests tasks, then the `evaluate-optimize` loop (see
+   `.claude/workflows/`). A failing test becomes a blocking finding for the loop; only a
+   question for the user stops the run, after the build is committed. Workflow commits go
+   through `.claude/scripts/workflow-git.mjs`, which refuses `main` and writes the co-author
+   line itself. Nothing is pushed.
 4. The user reviews the run report and approves.
 5. `/openspec-archive-change`, merge to `main`, run summary added to `docs/ai-workflow.md`.
 
 `build-feature` replaces `/openspec-apply-change`: do not use apply-change directly.
+
+### Changing a spec scenario during a run
+
+Tests are written against the scenarios, so a reworded scenario can quietly break a test that
+passed (in feature 2, a new wording contradicted another rule of the same spec and its test
+failed 2 runs in 7). Before you accept a scenario change made after the proposal gate:
+
+1. Read it against every other requirement and scenario of that spec. Bring a conflict to
+   the user instead of picking a side.
+2. Have test-engineer update the tests that check it, and name them.
+3. Run those tests 10 times in a row, and accept the change only if all 10 pass. One failure
+   means the wording or the test is wrong: fix it, then run the 10 again.
+   - Playwright: `pnpm e2e <spec> -g "<test>" --repeat-each=10 --workers=1`
+   - Vitest: `for i in $(seq 10); do pnpm exec vitest run <file> -t "<test>" || break; done`
+4. Log the change and the run count in `docs/ai-workflow.md`.
 
 ## Quality targets (blocking in the evaluate loop)
 
