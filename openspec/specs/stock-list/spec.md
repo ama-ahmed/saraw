@@ -1,0 +1,471 @@
+# stock-list Specification
+
+## Purpose
+
+The Markets screen: every stock the server offers in one live list that can be searched and
+sorted, works on a phone, stays readable when the connection drops, and holds up at 5,000 rows
+and 60 price updates a second. Visual rules are in `docs/design.md`.
+
+## Requirements
+
+### Requirement: Stocks come from the server's list
+The screen SHALL show one row per stock from `GET /api/stocks`, with its symbol, company name
+and sector, and SHALL show how many stocks there are.
+
+#### Scenario: List loads
+- **GIVEN** the server runs with the default universe
+- **WHEN** the page opens
+- **THEN** the first rows show stocks from the response, sorted by symbol
+- **AND** the header shows the number of stocks in the response, as in `151 stocks`
+
+#### Scenario: Invalid entries are skipped
+- **GIVEN** the response holds 3 entries and one of them has the symbol `aapl`
+- **WHEN** the list loads
+- **THEN** the other 2 stocks are shown, the header shows `2 stocks`, and no row shows `aapl`
+
+#### Scenario: Unusable response
+- **GIVEN** `GET /api/stocks` answers 200 with `{"items":[]}`
+- **WHEN** the page opens with nothing cached
+- **THEN** the "Couldn't load the stock list" error is shown
+
+### Requirement: Loading state
+While the list is loading and nothing is cached, the screen SHALL show placeholder rows in the
+list's shape, say that stocks are loading, and mark the list as busy for assistive technology.
+
+#### Scenario: Slow response
+- **GIVEN** `GET /api/stocks` takes 2 seconds to answer and nothing is cached
+- **WHEN** the page opens
+- **THEN** placeholder rows are shown, the header says `Loading stocks` and the list has
+  `aria-busy="true"`
+- **WHEN** the response arrives
+- **THEN** stock rows replace the placeholders and the list is no longer busy
+
+### Requirement: List failed to load
+When the request for the list fails (network error or a status other than 2xx) and nothing is
+cached, the list area SHALL show what went wrong and a "Try again" button that repeats the
+request. The header and toolbar SHALL keep working.
+
+#### Scenario: Server error, then retry
+- **GIVEN** `GET /api/stocks` answers 500 and nothing is cached
+- **WHEN** the page opens
+- **THEN** the list area shows "Couldn't load the stock list" and a "Try again" button
+- **AND** the connection chip still shows the connection state
+- **WHEN** the endpoint answers normally again and the user presses "Try again"
+- **THEN** the stock rows are shown
+
+#### Scenario: Offline before the list ever loaded
+- **GIVEN** the browser is offline and nothing is cached
+- **WHEN** the page opens
+- **THEN** the offline banner and the "Couldn't load the stock list" error are both shown
+
+### Requirement: The list is cached, prices are not
+The list SHALL be kept in the browser's local storage for 24 hours, tied to the app's version,
+and shown at once on the next visit while it is fetched again in the background. A cached list
+SHALL pass the same checks as a fetched one when it is loaded back, and one that cannot be read
+or holds no valid stock SHALL be ignored. The page SHALL work when the browser refuses access to storage. Live prices
+SHALL never be stored.
+
+#### Scenario: Second visit while offline
+- **GIVEN** the list loaded once in this browser
+- **WHEN** the page is opened again while the browser reports it is offline and
+  `GET /api/stocks` cannot be reached
+- **THEN** the stock rows are shown at once from the cache
+- **AND** the offline banner is shown and the header shows `Offline`
+
+#### Scenario: Server list changed
+- **GIVEN** a cached list of 151 stocks
+- **WHEN** the page is reloaded and `GET /api/stocks` now returns 5,000 stocks
+- **THEN** the cached 151 rows are shown first and then the 5,000 stocks, without a reload
+
+#### Scenario: Cache from another app version
+- **GIVEN** a cached list written by a different app version
+- **WHEN** the page opens and `GET /api/stocks` takes 2 seconds to answer
+- **THEN** placeholder rows are shown until the response arrives, not the cached rows
+
+#### Scenario: Damaged cache entry
+- **GIVEN** a cached list from this app version of 151 stocks where one entry is `null`
+- **WHEN** the page opens
+- **THEN** the other 150 stocks are shown at once from the cache, with no error
+- **AND** the list fetched from the server replaces them when it arrives
+
+#### Scenario: Unreadable cache
+- **GIVEN** a cached value from this app version whose list is not an array
+- **WHEN** the page opens and `GET /api/stocks` takes 2 seconds to answer
+- **THEN** placeholder rows are shown until the response arrives, and then the stock rows
+
+#### Scenario: Cache with no valid stock
+- **GIVEN** a cached list from this app version that is empty, or whose entries are all invalid
+- **WHEN** the page opens and `GET /api/stocks` takes 2 seconds to answer
+- **THEN** placeholder rows are shown until the response arrives, not "No stocks to show"
+
+#### Scenario: Storage blocked
+- **GIVEN** the browser throws on every access to `localStorage` and `sessionStorage`
+- **WHEN** the page opens
+- **THEN** the stock rows from the server are shown with live prices
+- **AND** the "Stats" toggle still shows and hides the stats panel
+
+#### Scenario: Prices are not stored
+- **GIVEN** the list is shown with live prices for at least 5 seconds
+- **WHEN** local storage and session storage are read
+- **THEN** no stored value contains a `price`, `change` or `changePercent` field
+
+### Requirement: Live price per visible row
+Each visible row SHALL show its stock's latest price, change and change percent from the price
+socket, formatted as in `docs/design.md`. A row whose stock has no quote yet SHALL show an em
+dash in those cells. A price update SHALL re-render only the cells of the rows whose quote
+changed, never the list or other rows.
+
+#### Scenario: Prices arrive
+- **GIVEN** the list is shown and the connection is live
+- **WHEN** the `snapshot` for the visible rows arrives
+- **THEN** each visible row shows its price like `$1,234.56`
+
+#### Scenario: No quote yet
+- **GIVEN** the list is shown and the connection is still `connecting`
+- **WHEN** the rows render
+- **THEN** their price, change and change percent cells show `—`
+
+#### Scenario: One stock changes
+- **GIVEN** 20 rows are rendered with quotes
+- **WHEN** a `quotes` batch changes only `AAPL`
+- **THEN** only the cells of the `AAPL` row re-render
+- **AND** the list component and the other rows do not re-render
+
+### Requirement: Up and down shown three ways
+Change and change percent SHALL show a sign, an up or down icon, and the gain or loss color.
+Each cell SHALL take its direction from its own value as shown, rounded to two decimals, so a
+value that shows as zero SHALL show no sign and no icon, in the muted color. A missing or
+non-finite number SHALL show an em dash.
+
+#### Scenario: Up
+- **WHEN** a quote has change `1.24` and change percent `0.54`
+- **THEN** the cells show `+1.24` and `+0.54%`, each with the up icon, in the gain color
+
+#### Scenario: Down
+- **WHEN** a quote has change `-2.13` and change percent `-0.51`
+- **THEN** the cells show `−2.13` and `−0.51%` with the minus sign U+2212, each with the down
+  icon, in the loss color
+
+#### Scenario: Unchanged
+- **WHEN** a quote has change `0` and change percent `0`
+- **THEN** the cells show `0.00` and `0.00%` with no icon, in the muted color
+
+#### Scenario: Rounds to zero
+- **WHEN** a quote has change `-0.01` and change percent `-0.004`
+- **THEN** the change cell shows `−0.01` with the down icon, in the loss color
+- **AND** the change percent cell shows `0.00%` with no icon, in the muted color
+
+#### Scenario: Not a number
+- **WHEN** a formatter receives `NaN`, `Infinity` or no value
+- **THEN** it returns `—`
+
+### Requirement: Subscriptions follow the visible rows
+The screen SHALL keep subscribed the symbols of the visible rows (the rows on screen, not those
+under the content above the list or under the sticky table header) plus one screen of rows above
+and below (as many rows as are visible), and nothing else for the list. It SHALL change
+subscriptions only when the visible rows leave that range, and at most once per 150 ms; a burst
+of changes sends its first and its last state.
+
+#### Scenario: First view
+- **GIVEN** 151 stocks and a viewport where 12 rows of the list are visible, scrolled to the top
+- **WHEN** the list renders and the connection is live
+- **THEN** one `subscribe` is sent with the symbols of the first 24 rows in display order
+- **AND** no other symbol is subscribed for the list
+
+#### Scenario: Small scroll stays inside the range
+- **GIVEN** the first 24 rows are subscribed and rows 1 to 12 are visible
+- **WHEN** the user scrolls down by 3 rows
+- **THEN** no `subscribe` or `unsubscribe` is sent
+
+#### Scenario: Scrolling past the range
+- **GIVEN** the first 24 rows are subscribed
+- **WHEN** the user scrolls so that rows 41 to 52 are visible and stops
+- **THEN** within 150 ms the subscribed symbols for the list are those of rows 29 to 64
+- **AND** the `unsubscribe` for rows that left comes before the `subscribe` for rows that
+  entered
+
+#### Scenario: Fast scrolling is throttled
+- **GIVEN** a list of 5,000 stocks
+- **WHEN** the user scrolls continuously for 1 second across hundreds of rows
+- **THEN** subscription messages for the list are sent at most once per 150 ms
+- **AND** within 150 ms after scrolling stops, the symbols subscribed for the list include every
+  visible row and number at most three screens of rows (the window keeps its place while the
+  visible rows stay inside it, so it can reach up to two screens past them on one side)
+
+#### Scenario: Search narrows the subscriptions
+- **GIVEN** the first 24 rows are subscribed
+- **WHEN** the user searches for `AAPL`
+- **THEN** within 150 ms `AAPL` is the only symbol subscribed for the list
+
+#### Scenario: Returning rows show their last price
+- **GIVEN** a row's stock was subscribed, got a price, then scrolled out and was released
+- **WHEN** the row scrolls back into view
+- **THEN** it shows its last known price at once, before the new `snapshot` arrives
+
+### Requirement: Price flash
+When a rendered row's price changes, its price cell SHALL flash with the gain tint for a rise
+or the loss tint for a fall, fading out over about 700 ms. There SHALL be no flash when the user
+prefers reduced motion, when the connection is not live, while the list scrolls, or for the
+first price a row shows.
+
+#### Scenario: Price rises
+- **GIVEN** the `AAPL` row shows `$231.04` and the connection is live
+- **WHEN** its price becomes `$231.10`
+- **THEN** its price cell runs one animation from the gain tint to transparent
+
+#### Scenario: Reduced motion
+- **GIVEN** the user prefers reduced motion
+- **WHEN** a rendered row's price changes
+- **THEN** no animation runs on its price cell
+
+#### Scenario: Not live
+- **GIVEN** the connection is `reconnecting`
+- **WHEN** a rendered row's price changes (for example from a quote that was still pending)
+- **THEN** no animation runs on its price cell
+
+#### Scenario: First price of a row
+- **WHEN** a row that had no price, or just scrolled into view, shows its first price
+- **THEN** no animation runs on its price cell
+
+#### Scenario: A new change during a flash
+- **GIVEN** a price cell is flashing
+- **WHEN** the price changes again
+- **THEN** the running animation is replaced, so at most one runs on that cell
+
+### Requirement: Search
+Typing in the search box SHALL show only stocks whose symbol or company name contains the text,
+ignoring case and surrounding spaces. The header SHALL show the match count against the total,
+and no match SHALL show an empty message with a "Clear search" button.
+
+#### Scenario: By symbol
+- **WHEN** the user types `aapl`
+- **THEN** the `AAPL` row is shown and the header shows `1 of 151 stocks`
+
+#### Scenario: By company name
+- **WHEN** the user types ` micro `
+- **THEN** the rows are the stocks whose name contains "micro" in any case, such as Microsoft
+  and Micron, and no others
+
+#### Scenario: No match
+- **WHEN** the user types `zzz`
+- **THEN** the list shows "No stocks match “zzz”" and a "Clear search" button
+- **AND** the header shows `0 of 151 stocks`
+
+#### Scenario: Clear search
+- **GIVEN** the search `zzz` matched nothing
+- **WHEN** the user presses "Clear search"
+- **THEN** the search box is empty and has focus, and all stocks are shown
+
+### Requirement: Sort
+Rows SHALL be sorted by symbol from A to Z by default. The user SHALL be able to sort by symbol
+or by sector, A to Z or Z to A; stocks in the same sector keep symbol order. The price columns
+SHALL NOT be sortable.
+
+#### Scenario: Default order
+- **WHEN** the list loads
+- **THEN** the rows are in symbol order from A to Z and the Symbol header has
+  `aria-sort="ascending"`
+
+#### Scenario: Sort by sector
+- **WHEN** on desktop the user presses the Sector header
+- **THEN** the rows are in sector order from A to Z, in symbol order within a sector
+- **AND** the Sector header has `aria-sort="ascending"` and the Symbol header has none
+- **WHEN** the user presses the Sector header again
+- **THEN** the rows are in sector order from Z to A and the header has `aria-sort="descending"`
+
+#### Scenario: Sort on a phone
+- **GIVEN** a 375 px wide screen
+- **WHEN** the user picks "Symbol, Z to A" in the sort select
+- **THEN** the cards are in symbol order from Z to A
+
+#### Scenario: Price columns
+- **WHEN** the desktop table is shown
+- **THEN** the Price, Change and Change % headers are not buttons
+
+### Requirement: Updates per second control
+The screen SHALL offer 1, 10, 30 and 60 updates per second, show the rate in effect (the
+server's default until the user picks one), and apply the chosen rate to the connection,
+including after a reconnect.
+
+#### Scenario: Default
+- **WHEN** the connection becomes live with the server's default of 10
+- **THEN** the option `10` is selected
+
+#### Scenario: Pick 60
+- **GIVEN** the connection is live
+- **WHEN** the user picks `60`
+- **THEN** one `config` message with tick rate 60 is sent and `60` is selected
+
+#### Scenario: Kept after a reconnect
+- **GIVEN** the user picked `60`
+- **WHEN** the connection drops and comes back
+- **THEN** a `config` message with tick rate 60 is sent on the new connection and `60` stays
+  selected
+
+#### Scenario: Keyboard
+- **GIVEN** focus is on the selected option `10`
+- **WHEN** the user presses the right arrow key and then Enter or Space
+- **THEN** focus moves to `30` and `30` becomes the selected option
+
+### Requirement: Stats panel
+A "Stats" toggle SHALL show or hide a panel with frames per second, socket messages per second
+and rows updated per second, each refreshed once per second. The panel SHALL be hidden by
+default and the choice SHALL be kept for the browser session.
+
+#### Scenario: Hidden by default
+- **WHEN** the page opens for the first time in a session
+- **THEN** the stats panel is not shown and the "Stats" toggle is not pressed
+
+#### Scenario: Shown
+- **GIVEN** the connection is live at 10 updates per second
+- **WHEN** the user presses "Stats"
+- **THEN** the panel shows three whole numbers labelled frames/s, messages/s and rows
+  updated/s
+- **AND** within 3 seconds messages/s shows a value of at least 5
+
+#### Scenario: Kept for the session
+- **GIVEN** the user turned the stats panel on
+- **WHEN** the page is reloaded
+- **THEN** the panel is shown
+
+### Requirement: Connection state is always visible
+The header SHALL show the connection state as a word with a dot (Connecting, Live, Reconnecting,
+Offline) in an element that assistive technology announces politely, next to a "Simulated
+prices" label that is visible in every state.
+
+#### Scenario: Live
+- **WHEN** the server's `hello` arrives
+- **THEN** the header shows `Live` and the "Simulated prices" label
+
+#### Scenario: Simulated prices described
+- **WHEN** assistive technology reads the "Simulated prices" label
+- **THEN** its description says the prices come from a simulator, not a real market feed
+
+### Requirement: Disconnected banners keep the last prices
+When the connection is not live after the list has shown, a banner SHALL say why and what
+happens next, and the rows SHALL keep their last prices. The banner SHALL go away when the
+connection is live again.
+
+#### Scenario: Reconnecting
+- **GIVEN** the list shows live prices
+- **WHEN** the server closes the socket
+- **THEN** the header shows `Reconnecting` and the banner says "Reconnecting to live prices."
+- **AND** every visible row still shows its last price
+- **WHEN** the connection is live again
+- **THEN** the banner is gone and the header shows `Live`
+
+#### Scenario: Offline
+- **GIVEN** the list shows live prices
+- **WHEN** the browser goes offline
+- **THEN** the header shows `Offline` and the banner says "You're offline."
+- **AND** every visible row still shows its last price
+
+#### Scenario: Page out of date
+- **WHEN** the server answers with an `error` with code `unsupported_version` and closes
+- **THEN** the banner says "This page is out of date." with a "Reload" button
+- **WHEN** the user presses "Reload"
+- **THEN** the page reloads
+
+### Requirement: Desktop table and phone cards
+At 640 px wide and above the screen SHALL show a table with a sticky header and the columns
+Symbol (with company), Sector, Price, Change and Change %. Below 640 px it SHALL show cards with
+symbol, company, price and change percent. Rows SHALL keep a fixed height, truncating long
+text, and the page SHALL never scroll sideways at 375 px.
+
+#### Scenario: Desktop
+- **GIVEN** a 1280 x 800 viewport
+- **WHEN** the list is shown
+- **THEN** a table with the headers Symbol, Sector, Price, Change and Change % is shown
+- **AND** every rendered row is 60 px high
+
+#### Scenario: Phone
+- **GIVEN** a 375 x 812 viewport
+- **WHEN** the list is shown
+- **THEN** the stocks are shown as cards, every rendered card is 68 px high, and the page is
+  not wider than the viewport
+
+#### Scenario: Touch targets on a phone
+- **GIVEN** a 375 x 812 viewport
+- **WHEN** the list is shown
+- **THEN** the search box, the sort select, each updates-per-second option, the "Stats" toggle
+  and the "Simulated prices" label each take taps over an area at least 40 px high
+
+#### Scenario: Long company name
+- **GIVEN** a 375 x 812 viewport
+- **WHEN** the card of `BRK.B` (Berkshire Hathaway Inc. Class B) is shown
+- **THEN** its name ends with an ellipsis and the card stays 68 px high
+
+#### Scenario: Header stays on screen
+- **GIVEN** a 1280 x 800 viewport
+- **WHEN** the user scrolls down 2,000 px
+- **THEN** the table's header row is still visible at the top of the viewport
+
+### Requirement: Only the visible rows exist in the page
+The list SHALL render only the rows in and near the viewport, whatever the number of stocks,
+and SHALL tell assistive technology the total number of rows and each rendered row's position.
+
+#### Scenario: 5,000 stocks
+- **GIVEN** 5,000 stocks and a 1280 x 800 viewport
+- **WHEN** the list is shown
+- **THEN** fewer than 100 stock rows exist in the page
+- **AND** the table has `aria-rowcount` 5,001 (the stocks and the header row) and each rendered
+  stock row has an `aria-rowindex` matching its position
+
+#### Scenario: Scrolled to the end
+- **GIVEN** 5,000 stocks
+- **WHEN** the user scrolls to the bottom of the page
+- **THEN** the last stock in the current order is shown in the last row
+
+### Requirement: Keyboard and screen reader access
+Every control SHALL be reachable with the keyboard with a visible focus outline. Prices SHALL
+NOT be announced as they change. The screen SHALL have no serious or critical axe violations
+at 1280 x 800 and 375 x 812 in the live, loading, empty and error states.
+
+#### Scenario: Tab order
+- **GIVEN** the list is shown at 1280 x 800
+- **WHEN** the user presses Tab from the top of the page
+- **THEN** focus reaches the search box, the updates per second control, the "Stats" toggle and
+  the Symbol and Sector headers, in page order, each with a visible outline
+
+#### Scenario: Prices are not live regions
+- **WHEN** the list is shown
+- **THEN** no element containing a price has `aria-live` or a live region role
+
+#### Scenario: Axe
+- **WHEN** axe runs on the live, loading, empty and error states at both sizes
+- **THEN** it reports no violation of serious or critical impact
+
+### Requirement: A failure in the list does not take the page down
+An error while rendering the list area SHALL be contained to that area, which shows an error
+with a "Try again" button; the header, the connection state and the toolbar SHALL keep working.
+
+#### Scenario: Row render error
+- **GIVEN** rendering a row throws
+- **WHEN** the list renders
+- **THEN** the list area shows an error with "Try again" and the header still shows the
+  connection state
+- **WHEN** the cause is gone and the user presses "Try again"
+- **THEN** the list renders again
+
+### Requirement: Smooth at stress size
+In headless Chromium on a production build, with 5,000 stocks at 60 updates per second over a
+10 second run (5 seconds still, then 5 seconds scrolling), the 95th percentile of frame work
+SHALL be under 8 ms and no long animation frame SHALL exceed 50 ms, with at least 50 messages
+per second received.
+
+#### Scenario: Stress run
+- **GIVEN** the server runs with `STOCK_COUNT=5000` and the page runs a production build
+- **WHEN** the user picks 60 updates per second and the run lasts 10 seconds, 5 still and 5
+  scrolling at a steady speed
+- **THEN** the 95th percentile of frame work is under 8 ms
+- **AND** no long animation frame is longer than 50 ms
+- **AND** the page received at least 50 messages per second on average
+
+### Requirement: Small first download
+The JavaScript the browser must download before the first screen can render SHALL be at most
+200 KB gzipped.
+
+#### Scenario: Production build size
+- **GIVEN** a production build of the web app
+- **WHEN** the entry script and every script it preloads are gzipped and added up
+- **THEN** the total is at most 200 KB

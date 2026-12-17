@@ -1,0 +1,153 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-heading: var(--font-sans);
+  --color-gain: var(--gain);
+  --color-gain-tint: var(--gain-tint);
+  --color-loss: var(--loss);
+  --color-loss-tint: var(--loss-tint);
+  --color-warn: var(--warn);
+  --color-warn-tint: var(--warn-tint);
+  --color-skeleton: var(--skeleton);
+  --color-line-strong: var(--line-strong);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  --background: #f5f7f8;
+  --foreground: #132330;
+  --card: #ffffff;
+  --card-foreground: #132330;
+  --popover: #ffffff;
+  --popover-foreground: #132330;
+  --primary: #2251b8;
+  --primary-foreground: #ffffff;
+  --secondary: #e8ecef;
+  --secondary-foreground: #132330;
+  --muted: #e8ecef;
+  --muted-foreground: #566573;
+  --accent: #e8ecef;
+  --accent-foreground: #132330;
+  --destructive: #c23a2e;
+  --border: #e2e7ea;
+  --input: #cdd5da;
+  --ring: #2251b8;
+  --chart-1: #2251b8;
+  --chart-2: #0b7a4b;
+  --chart-3: #c23a2e;
+  --chart-4: #7a4f00;
+  --chart-5: #566573;
+  --radius: 10px;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #132330;
+  --sidebar-primary: #2251b8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8ecef;
+  --sidebar-accent-foreground: #132330;
+  --sidebar-border: #e2e7ea;
+  --sidebar-ring: #2251b8;
+
+  /* App tokens (docs/design.md) */
+  --gain: #0b7a4b;
+  --gain-tint: #e3f6ec;
+  --loss: #c23a2e;
+  --loss-tint: #fdecea;
+  --warn: #7a4f00;
+  --warn-tint: #fff4db;
+  --warn-dot: #d08a00;
+  --skeleton: #e9edf0;
+  --line-strong: #cdd5da;
+  --sector-technology-tint: #e4ebfb;
+  --sector-technology-ink: #2443a0;
+  --sector-communication-services-tint: #efe6fa;
+  --sector-communication-services-ink: #6531a8;
+  --sector-consumer-discretionary-tint: #fce8f0;
+  --sector-consumer-discretionary-ink: #a3245c;
+  --sector-consumer-staples-tint: #fff0dd;
+  --sector-consumer-staples-ink: #8f4f00;
+  --sector-financials-tint: #e2f1f5;
+  --sector-financials-ink: #0f5f73;
+  --sector-health-care-tint: #e3f4f1;
+  --sector-health-care-ink: #116254;
+  --sector-industrials-tint: #eceef1;
+  --sector-industrials-ink: #3d4a57;
+  --sector-energy-tint: #fff5cc;
+  --sector-energy-ink: #7a5b00;
+  --sector-utilities-tint: #e8f0e0;
+  --sector-utilities-ink: #46612a;
+  --sector-real-estate-tint: #f6e9e1;
+  --sector-real-estate-ink: #8a4524;
+  --sector-materials-tint: #eeeae4;
+  --sector-materials-ink: #5e5246;
+  --sector-other-tint: #eceef1;
+  --sector-other-ink: #3d4a57;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    margin: 0;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html {
+    @apply font-sans;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-pulse {
+    animation: none;
+  }
+}

@@ -52,5 +52,7 @@ cheap, and browsers answer pings themselves.
 - Simulator step at 5,000 symbols: about 0.07 ms (unit test in `simulator.test.ts`, 2026-12-17).
 - Checked by hand through the dev proxy: `hello`, `snapshot`, `unknown_symbol`, then `quotes`
   with `seq` 1 to 47 in 6 s at 20 ticks/s.
-- To be measured with the stock list: server CPU with one client at 60 ticks per second and
-  1,000 subscriptions.
+- Server CPU with one client at 60 ticks per second and 1,000 subscriptions, 5,000 stocks, 3 s
+  in process: 8.6 % of one core, with 59 `quotes` messages per second received
+  (`apps/server/src/socket/cpu.test.ts`, 2026-12-17; the client's parsing runs in the same
+  process, so this is an upper bound; the test fails at 50 %).

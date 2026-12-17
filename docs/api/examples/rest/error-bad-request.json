@@ -1,0 +1,4 @@
+{
+  "code": "bad_request",
+  "message": "Cannot read the request: the path /api/%zz is not a valid URL"
+}

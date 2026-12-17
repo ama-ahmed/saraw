@@ -1,6 +1,6 @@
 # 0008. Cache by kind of data; never cache live prices
 
-Status: accepted (to implement with the list and detail features) · Date: 2026-12-17
+Status: accepted (to implement with the list and detail features), amended by 0013 · Date: 2026-12-17
 
 ## Context
 The prototype persisted live prices to localStorage forever, so prices from days ago could
@@ -9,7 +9,7 @@ appear as live.
 ## Decision
 | Data | Where | Saved to disk | Fresh for |
 |---|---|---|---|
-| Stock list (symbol, name, sector) | React Query | Yes, 24 h | 1 h |
+| Stock list (symbol, name, sector) | React Query | Yes, 24 h | The page session: shown from cache at once, fetched again on every page load (0013) |
 | Chart history 1W / 1M / 1Y | React Query | Yes | 5 min (1W) to 1 h (1Y) |
 | Chart history 1D | React Query, with live ticks appended | No | Live |
 | Live prices | Quote store outside React | No | Live |

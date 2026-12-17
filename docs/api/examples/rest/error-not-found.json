@@ -1,0 +1,4 @@
+{
+  "code": "not_found",
+  "message": "No endpoint for GET /api/nope"
+}

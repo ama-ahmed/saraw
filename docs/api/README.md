@@ -28,13 +28,28 @@ There is no shared code, so the compiler cannot catch a mismatch. Three checks d
 
 1. **Example tests in each app, in both directions.** What an app receives must parse with
    its own schemas, and what it really sends (socket messages, REST request bodies and
-   responses) must have the same fields and types as the example for it. The web app's tests
-   feed every server example through its own decoder and every REST response example
-   through its own schemas, and compare each socket message and REST request body it really
-   sends with its example in `examples/socket/client/` or `examples/rest/`. The server's
-   tests check that what it really sends has the same fields and types as the example, and
-   that every client example passes its own validation. A test that compares sent messages
-   only with objects written in the same app proves nothing about the contract.
+   responses) must have the same fields and types as the example for it.
+   - **Web app:** its tests feed every server example (`examples/socket/server/`) through its
+     own decoder, and check every REST response example for the endpoints it calls with its
+     own schemas: today `get-api-stocks.json` for `GET /api/stocks`. It does not call
+     `GET /health`, so it does not check `get-health.json`. It does not read REST error
+     bodies (any status other than 2xx is a failed request), so it does not check
+     `error-*.json` either. It compares each socket message and REST request body it really
+     sends with its example in `examples/socket/client/` or `examples/rest/`. When the web app
+     starts calling an endpoint, the same change adds that endpoint's response examples to
+     its tests.
+   - **Server:** its tests check that what it really sends (each socket message, each
+     endpoint's response, each REST error body) has the same fields and types as the example
+     for it, and that every client example passes its own validation. For REST errors that
+     means every `examples/rest/error-*.json` file: a test makes the server send that code
+     (for `internal_error`, by making the handler fail) and compares the body with the
+     example, with no field missing and none added.
+   - **Types come from the document, not from the example's literal.** A field documented as
+     `integer` must be a whole number. A field documented as `number` may hold any number,
+     including a whole one: a price of `412` matches the example's `412.1`.
+
+   A test that compares sent messages only with objects written in the same app proves
+   nothing about the contract.
 2. **AI check.** In every review round, contract-agent compares both apps' types and tests
    with this document. A mismatch is a blocking finding.
 3. **End-to-end tests** run the real server and the real web app together.
@@ -65,13 +80,13 @@ examples), the user approves, then each app updates its own types and tests.
 |---|---|---|---|
 | Server | `PORT` | Port for REST and the socket | `8080` |
 | Server | `HOST` | Address to listen on | `127.0.0.1` |
-| Server | `STOCK_COUNT` | Number of stocks in the universe, integer from 1 to 5,000, read at start. Up to the default size it keeps the first real stocks; above it, adds generated stocks that are the same on every start. Any other value stops the server at start | unset: the default universe of about 150 real stocks |
-| Server | `CORS_ORIGIN` | The web app's address the server accepts REST requests from | not used yet |
-| Web app | `VITE_API_URL` | The server's address, used for the socket (see [socket.md](socket.md#connecting)) and REST | empty: same origin, through the dev proxy |
+| Server | `STOCK_COUNT` | Number of stocks in the universe, integer from 1 to 5,000, read at start. Up to the default size it keeps the first real stocks; above it, adds generated stocks that are the same on every start. Any other value stops the server at start | unset: the default universe of 151 real stocks |
+| Server | `CORS_ORIGIN` | The web app's origin, when the web app is served from another origin than the server. REST responses under `/api` then allow that origin (see [rest.md](rest.md#cross-origin-requests)). Format: one origin, `http` or `https` with a host and an optional port, for example `https://app.example.com` or `http://localhost:5173`; a single trailing `/` is accepted. The server compares the request's `Origin` header with it as browsers write origins (lower-case, without the default port). Any other value (a path, a list, `*`, `not a url`) stops the server at start with a message saying `CORS_ORIGIN` must be an origin such as `https://app.example.com` | unset: no CORS headers, so the web app must be served from the same origin as the server or through the dev proxy |
+| Web app | `VITE_API_URL` | The server's address, used for the socket (see [socket.md](socket.md#connecting)) and for REST (see [rest.md](rest.md#addresses)) | empty: same origin, through the dev proxy |
 
-`VITE_API_URL` builds the socket address from the market data stream on. `CORS_ORIGIN` does
-not exist in code yet: it arrives with the first REST call from the web app, which is the
-first request a browser checks for CORS (WebSockets are not subject to CORS).
+`VITE_API_URL` builds both the socket address and every REST address. When it points at
+another origin than the page's, set `CORS_ORIGIN` on the server to the page's origin: browsers
+check REST responses for CORS, but not WebSockets.
 
 ## Conventions
 
@@ -80,11 +95,18 @@ first request a browser checks for CORS (WebSockets are not subject to CORS).
 - Socket messages are objects with a `type` field. Each `type` has exactly one shape.
 - Errors carry `"code": string` and `"message": string`, with codes listed in the document.
   Some codes add optional fields (for example `symbols` on the socket's `unknown_symbol`).
+  REST errors also have an HTTP status (see [rest.md](rest.md#errors)).
+- REST endpoints the web app calls live under `/api`; `GET /health` stays at the root (see
+  [rest.md](rest.md#addresses)).
 
 ## Examples folder
 
 ```
-examples/rest/<method>-<path>.json        e.g. get-health.json
+examples/rest/<method>-<path>.json        a response, path slashes as dashes:
+                                          get-health.json, get-api-stocks.json
+examples/rest/error-<code>.json           a REST error body, underscores as dashes:
+                                          error-bad-request.json, error-not-found.json,
+                                          error-internal-error.json
 examples/socket/client/<type>.json        what the web app sends
 examples/socket/server/<type>.json        what the server sends
 ```

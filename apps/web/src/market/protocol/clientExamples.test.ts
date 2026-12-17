@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeSocket } from '../fakeSocket.ts';
 import { MarketSocket } from '../marketSocket.ts';
 
@@ -7,20 +7,35 @@ const dir = new URL('../../../../../docs/api/examples/socket/client/', import.me
 const example = (name: string): Record<string, unknown> =>
   JSON.parse(readFileSync(new URL(`${name}.json`, dir), 'utf8'));
 
-function kind(value: unknown): string {
+/**
+ * Fields docs/api/socket.md documents as `integer`, by message and field. Any other number
+ * would be `number`: it may hold a whole value.
+ */
+const INTEGER_FIELDS: Record<string, readonly string[]> = {
+  subscribe: [],
+  unsubscribe: [],
+  config: ['tickRate'],
+};
+
+function kind(value: unknown, integer = false): string {
   if (Array.isArray(value)) {
-    return `array<${[...new Set(value.map(kind))].sort().join('|')}>`;
+    return `array<${[...new Set(value.map((v) => kind(v)))].sort().join('|')}>`;
   }
+  if (typeof value === 'number' && integer) return Number.isInteger(value) ? 'integer' : 'float';
   return value === null ? 'null' : typeof value;
 }
 
 /** Problems found when `sent` does not have the same fields and types as `expected`. */
 function shapeProblems(sent: Record<string, unknown>, expected: Record<string, unknown>) {
+  const integers = INTEGER_FIELDS[String(expected.type)] ?? [];
   const problems: string[] = [];
   for (const key of Object.keys(expected)) {
+    const isInteger = integers.includes(key);
     if (!(key in sent)) problems.push(`missing field "${key}"`);
-    else if (kind(sent[key]) !== kind(expected[key]))
-      problems.push(`field "${key}" is ${kind(sent[key])}, expected ${kind(expected[key])}`);
+    else if (kind(sent[key], isInteger) !== kind(expected[key], isInteger))
+      problems.push(
+        `field "${key}" is ${kind(sent[key], isInteger)}, expected ${kind(expected[key], isInteger)}`,
+      );
   }
   for (const key of Object.keys(sent)) {
     if (!(key in expected)) problems.push(`unexpected field "${key}"`);
@@ -28,6 +43,11 @@ function shapeProblems(sent: Record<string, unknown>, expected: Record<string, u
   if (sent.type !== expected.type) problems.push('type differs');
   return problems;
 }
+
+const sockets: MarketSocket[] = [];
+afterEach(() => {
+  for (const socket of sockets.splice(0)) socket.dispose();
+});
 
 function drive() {
   FakeSocket.reset();
@@ -40,6 +60,7 @@ function drive() {
     logger: { warn: () => {} },
     dev: false,
   });
+  sockets.push(socket);
   socket.start();
   const fake = FakeSocket.last;
   fake.hello();
@@ -104,4 +125,19 @@ describe('the shape check fails for a changed copy of an example', () => {
       expect(shapeProblems(sent, copy)).not.toEqual([]);
     });
   }
+});
+
+describe('integers and numbers are told apart by the documented type', () => {
+  it('a documented integer field holding 1.5 in a scratch copy fails the check', async () => {
+    const sent = (await capture()).config;
+    if (!sent) throw new Error('no config frame was sent');
+    const copy = { ...example('config'), tickRate: 1.5 };
+    expect(shapeProblems(sent, copy)).toEqual(['field "tickRate" is integer, expected float']);
+  });
+
+  it('a whole number in a documented number field passes', () => {
+    const sent = { type: 'config', price: 412 };
+    const expected = { type: 'config', price: 412.1 };
+    expect(shapeProblems(sent, expected)).toEqual([]);
+  });
 });

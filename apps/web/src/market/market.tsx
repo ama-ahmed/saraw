@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStore } from 'react';
 import { socketUrl } from './address.ts';
-import type { ConnectionState } from './marketSocket.ts';
+import type { ConnectionState, OfflineReason } from './marketSocket.ts';
 import { MarketSocket } from './marketSocket.ts';
 import type { Quote } from './protocol/schemas.ts';
 import { QuoteStore } from './quoteStore.ts';
@@ -35,19 +35,29 @@ function useMarketContext(): Market {
 
 const noQuote = (): undefined => undefined;
 
+export interface UseQuoteOptions {
+  /**
+   * Whether this consumer counts for subscriptions (default true). With `false` it only reads
+   * and follows the stored quote; whoever owns the subscriptions (the list's window) decides
+   * what the server sends.
+   */
+  retain?: boolean;
+}
+
 /** The latest quote of one symbol. Re-renders only when that symbol's quote changes. */
-export function useQuote(symbol: string): Quote | undefined {
+export function useQuote(symbol: string, options: UseQuoteOptions = {}): Quote | undefined {
   const { socket, store } = useMarketContext();
+  const retain = options.retain ?? true;
   const subscribe = useMemo(
     () => (onChange: () => void) => {
       const unsubscribe = store.subscribe(symbol, onChange);
-      socket.retain(symbol);
+      if (retain) socket.retain(symbol);
       return () => {
         unsubscribe();
-        socket.release(symbol);
+        if (retain) socket.release(symbol);
       };
     },
-    [socket, store, symbol],
+    [socket, store, symbol, retain],
   );
   return useSyncExternalStore(subscribe, () => store.get(symbol), noQuote);
 }
@@ -57,6 +67,18 @@ export function useConnectionState(): ConnectionState {
   return useSyncExternalStore(socket.subscribeState, socket.getState);
 }
 
+/** Why the connection is `offline` (null in any other state). */
+export function useOfflineReason(): OfflineReason | null {
+  const { socket } = useMarketContext();
+  return useSyncExternalStore(socket.subscribeState, socket.getOfflineReason);
+}
+
+/** The tick rate in effect (the app's choice, else the server's default, else null). */
+export function useTickRate(): number | null {
+  const { socket } = useMarketContext();
+  return useSyncExternalStore(socket.subscribeTickRate, socket.getTickRate);
+}
+
 /** Controls for the connection, without subscribing to any state. */
 export function useMarket(): { setTickRate: (tickRate: number) => boolean } {
   const { socket } = useMarketContext();
@@ -64,4 +86,18 @@ export function useMarket(): { setTickRate: (tickRate: number) => boolean } {
     () => ({ setTickRate: (tickRate: number) => socket.setTickRate(tickRate) }),
     [socket],
   );
+}
+
+/** Counters readable at any time; reading them renders nothing. */
+export function useActivityCounters(): { messages: () => number; updates: () => number } {
+  const { socket, store } = useMarketContext();
+  return useMemo(
+    () => ({ messages: socket.getMessageCount, updates: store.getUpdateCount }),
+    [socket, store],
+  );
+}
+
+/** The socket and store themselves, for the list's subscription window and the price flash. */
+export function useMarketHandle(): Market {
+  return useMarketContext();
 }

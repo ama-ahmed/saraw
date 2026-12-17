@@ -19,10 +19,11 @@ export class QuoteStore {
   private pending = new Map<string, Quote>();
   private listeners = new Map<string, Set<() => void>>();
   private cancelFrame: (() => void) | null = null;
+  private updates = 0;
 
   constructor(private readonly schedule: FrameScheduler = browserFrameScheduler) {}
 
-  apply(quotes: readonly Quote[], source: QuoteSource = 'quotes'): void {
+  apply(quotes: readonly Quote[], source: QuoteSource): void {
     let added = false;
     for (const quote of quotes) {
       if (source === 'quotes') {
@@ -36,6 +37,9 @@ export class QuoteStore {
       this.cancelFrame = this.schedule(() => this.flush());
     }
   }
+
+  /** Symbols whose consumers were notified of a new quote, once per symbol per frame. */
+  getUpdateCount = (): number => this.updates;
 
   get = (symbol: string): Quote | undefined => this.committed.get(symbol);
 
@@ -77,7 +81,10 @@ export class QuoteStore {
       }
       this.committed.set(symbol, quote);
       const set = this.listeners.get(symbol);
-      if (set) toNotify.push(set);
+      if (set) {
+        toNotify.push(set);
+        this.updates++;
+      }
     }
     for (const set of toNotify) for (const listener of [...set]) listener();
   }
