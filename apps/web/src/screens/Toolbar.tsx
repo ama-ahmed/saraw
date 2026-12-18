@@ -25,7 +25,7 @@ const SORT_OPTIONS: Array<{ value: string; label: string; sort: Sort }> = [
 
 const LABEL = 'text-[15px] text-muted-foreground';
 const OPTION =
-  'h-10 min-w-9 font-semibold tabular-nums data-pressed:bg-primary data-pressed:text-primary-foreground sm:h-8 sm:min-w-9';
+  'h-10 min-w-10 font-semibold tabular-nums data-pressed:bg-primary data-pressed:text-primary-foreground sm:h-8 sm:min-w-9';
 
 /** The rate in effect, picked from 1, 10, 30 and 60. Picking the selected one does nothing. */
 export function TickRateControl({ className }: { className?: string }) {
@@ -191,7 +191,7 @@ export function Toolbar({
         <PauseButton />
         <RowsPerTickControl className="sm:ml-auto" />
       </div>
-      <TickRateControl />
+      <TickRateControl className="sm:basis-full sm:justify-end" />
       <div className="flex flex-col gap-3 sm:basis-full sm:flex-row sm:items-center sm:justify-between sm:gap-x-6">
         <StatsReadout />
         <div className="sm:order-first">

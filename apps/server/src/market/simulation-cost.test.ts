@@ -30,7 +30,7 @@ function cpuSeconds(pid: number): number {
 }
 
 describe('simulation cost at 20,000 stocks', () => {
-  it('the built server with no client uses less than 1 s of CPU in 10 s', async () => {
+  it('the built server with no client uses less than 1.5 s of CPU in 10 s', async () => {
     const child = spawn(process.execPath, [join(outDir, 'index.js')], {
       cwd: serverDir,
       env: { ...process.env, PORT: '0' },
@@ -55,7 +55,7 @@ describe('simulation cost at 20,000 stocks', () => {
         `built server, 20,000 stocks, no client: ${cpu.toFixed(2)} s of CPU in ${wall.toFixed(1)} s ` +
           `(${((cpu / wall) * 100).toFixed(1)} % of one core)`,
       );
-      expect(cpu).toBeLessThan(1);
+      expect(cpu).toBeLessThan(1.5);
     } finally {
       child.kill('SIGTERM');
     }

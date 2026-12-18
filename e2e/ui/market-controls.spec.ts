@@ -213,9 +213,7 @@ test.describe('toolbar layout against docs/design.md', () => {
   test.describe('at 1280 x 800', () => {
     test.use({ viewport: VIEWPORTS.desktop });
 
-    test('@ui toolbar: Updates per second stays on the first row, right-aligned', async ({
-      page,
-    }) => {
+    test('@ui toolbar: Updates per second sits below row 1, right-aligned', async ({ page }) => {
       await page.goto('/');
       await expect(chip(page)).toHaveText('Live');
       const search = page.getByRole('textbox', { name: 'Search stocks' });
@@ -226,30 +224,71 @@ test.describe('toolbar layout against docs/design.md', () => {
       for (const [name, locator] of [
         ['Pause', pause],
         ['Rows per tick', rows],
-        ['Updates per second', updates],
       ] as const) {
         expect(
           Math.abs((await centerY(locator)) - first),
           `${name} is on the first row`,
         ).toBeLessThan(12);
       }
-      const box = await updates.boundingBox();
       expect(
-        (box?.x ?? 0) + (box?.width ?? 0),
-        'right-aligned to the 1280 px page',
-      ).toBeGreaterThan(1100);
+        (await centerY(updates)) - first,
+        'Updates per second is on a line below row 1',
+      ).toBeGreaterThan(20);
+      // The toolbar is the nearest ancestor that holds both the search box and the group.
+      const toolbarRight = await search.evaluate((el, groupName) => {
+        const group = [...document.querySelectorAll('[role="group"]')].find(
+          (g) =>
+            g.getAttribute('aria-labelledby') === 'tick-rate-label' || g.ariaLabel === groupName,
+        );
+        let node: HTMLElement | null = el.parentElement;
+        while (node && !(group && node.contains(group))) node = node.parentElement;
+        return node ? node.getBoundingClientRect().right : null;
+      }, 'Updates per second');
+      expect(toolbarRight, 'the toolbar is found').not.toBeNull();
+      const box = await updates.boundingBox();
+      const right = (box?.x ?? 0) + (box?.width ?? 0);
+      expect(
+        Math.abs(right - (toolbarRight ?? 0)),
+        "right edge of Updates per second against the toolbar's",
+      ).toBeLessThanOrEqual(2);
+      const widths = await page.evaluate(() => ({
+        page: document.documentElement.scrollWidth,
+        viewport: window.innerWidth,
+      }));
+      expect(widths.page, 'no sideways scroll').toBeLessThanOrEqual(widths.viewport);
     });
   });
 
   test.describe('at 375 x 812', () => {
     test.use({ viewport: VIEWPORTS.phone });
 
-    test('@ui toolbar: Pause and Rows per tick share a line', async ({ page }) => {
+    test('@ui toolbar: Pause and Rows per tick are on separate lines, nothing overflows', async ({
+      page,
+    }) => {
       await page.goto('/');
       await expect(chip(page)).toHaveText('Live');
       const pause = page.getByRole('button', { name: /^(Pause|Resume)$/ });
       const rows = page.getByRole('group', { name: 'Rows per tick' });
-      expect(Math.abs((await centerY(pause)) - (await centerY(rows)))).toBeLessThan(12);
+      const pauseBox = await pause.boundingBox();
+      const rowsBox = await rows.boundingBox();
+      expect(pauseBox, 'Pause is on the page').not.toBeNull();
+      expect(rowsBox, 'Rows per tick is on the page').not.toBeNull();
+      expect(
+        (rowsBox?.y ?? 0) - ((pauseBox?.y ?? 0) + (pauseBox?.height ?? 0)),
+        'Rows per tick starts below the bottom of Pause',
+      ).toBeGreaterThanOrEqual(0);
+      const widths = await page.evaluate(() => ({
+        page: document.documentElement.scrollWidth,
+        viewport: window.innerWidth,
+      }));
+      expect(widths.page, 'no sideways scroll').toBeLessThanOrEqual(widths.viewport);
+      for (const locator of Object.values(controls(page, true))) {
+        const box = await locator.boundingBox();
+        expect(box?.x ?? -1, 'left edge on screen').toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? 0), 'right edge on screen').toBeLessThanOrEqual(
+          widths.viewport,
+        );
+      }
     });
 
     test('@ui toolbar: Resume has the solid accent fill with white text', async ({ page }) => {
