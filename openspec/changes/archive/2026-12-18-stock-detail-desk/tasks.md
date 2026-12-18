@@ -26,4 +26,4 @@
 
 ## 4. Wrap-up
 
-- [ ] 4.1 README lines, Session 11 log, archive.
+- [x] 4.1 README lines, Session 11 log, archive.
