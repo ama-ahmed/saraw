@@ -207,6 +207,27 @@ describe('config', () => {
   });
 });
 
+describe('config and the batch schedule', () => {
+  it('a config with the same tick rate does not move the next batch', () => {
+    sub('AAPL');
+    vi.advanceTimersByTime(60); // batches fall at 100 ms, 200 ms, ...
+    conn.handleFrame('{"type":"config","tickRate":10,"paused":false,"rowsPerTick":100}', false);
+    bump('AAPL');
+    vi.advanceTimersByTime(39);
+    expect(socket.ofType('quotes')).toHaveLength(0);
+    vi.advanceTimersByTime(2);
+    expect(socket.ofType('quotes')).toHaveLength(1);
+  });
+  it('a new tick rate restarts the schedule', () => {
+    sub('AAPL');
+    vi.advanceTimersByTime(60);
+    conn.handleFrame('{"type":"config","tickRate":20}', false);
+    bump('AAPL');
+    vi.advanceTimersByTime(51);
+    expect(socket.ofType('quotes')).toHaveLength(1);
+  });
+});
+
 describe('bad messages', () => {
   it('answers each with the documented code and keeps working', () => {
     conn.handleFrame('hello there', false);

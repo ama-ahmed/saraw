@@ -236,6 +236,18 @@ describe('Pause and resume', () => {
     expect(button('Pause')).toBeDefined();
   });
 
+  it('Resume uses the solid accent fill with no hover, disabled or opacity leftovers', async () => {
+    await live();
+    click(button('Pause'));
+    const classes = button('Resume').className.split(/\s+/);
+    expect(classes).toContain('bg-primary');
+    expect(classes).toContain('text-primary-foreground');
+    expect(classes).toContain('hover:bg-primary');
+    expect(classes).not.toContain('hover:bg-primary/80');
+    expect(classes).not.toContain('disabled:opacity-50');
+    expect(classes.some((c) => /^opacity-/.test(c))).toBe(false);
+  });
+
   it('keeps one width for both labels', async () => {
     await live();
     const width = (b: HTMLElement) => b.className.match(/\bw-\S+/)?.[0];
@@ -468,6 +480,7 @@ describe('Stats readout', () => {
     vi.useFakeTimers({ toFake: [...FAKE] }); // timeouts stay real, so waitFor still works
     await open();
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
+    expect(q('a[href^="/stocks/"]')).not.toBeNull(); // a row is on screen
     const renders: string[] = [];
     setRenderProbe((component, key) => renders.push(`${component}:${key}`));
     for (let i = 0; i < 3; i++) {
@@ -476,9 +489,7 @@ describe('Stats readout', () => {
       });
     }
     expect(values()[0]).not.toBe('—'); // it did refresh
-    expect(renders.filter((r) => r.startsWith('StockList') || r.startsWith('StockRow'))).toEqual(
-      [],
-    );
+    expect(renders).toEqual([]);
   });
 });
 

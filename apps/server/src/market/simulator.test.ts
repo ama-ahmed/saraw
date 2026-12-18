@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_STEP, Simulator } from './simulator.ts';
+import { MAX_STEP, mulberry32, Simulator } from './simulator.ts';
 import { buildUniverse, type Stock, UNIVERSE_SIZE } from './universe.ts';
 
 function seeded(seed: number): () => number {
@@ -16,6 +16,25 @@ function seeded(seed: number): () => number {
 const decimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
 
 afterEach(() => vi.useRealTimers());
+
+describe('mulberry32', () => {
+  const draw = (random: () => number, n: number) => Array.from({ length: n }, random);
+
+  it('returns values in [0, 1)', () => {
+    for (const v of draw(mulberry32(42), 10_000)) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(1);
+    }
+  });
+
+  it('gives the same sequence for the same seed', () => {
+    expect(draw(mulberry32(7), 100)).toEqual(draw(mulberry32(7), 100));
+  });
+
+  it('gives a different sequence for another seed', () => {
+    expect(draw(mulberry32(7), 100)).not.toEqual(draw(mulberry32(8), 100));
+  });
+});
 
 describe('price steps', () => {
   it('stay within 0.1 % on the unrounded price', () => {

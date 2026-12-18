@@ -201,3 +201,76 @@ test.describe('toolbar names at 1280 x 800', () => {
     await expect(page.getByRole('group', { name: 'Updates per second' })).toBeVisible();
   });
 });
+
+/** The vertical center of a control, to tell which line it sits on. */
+async function centerY(locator: Locator): Promise<number> {
+  const box = await locator.boundingBox();
+  expect(box, 'the control is on the page').not.toBeNull();
+  return (box?.y ?? 0) + (box?.height ?? 0) / 2;
+}
+
+test.describe('toolbar layout against docs/design.md', () => {
+  test.describe('at 1280 x 800', () => {
+    test.use({ viewport: VIEWPORTS.desktop });
+
+    test('@ui toolbar: Updates per second stays on the first row, right-aligned', async ({
+      page,
+    }) => {
+      await page.goto('/');
+      await expect(chip(page)).toHaveText('Live');
+      const search = page.getByRole('textbox', { name: 'Search stocks' });
+      const pause = page.getByRole('button', { name: /^(Pause|Resume)$/ });
+      const rows = page.getByRole('group', { name: 'Rows per tick' });
+      const updates = page.getByRole('group', { name: 'Updates per second' });
+      const first = await centerY(search);
+      for (const [name, locator] of [
+        ['Pause', pause],
+        ['Rows per tick', rows],
+        ['Updates per second', updates],
+      ] as const) {
+        expect(
+          Math.abs((await centerY(locator)) - first),
+          `${name} is on the first row`,
+        ).toBeLessThan(12);
+      }
+      const box = await updates.boundingBox();
+      expect(
+        (box?.x ?? 0) + (box?.width ?? 0),
+        'right-aligned to the 1280 px page',
+      ).toBeGreaterThan(1100);
+    });
+  });
+
+  test.describe('at 375 x 812', () => {
+    test.use({ viewport: VIEWPORTS.phone });
+
+    test('@ui toolbar: Pause and Rows per tick share a line', async ({ page }) => {
+      await page.goto('/');
+      await expect(chip(page)).toHaveText('Live');
+      const pause = page.getByRole('button', { name: /^(Pause|Resume)$/ });
+      const rows = page.getByRole('group', { name: 'Rows per tick' });
+      expect(Math.abs((await centerY(pause)) - (await centerY(rows)))).toBeLessThan(12);
+    });
+
+    test('@ui toolbar: Resume has the solid accent fill with white text', async ({ page }) => {
+      await page.goto('/');
+      await expect(chip(page)).toHaveText('Live');
+      await page.getByRole('button', { name: 'Pause', exact: true }).click();
+      const resume = page.getByRole('button', { name: 'Resume', exact: true });
+      await page.mouse.move(0, 0);
+      const style = () =>
+        resume.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { background: s.backgroundColor, color: s.color, opacity: s.opacity };
+        });
+      // Colors transition for a moment after the click: poll until they settle.
+      await expect.poll(async () => (await style()).color).toBe('rgb(255, 255, 255)');
+      const rest = await style();
+      expect(rest.opacity).toBe('1');
+      expect(rest.color).toBe('rgb(255, 255, 255)');
+      expect(rest.background).not.toBe('rgba(0, 0, 0, 0)');
+      await resume.hover();
+      expect(await style()).toEqual(rest);
+    });
+  });
+});

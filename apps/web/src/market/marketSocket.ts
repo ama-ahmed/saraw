@@ -183,7 +183,11 @@ export class MarketSocket {
     };
   };
 
-  /** The latest valid `breadth` for the current setting, or null. Kept across disconnects. */
+  /**
+   * The latest valid `breadth` received, or null. After the size changes it can still belong to
+   * the previous size until a new one arrives (the old counts are kept on purpose). Kept across
+   * disconnects.
+   */
   getBreadth = (): BreadthMessage | null => this.latestBreadth;
 
   subscribeBreadth = (listener: () => void): (() => void) => {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { history, RANGES } from '../market/history.ts';
-import type { Stock } from '../market/universe.ts';
+import { type Stock, UNIVERSE_SIZE } from '../market/universe.ts';
 import {
   HISTORY_RANGES,
   type HistoryRange,
@@ -24,8 +24,6 @@ export interface RestOptions {
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 
-/** Largest `count` a client can ask for: the size of the universe. */
-export const MAX_LIST_COUNT = 20_000;
 /** Sizes whose body, tag and gzip are kept (the web asks for four). */
 const LIST_CACHE_SIZE = 8;
 
@@ -33,7 +31,7 @@ const LIST_CACHE_SIZE = 8;
 export function parseListCount(raw: unknown): number | undefined {
   if (typeof raw !== 'string' || !/^[1-9][0-9]*$/.test(raw)) return undefined;
   const count = Number(raw);
-  return count <= MAX_LIST_COUNT ? count : undefined;
+  return count <= UNIVERSE_SIZE ? count : undefined;
 }
 
 /** Does `Accept-Encoding` name `gzip` with a weight other than 0? (`*` and `x-gzip` do not count.) */
@@ -184,7 +182,7 @@ export function registerRest(app: FastifyInstance, options: RestOptions): void {
       if (parsed === undefined) {
         return sendError(reply, 400, {
           code: 'bad_request',
-          message: `The query parameter count must be given once, as a whole number from 1 to ${MAX_LIST_COUNT.toLocaleString('en-US')} without sign or leading zeros`,
+          message: `The query parameter count must be given once, as a whole number from 1 to ${UNIVERSE_SIZE.toLocaleString('en-US')} without sign or leading zeros`,
         });
       }
       count = parsed;

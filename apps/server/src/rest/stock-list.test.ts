@@ -4,7 +4,7 @@ import { gunzipSync } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.ts';
-import { buildUniverse } from '../market/universe.ts';
+import { buildUniverse, UNIVERSE_SIZE } from '../market/universe.ts';
 import { TestClient } from '../socket/test-client.ts';
 import { acceptsGzip, parseListCount } from './routes.ts';
 
@@ -33,6 +33,13 @@ afterAll(async () => {
 });
 
 describe('count', () => {
+  it('takes its largest value from the universe size', async () => {
+    expect(parseListCount(String(UNIVERSE_SIZE))).toBe(UNIVERSE_SIZE);
+    expect(parseListCount(String(UNIVERSE_SIZE + 1))).toBeUndefined();
+    expect(list(await get('/api/stocks?count=20000'))).toHaveLength(UNIVERSE_SIZE);
+    expect((await get(`/api/stocks?count=${UNIVERSE_SIZE + 1}`)).statusCode).toBe(400);
+  });
+
   it('without count answers the default list: 151 stocks, the same bytes and tag as before', async () => {
     const res = await get('/api/stocks');
     expect(res.statusCode).toBe(200);

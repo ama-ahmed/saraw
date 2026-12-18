@@ -40,6 +40,8 @@ export class Connection {
   private rowsPerTick: number = LIMITS.defaultRowsPerTick;
   private breadth = 0;
   private seq = 0;
+  /** Reused by every sampled batch, so a batch allocates no array of its own. */
+  private readonly scratch: number[] = [];
   private awaitingPong = false;
   private flushTimer: ReturnType<typeof setInterval> | undefined;
   private liveTimer: ReturnType<typeof setInterval> | undefined;
@@ -151,11 +153,13 @@ export class Connection {
   private applyConfig(message: ConfigMessage): void {
     const wasPaused = this.paused;
     const wasBreadth = this.breadth;
+    const tickRateChanged = message.tickRate !== this.tickRate;
     this.tickRate = message.tickRate;
     this.paused = message.paused ?? this.paused;
     this.rowsPerTick = message.rowsPerTick ?? this.rowsPerTick;
     this.breadth = message.breadth ?? this.breadth;
-    this.restartFlushTimer();
+    // The same rate leaves the batch schedule where it is.
+    if (tickRateChanged) this.restartFlushTimer();
     // A new size or a resume restarts the schedule; the same values leave it running.
     if (this.breadth === 0 || this.paused) this.stopBreadth();
     else if (this.breadth !== wasBreadth || wasPaused) this.startBreadth();
@@ -252,8 +256,11 @@ export class Connection {
    * K = ceil(P x S / 100) of them, chosen at random without repetition (partial shuffle).
    */
   private considered(): Iterable<number> {
-    const all = [...this.subscriptions.keys()];
-    if (this.rowsPerTick >= LIMITS.maxRowsPerTick) return all;
+    // All of them: iterate the map keys, no copy.
+    if (this.rowsPerTick >= LIMITS.maxRowsPerTick) return this.subscriptions.keys();
+    const all = this.scratch;
+    all.length = 0;
+    for (const index of this.subscriptions.keys()) all.push(index);
     const take = Math.ceil((this.rowsPerTick * all.length) / 100);
     for (let i = 0; i < take; i++) {
       const j = i + Math.floor(this.random() * (all.length - i));
@@ -261,7 +268,8 @@ export class Connection {
       all[i] = all[j] as number;
       all[j] = a;
     }
-    return all.slice(0, take);
+    all.length = take;
+    return all;
   }
 
   private keepAlive(): void {

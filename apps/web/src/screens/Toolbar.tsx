@@ -1,3 +1,4 @@
+import { cn } from 'cn';
 import { PauseIcon, PlayIcon, SearchIcon } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Button } from '@/components/ui/button.tsx';
@@ -24,14 +25,14 @@ const SORT_OPTIONS: Array<{ value: string; label: string; sort: Sort }> = [
 
 const LABEL = 'text-[15px] text-muted-foreground';
 const OPTION =
-  'h-10 min-w-10 font-semibold tabular-nums data-pressed:bg-primary data-pressed:text-primary-foreground sm:h-8 sm:min-w-9';
+  'h-10 min-w-9 font-semibold tabular-nums data-pressed:bg-primary data-pressed:text-primary-foreground sm:h-8 sm:min-w-9';
 
 /** The rate in effect, picked from 1, 10, 30 and 60. Picking the selected one does nothing. */
-export function TickRateControl() {
+export function TickRateControl({ className }: { className?: string }) {
   const rate = useTickRate();
   const { setTickRate } = useMarket();
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className={cn('flex items-center justify-between gap-3', className)}>
       <span id="tick-rate-label" className={LABEL}>
         Updates per second
       </span>
@@ -56,11 +57,11 @@ export function TickRateControl() {
 }
 
 /** The share of the visible rows each update batch may carry: 5 %, 20 % or 50 %. */
-export function RowsPerTickControl() {
+export function RowsPerTickControl({ className }: { className?: string }) {
   const rows = useRowsPerTick();
   const { setRowsPerTick } = useMarket();
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2', className)}>
       <span id="rows-per-tick-label" className={LABEL}>
         Rows per tick
       </span>
@@ -93,7 +94,10 @@ export function PauseButton() {
       type="button"
       variant={paused ? 'default' : 'outline'}
       onClick={() => setPaused(!paused)}
-      className="h-10 w-28 gap-2 px-3 text-[15px] font-semibold sm:h-8"
+      className={cn(
+        'h-10 w-[6.25rem] gap-1.5 px-2.5 text-[15px] font-semibold sm:h-8 sm:w-28 sm:gap-2 sm:px-3',
+        paused && 'bg-primary text-primary-foreground hover:bg-primary disabled:opacity-100',
+      )}
     >
       {paused ? <PlayIcon aria-hidden="true" /> : <PauseIcon aria-hidden="true" />}
       {paused ? 'Resume' : 'Pause'}
@@ -183,9 +187,9 @@ export function Toolbar({
           </NativeSelect>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:contents">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-3 sm:contents">
         <PauseButton />
-        <RowsPerTickControl />
+        <RowsPerTickControl className="sm:ml-auto" />
       </div>
       <TickRateControl />
       <div className="flex flex-col gap-3 sm:basis-full sm:flex-row sm:items-center sm:justify-between sm:gap-x-6">
