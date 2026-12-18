@@ -424,7 +424,7 @@ its box scrolls sideways inside the box.
 - **GIVEN** a 375 x 812 viewport
 - **WHEN** the list is shown
 - **THEN** the search box, the sort select, the Sector dropdown, "Stream settings", "Pause",
-  "Hide summary", each sector tile, both view options and each card's star take taps over an area
+  "Hide summary", each sector row, both view options and each card's star take taps over an area
   at least 40 px high
 
 #### Scenario: Long company name
@@ -688,22 +688,40 @@ values while paused or offline. Its updates SHALL NOT re-render the list or its 
 - **THEN** the list component and its rows did not re-render because of them
 
 ### Requirement: Sectors today
-Markets SHALL show one tile per sector of the chosen list, from the latest `summary`, in its
-order (best average change first): the sector's full name, its average change %, and how many
-of its stocks are up and down, coloured by the size and direction of the change and never by
-colour alone. Pressing a tile SHALL filter the table to that sector; pressing the selected tile
-again SHALL clear the filter. When the tiles do not fit the width they SHALL scroll sideways,
-not wrap the page.
+Markets SHALL show one row per sector of the chosen list, sorted by sector name from A to Z and
+kept in that order when the figures change. Each row SHALL show the sector's full name, a bar
+from a centre line (to the right for a rise, to the left for a fall, its length in proportion
+to the average change), the signed average change % and how many of its stocks are up and down,
+from the latest `summary`, never by colour alone. Pressing a row SHALL filter the table to that
+sector; pressing the selected row again SHALL clear the filter. The rows SHALL fill one column
+on a phone, two from 1,024 px and three from 1,280 px, column by column, with no sideways
+scrolling.
 
 #### Scenario: Tiles
 - **GIVEN** Markets with 151 stocks and a `live` connection
 - **WHEN** a `summary` arrives
-- **THEN** one tile per sector of the message is shown, in the message's order, each with a
+- **THEN** one row per sector of the message is shown, sorted by sector name, each with a
   signed percentage and up and down counts
 
+#### Scenario: Fixed order
+- **GIVEN** the rows show a summary whose best sector is "Energy"
+- **WHEN** a later `summary` has "Technology" first and "Energy" last
+- **THEN** the rows are still in the same A to Z order, and only their figures changed
+
+#### Scenario: Bars
+- **GIVEN** a summary where Energy averages −0.61 % and Technology +0.42 %
+- **THEN** the Energy bar extends left of the centre line, the Technology bar right of it, and
+  the Energy bar is the longer
+
+#### Scenario: All sectors in view
+- **GIVEN** a 1280 x 800 viewport and 151 stocks
+- **WHEN** the summary is shown
+- **THEN** every sector row is fully inside the viewport's width and the rows do not scroll
+  sideways
+
 #### Scenario: Filter from a tile
-- **WHEN** the user presses the "Energy" tile
-- **THEN** only Energy stocks are in the table, the tile is marked pressed, and the Sector
+- **WHEN** the user presses the "Energy" row
+- **THEN** only Energy stocks are in the table, the row is marked pressed, and the Sector
   dropdown shows "Energy"
 - **WHEN** the user presses it again
 - **THEN** every stock is shown again
