@@ -1,7 +1,15 @@
 import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { connectionChip, readout, STOCKS_URL } from '../support.ts';
+import {
+  closeSettings,
+  connectionChip,
+  openSettings,
+  readout,
+  settingsButton,
+  settingsPanel,
+  STOCKS_URL,
+} from '../support.ts';
 
 // The Markets toolbar of openspec/changes/live-controls (market-controls: "Toolbar on a phone",
 // "Desktop toolbar"): screenshots at 1280 x 800 and 375 x 812 in the live, paused, loading and
@@ -22,18 +30,19 @@ type Setup = (page: Page) => Promise<() => void>;
 const STATES: Record<string, Setup> = {
   async live(page) {
     await page.goto('/');
-    await expect(page.getByText(PRICE).first()).toBeVisible();
+    // On a phone the cards are below the summary, off screen and not subscribed: no price yet.
+    await expect(page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li').first()).toBeVisible();
     await expect(chip(page)).toHaveText('Live');
-    // The readout and the pills have values, so the shot shows the toolbar at work.
+    // The readout and the gauge have values, so the shot shows the header at work.
     await expect(readout(page, 'fps')).toHaveText(/^[\d,]+$/, { timeout: 10_000 });
-    await expect(page.locator('[data-slot="breadth-pills"]')).toContainText(/\d+ advancing/, {
+    await expect(page.getByRole('region', { name: 'Breadth' })).toContainText(/\d+% up/, {
       timeout: 10_000,
     });
     return () => {};
   },
   async paused(page) {
     await page.goto('/');
-    await expect(page.getByText(PRICE).first()).toBeVisible();
+    await expect(page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li').first()).toBeVisible();
     await expect(chip(page)).toHaveText('Live');
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
@@ -65,10 +74,11 @@ const STATES: Record<string, Setup> = {
 function controls(page: Page, phone: boolean): Record<string, Locator> {
   const found: Record<string, Locator> = {
     'search box': page.getByRole('textbox', { name: 'Search stocks' }),
-    'Stocks select': page.getByRole('combobox', { name: 'Stocks', exact: true }),
+    Sector: page.getByRole('combobox', { name: 'Sector', exact: true }),
+    'Stream settings': settingsButton(page),
     'Pause or Resume': page.getByRole('button', { name: /^(Pause|Resume)$/ }),
-    'Rows per tick': page.getByRole('group', { name: 'Rows per tick' }),
-    'Updates per second': page.getByRole('group', { name: 'Updates per second' }),
+    'Hide summary': page.getByRole('button', { name: /^(Hide|Show) summary$/ }),
+    'breadth gauge': page.getByRole('region', { name: 'Breadth' }),
   };
   return phone
     ? { ...found, 'sort select': page.getByRole('combobox', { name: 'Sort stocks' }) }
@@ -102,7 +112,6 @@ for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
         for (const [name, locator] of Object.entries(controls(page, phone))) {
           await expect(locator, `${name} is shown`).toBeVisible();
         }
-        await expect(page.locator('[data-slot="breadth-pills"]')).toBeVisible();
         await expect(readout(page, 'fps')).toBeVisible();
 
         const results = await new AxeBuilder({ page }).analyze();
@@ -140,16 +149,12 @@ test.describe('toolbar touch targets and names at 375 x 812', () => {
     await expect(chip(page)).toHaveText('Live');
     const targets: Record<string, Locator> = {
       'search box': page.getByRole('textbox', { name: 'Search stocks' }),
-      'Stocks select': page.getByRole('combobox', { name: 'Stocks', exact: true }),
+      Sector: page.getByRole('combobox', { name: 'Sector', exact: true }),
+      'Stream settings': settingsButton(page),
       'Pause or Resume': page.getByRole('button', { name: /^(Pause|Resume)$/ }),
+      'Hide summary': page.getByRole('button', { name: 'Hide summary', exact: true }),
       'sort select': page.getByRole('combobox', { name: 'Sort stocks' }),
     };
-    for (const group of ['Rows per tick', 'Updates per second']) {
-      const options = page.getByRole('group', { name: group }).getByRole('button');
-      const total = await options.count();
-      expect(total, `${group} options`).toBeGreaterThan(0);
-      for (let i = 0; i < total; i++) targets[`${group} option ${i}`] = options.nth(i);
-    }
     for (const [name, locator] of Object.entries(targets)) {
       await locator.scrollIntoViewIfNeeded();
       const box = await locator.boundingBox();
@@ -196,9 +201,20 @@ test.describe('toolbar names at 1280 x 800', () => {
       return missing;
     });
     expect(unnamed).toEqual([]);
-    // The two groups of options are named, so a screen reader says what the options choose.
+    // In the panel, the select and the two groups of options are named, so a screen reader says
+    // what the options choose.
+    await openSettings(page);
+    await expect(settingsPanel(page)).toBeVisible();
+    await expect(settingsPanel(page).getByRole('combobox', { name: 'Stocks', exact: true })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Rows per tick' })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Updates per second' })).toBeVisible();
+    const unnamedInPanel = await settingsPanel(page).evaluate((panel) =>
+      [...panel.querySelectorAll('button, select, input')]
+        .filter((el) => !(el.getAttribute('aria-label') || el.textContent?.trim() || (el as HTMLSelectElement).labels?.length))
+        .map((el) => el.outerHTML.slice(0, 80)),
+    );
+    expect(unnamedInPanel).toEqual([]);
+    await closeSettings(page);
   });
 });
 
@@ -209,48 +225,32 @@ async function centerY(locator: Locator): Promise<number> {
   return (box?.y ?? 0) + (box?.height ?? 0) / 2;
 }
 
-test.describe('toolbar layout against docs/design.md', () => {
+test.describe('header layout against docs/design.md', () => {
   test.describe('at 1280 x 800', () => {
     test.use({ viewport: VIEWPORTS.desktop });
 
-    test('@ui toolbar: Updates per second sits below row 1, right-aligned', async ({ page }) => {
+    test('@ui header: Stream settings, Pause and Hide summary share the title row; the panel slides in at the right edge', async ({
+      page,
+    }) => {
       await page.goto('/');
       await expect(chip(page)).toHaveText('Live');
-      const search = page.getByRole('textbox', { name: 'Search stocks' });
-      const pause = page.getByRole('button', { name: /^(Pause|Resume)$/ });
-      const rows = page.getByRole('group', { name: 'Rows per tick' });
-      const updates = page.getByRole('group', { name: 'Updates per second' });
-      const first = await centerY(search);
+      const title = page.getByRole('heading', { level: 1, name: 'Markets' });
+      const first = await centerY(title);
       for (const [name, locator] of [
-        ['Pause', pause],
-        ['Rows per tick', rows],
+        ['Stream settings', settingsButton(page)],
+        ['Pause', page.getByRole('button', { name: /^(Pause|Resume)$/ })],
+        ['Hide summary', page.getByRole('button', { name: 'Hide summary', exact: true })],
       ] as const) {
         expect(
           Math.abs((await centerY(locator)) - first),
-          `${name} is on the first row`,
-        ).toBeLessThan(12);
+          `${name} is on the title row`,
+        ).toBeLessThan(40);
       }
-      expect(
-        (await centerY(updates)) - first,
-        'Updates per second is on a line below row 1',
-      ).toBeGreaterThan(20);
-      // The toolbar is the nearest ancestor that holds both the search box and the group.
-      const toolbarRight = await search.evaluate((el, groupName) => {
-        const group = [...document.querySelectorAll('[role="group"]')].find(
-          (g) =>
-            g.getAttribute('aria-labelledby') === 'tick-rate-label' || g.ariaLabel === groupName,
-        );
-        let node: HTMLElement | null = el.parentElement;
-        while (node && !(group && node.contains(group))) node = node.parentElement;
-        return node ? node.getBoundingClientRect().right : null;
-      }, 'Updates per second');
-      expect(toolbarRight, 'the toolbar is found').not.toBeNull();
-      const box = await updates.boundingBox();
-      const right = (box?.x ?? 0) + (box?.width ?? 0);
-      expect(
-        Math.abs(right - (toolbarRight ?? 0)),
-        "right edge of Updates per second against the toolbar's",
-      ).toBeLessThanOrEqual(2);
+      await openSettings(page);
+      const box = await settingsPanel(page).boundingBox();
+      expect(box, 'the panel has a box').not.toBeNull();
+      expect((box?.x ?? 0) + (box?.width ?? 0), 'the right edge of the panel is the right edge of the window').toBeGreaterThanOrEqual(1278);
+      expect(box?.width ?? 0, 'the panel is a side panel, not the whole window').toBeLessThan(500);
       const widths = await page.evaluate(() => ({
         page: document.documentElement.scrollWidth,
         viewport: window.innerWidth,
@@ -262,21 +262,11 @@ test.describe('toolbar layout against docs/design.md', () => {
   test.describe('at 375 x 812', () => {
     test.use({ viewport: VIEWPORTS.phone });
 
-    test('@ui toolbar: Pause and Rows per tick are on separate lines, nothing overflows', async ({
+    test('@ui header: nothing overflows, and the panel covers the screen width with taps of at least 40 px', async ({
       page,
     }) => {
       await page.goto('/');
       await expect(chip(page)).toHaveText('Live');
-      const pause = page.getByRole('button', { name: /^(Pause|Resume)$/ });
-      const rows = page.getByRole('group', { name: 'Rows per tick' });
-      const pauseBox = await pause.boundingBox();
-      const rowsBox = await rows.boundingBox();
-      expect(pauseBox, 'Pause is on the page').not.toBeNull();
-      expect(rowsBox, 'Rows per tick is on the page').not.toBeNull();
-      expect(
-        (rowsBox?.y ?? 0) - ((pauseBox?.y ?? 0) + (pauseBox?.height ?? 0)),
-        'Rows per tick starts below the bottom of Pause',
-      ).toBeGreaterThanOrEqual(0);
       const widths = await page.evaluate(() => ({
         page: document.documentElement.scrollWidth,
         viewport: window.innerWidth,
@@ -289,9 +279,29 @@ test.describe('toolbar layout against docs/design.md', () => {
           widths.viewport,
         );
       }
+
+      await openSettings(page);
+      const panel = await settingsPanel(page).boundingBox();
+      expect(panel?.x ?? -1, 'the panel starts at the left edge').toBeLessThanOrEqual(1);
+      expect(panel?.width ?? 0, 'the panel covers the width').toBeGreaterThanOrEqual(374);
+      const options = settingsPanel(page).getByRole('group').getByRole('button');
+      const total = await options.count();
+      expect(total, 'options in the panel').toBeGreaterThanOrEqual(7);
+      for (let i = 0; i < total; i++) {
+        const box = await options.nth(i).boundingBox();
+        expect.soft(box?.height ?? 0, `panel option ${i} height`).toBeGreaterThanOrEqual(40);
+      }
+      const select = await settingsPanel(page)
+        .getByRole('combobox', { name: 'Stocks', exact: true })
+        .boundingBox();
+      expect.soft(select?.height ?? 0, 'Stocks select height').toBeGreaterThanOrEqual(40);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+        'no sideways scroll with the panel open',
+      ).toBeLessThanOrEqual(375);
     });
 
-    test('@ui toolbar: Resume has the solid accent fill with white text', async ({ page }) => {
+    test('@ui header: Resume has the solid accent fill with white text', async ({ page }) => {
       await page.goto('/');
       await expect(chip(page)).toHaveText('Live');
       await page.getByRole('button', { name: 'Pause', exact: true }).click();

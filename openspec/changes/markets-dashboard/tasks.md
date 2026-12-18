@@ -54,9 +54,9 @@ design if they differ.
 
 ## 4. Tests
 
-- [ ] 4.1 Update every e2e and perf test that scrolls the window on desktop to scroll the table
+- [x] 4.1 Update every e2e and perf test that scrolls the window on desktop to scroll the table
   box; e2e for the new requirements; `@ui` screenshots and axe for desktop and phone.
-- [ ] 4.2 `pnpm e2e:perf`: the stress run at 20,000 stocks still has p95 frame work under 8 ms
+- [x] 4.2 `pnpm e2e:perf`: the stress run at 20,000 stocks still has p95 frame work under 8 ms
   and no long frame over 50 ms with the new columns; first JavaScript still at most 200 KB gzip.
 
 ## 5. Wrap-up

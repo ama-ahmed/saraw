@@ -2,13 +2,24 @@ import { expect, type Page, type Request, test } from '@playwright/test';
 import {
   API,
   bySymbol,
+  chooseStocks,
+  closeSettings,
   connectionChip,
+  expectStocks,
   fetchStocks,
+  listScrollTop,
+  openSettings,
   readout,
   readoutNumber,
+  rowsOption,
   type SocketSpy,
   type Stock,
+  scrollListTo,
+  settingsButton,
+  settingsPanel,
   spyOnSocket,
+  stocksSelect,
+  tableBox,
 } from './support.ts';
 
 // Browser scenarios of openspec/changes/live-controls/specs: market-controls, navigation,
@@ -24,17 +35,12 @@ const WATCHLIST_KEY = 'mini-trading-app:watchlist:v1';
 const chip = connectionChip;
 const count = (n: number) => n.toLocaleString('en-US');
 const stocksText = (n: number) => new RegExp(`^${count(n)} stocks?$`);
-const stocksSelect = (page: Page) => page.getByRole('combobox', { name: 'Stocks', exact: true });
 const pauseButton = (page: Page) => page.getByRole('button', { name: 'Pause', exact: true });
 const resumeButton = (page: Page) => page.getByRole('button', { name: 'Resume', exact: true });
-const rowsOption = (page: Page, percent: number) =>
-  page.getByRole('group', { name: 'Rows per tick' }).getByRole('button', {
-    name: `${percent}%`,
-    exact: true,
-  });
 const rows = (page: Page) => page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li');
 const loadError = (page: Page) => page.getByText("Couldn't load the stock list");
-const pills = (page: Page) => page.locator('[data-slot="breadth-pills"]');
+const summaryStrip = (page: Page) => page.getByRole('region', { name: 'Market summary' });
+const gauge = (page: Page) => page.getByRole('region', { name: 'Breadth' });
 const rowLink = (page: Page, symbol: string) =>
   page.getByRole('link', { name: new RegExp(`^${symbol.replace('.', '\\.')}\\b`) });
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
@@ -55,9 +61,13 @@ async function waitForRows(page: Page) {
 async function visiblePrices(page: Page): Promise<Record<string, string>> {
   return page.evaluate(() => {
     const found: Record<string, string> = {};
+    // The rows in view: inside the table box under its header, or in the window on a phone.
+    const box = document.querySelector('section[aria-label="Stock list"]');
+    const bounds = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const top = bounds.top + (document.querySelector('thead')?.getBoundingClientRect().height ?? 0);
     for (const row of document.querySelectorAll('tbody tr[aria-rowindex]')) {
       const rect = row.getBoundingClientRect();
-      if (rect.bottom <= 0 || rect.top >= window.innerHeight) continue;
+      if (rect.bottom <= top || rect.top >= bounds.bottom) continue;
       const symbol = row.querySelector('span.truncate')?.textContent ?? '';
       found[symbol] = row.querySelectorAll('td')[2]?.textContent ?? '';
     }
@@ -89,13 +99,17 @@ async function configSent(
   return (frame?.at ?? Date.now()) + 400;
 }
 
-/** The numbers in the two pills, or null while they show `—`. */
-async function pillValues(page: Page): Promise<{ up: number; down: number } | null> {
-  const text = (await pills(page).innerText()).replace(/,/g, '');
-  const up = /(\d+)\s+advancing/.exec(text);
-  const down = /(\d+)\s+declining/.exec(text);
-  if (!up || !down) return null;
-  return { up: Number(up[1]), down: Number(down[1]) };
+/** The share and the three counts of the breadth gauge, or null while they show `—`. */
+async function gaugeValues(
+  page: Page,
+): Promise<{ share: number; up: number; down: number; flat: number } | null> {
+  const text = (await gauge(page).innerText()).replace(/,/g, '');
+  const share = /(\d+)%\s+up/.exec(text);
+  const up = /▲\s*(\d+)/.exec(text);
+  const down = /▼\s*(\d+)/.exec(text);
+  const flat = /(\d+)\s+flat/.exec(text);
+  if (!share || !up || !down || !flat) return null;
+  return { share: Number(share[1]), up: Number(up[1]), down: Number(down[1]), flat: Number(flat[1]) };
 }
 
 async function seedWatchlist(page: Page, symbols: string[]) {
@@ -135,7 +149,7 @@ test.describe('Stocks setting in the toolbar', () => {
     });
     await page.goto('/');
     await waitForRows(page);
-    await expect(stocksSelect(page)).toHaveValue('151');
+    await expectStocks(page, '151');
     await expect(page.getByText(stocksText(151))).toBeVisible();
     expect(requests.map((r) => new URL(r.url()).search)).toContain('?count=151');
   });
@@ -159,7 +173,7 @@ test.describe('Stocks setting in the toolbar', () => {
     await page.getByRole('textbox', { name: 'Search stocks' }).fill('AA');
     await expect(page.getByText(/^\d+ of 151 stocks$/)).toBeVisible();
 
-    await stocksSelect(page).selectOption('20000');
+    await chooseStocks(page, '20000');
     await expect.poll(() => where(page)).toBe('/?stocks=20000');
     expect(await page.evaluate(() => history.length)).toBe(entries);
     await expect(page.getByText(/^\d+ of 20,000 stocks$/)).toBeVisible({ timeout: 15_000 });
@@ -190,7 +204,7 @@ test.describe('Stocks setting in the toolbar', () => {
       .getAttribute('aria-sort');
     expect(sectorSort).toMatch(/ascending|descending/);
 
-    await stocksSelect(page).selectOption('20000');
+    await chooseStocks(page, '20000');
     // THEN the address becomes /?stocks=20000
     await expect.poll(() => where(page)).toBe('/?stocks=20000');
     // AND the header shows "20,000 stocks" once the list has loaded
@@ -213,10 +227,10 @@ test.describe('Stocks setting in the toolbar', () => {
 
   test('Back to the default: the address drops stocks and keeps the view', async ({ page }) => {
     await page.goto('/?view=watchlist&stocks=5000');
-    await expect(stocksSelect(page)).toHaveValue('5000');
-    await stocksSelect(page).selectOption('151');
+    await expectStocks(page, '5000');
+    await chooseStocks(page, '151');
     await expect.poll(() => where(page)).toBe('/?view=watchlist');
-    await expect(stocksSelect(page)).toHaveValue('151');
+    await expectStocks(page, '151');
   });
 
   test('Server cannot be reached for the new size: the error, "Try again", the choice shown', async ({
@@ -227,10 +241,10 @@ test.describe('Stocks setting in the toolbar', () => {
     );
     await page.goto('/');
     await waitForRows(page);
-    await stocksSelect(page).selectOption('1000');
+    await chooseStocks(page, '1000');
     await expect(loadError(page)).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
-    await expect(stocksSelect(page)).toHaveValue('1000');
+    await expectStocks(page, '1000');
   });
 });
 
@@ -245,9 +259,9 @@ test.describe('Stock lists of other sizes', () => {
     );
     await page.goto('/');
     await waitForRows(page);
-    await stocksSelect(page).selectOption('20000');
+    await chooseStocks(page, '20000');
     await expect(page.getByText(stocksText(5000))).toBeVisible({ timeout: 15_000 });
-    await expect(stocksSelect(page)).toHaveValue('20000');
+    await expectStocks(page, '20000');
   });
 
   test('Large lists are not stored, and come back from memory while fetched again', async ({
@@ -255,7 +269,7 @@ test.describe('Stock lists of other sizes', () => {
   }) => {
     await page.goto('/');
     await waitForRows(page);
-    await stocksSelect(page).selectOption('20000');
+    await chooseStocks(page, '20000');
     await expect(page.getByText(stocksText(20000))).toBeVisible({ timeout: 15_000 });
 
     // No stored value holds more than 151 stocks (an array of objects with a `symbol`).
@@ -283,7 +297,7 @@ test.describe('Stock lists of other sizes', () => {
     });
     expect(largest).toBeLessThanOrEqual(151);
 
-    await stocksSelect(page).selectOption('151');
+    await chooseStocks(page, '151');
     await expect(page.getByText(stocksText(151))).toBeVisible();
     let open!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -295,7 +309,7 @@ test.describe('Stock lists of other sizes', () => {
       await gate;
       await route.continue();
     });
-    await stocksSelect(page).selectOption('20000');
+    await chooseStocks(page, '20000');
     // From memory while the request is held.
     await expect(page.getByText(stocksText(20000))).toBeVisible();
     await expect.poll(() => asked).toBe(true);
@@ -311,8 +325,10 @@ test.describe('Stock lists of other sizes', () => {
 test.describe('Stocks setting in the address', () => {
   test('Shared link: /?stocks=5000 shows 5,000', async ({ page }) => {
     await page.goto('/?stocks=5000');
-    await expect(stocksSelect(page)).toHaveValue('5000');
+    await expectStocks(page, '5000');
+    await openSettings(page);
     await expect(stocksSelect(page).locator('option:checked')).toHaveText('5,000');
+    await closeSettings(page);
     await expect(page.getByText(stocksText(5000))).toBeVisible();
   });
 
@@ -324,7 +340,7 @@ test.describe('Stocks setting in the address', () => {
     test(`Unusable value: ${address} becomes ${expected} with 151 stocks`, async ({ page }) => {
       await page.goto(address);
       await expect.poll(() => where(page)).toBe(expected);
-      await expect(stocksSelect(page)).toHaveValue('151');
+      await expectStocks(page, '151');
       if (!address.includes('watchlist'))
         await expect(page.getByText(stocksText(151))).toBeVisible();
       else await expect(page.getByText(/in your watchlist$/)).toBeVisible();
@@ -402,7 +418,7 @@ test.describe('Pause and resume', () => {
     const handled = await configSent(spy, (m) => m.paused === true);
     await expect.poll(() => Date.now() >= handled, { intervals: [50] }).toBe(true);
 
-    await page.evaluate(() => window.scrollTo(0, 5000));
+    await scrollListTo(page, 5000);
     await expect
       .poll(async () => {
         const prices = await visiblePrices(page);
@@ -486,6 +502,7 @@ test.describe('Rows per tick', () => {
     await expect(chip(page)).toHaveText('Live');
     await expect.poll(() => spy.framesOfType('config').length).toBeGreaterThan(0);
     expect(spy.framesOfType('config')[0]?.message.rowsPerTick).toBe(20);
+    await openSettings(page);
     await expect(rowsOption(page, 20)).toHaveAttribute('aria-pressed', 'true');
     await expect(rowsOption(page, 5)).toHaveAttribute('aria-pressed', 'false');
     await expect(rowsOption(page, 50)).toHaveAttribute('aria-pressed', 'false');
@@ -498,6 +515,7 @@ test.describe('Rows per tick', () => {
     await expect.poll(() => spy.framesOfType('config').length).toBeGreaterThan(0);
     const before = spy.framesOfType('config').length;
 
+    await openSettings(page);
     await rowsOption(page, 50).click();
     await expect(rowsOption(page, 50)).toHaveAttribute('aria-pressed', 'true');
     await expect(rowsOption(page, 20)).toHaveAttribute('aria-pressed', 'false');
@@ -509,6 +527,7 @@ test.describe('Rows per tick', () => {
   test('Keyboard: right arrow moves focus to 50%, Enter selects it', async ({ page }) => {
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
     await expect(rowsOption(page, 20)).toHaveAttribute('aria-pressed', 'true');
     await rowsOption(page, 20).focus();
     await page.keyboard.press('ArrowRight');
@@ -521,6 +540,7 @@ test.describe('Rows per tick', () => {
   test('Keyboard: Space selects the focused option too', async ({ page }) => {
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
     await rowsOption(page, 20).focus();
     await page.keyboard.press('ArrowRight');
     await expect(rowsOption(page, 50)).toBeFocused();
@@ -532,17 +552,22 @@ test.describe('Rows per tick', () => {
     const spy = await spyOnSocket(page);
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
     await rowsOption(page, 50).click();
+    await closeSettings(page);
     await rowLink(page, 'AAPL').click();
     await expect(page).toHaveURL(/\/stocks\/AAPL$/);
     await page.getByRole('link', { name: 'Markets', exact: true }).click();
+    await openSettings(page);
     await expect(rowsOption(page, 50)).toHaveAttribute('aria-pressed', 'true');
+    await closeSettings(page);
 
     spy.drop();
     await expect.poll(() => spy.connections).toBe(2);
     await expect(chip(page)).toHaveText('Live');
     await expect.poll(() => spy.framesOfType('config', 2).length).toBeGreaterThan(0);
     expect(spy.framesOfType('config', 2)[0]?.message.rowsPerTick).toBe(50);
+    await openSettings(page);
     await expect(rowsOption(page, 50)).toHaveAttribute('aria-pressed', 'true');
   });
 });
@@ -648,7 +673,7 @@ test.describe('Stats readout', () => {
             '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"], [role="log"]',
           ) !== null,
         pills: document
-          .querySelector('[data-slot="breadth-pills"]')
+          .querySelector('section[aria-label="Market summary"]')
           ?.closest(
             '[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"], [role="log"]',
           ),
@@ -660,10 +685,10 @@ test.describe('Stats readout', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Market breadth pills
+// Market breadth gauge (the summary strip shows what the breadth pills showed)
 
-test.describe('Market breadth pills', () => {
-  test('First values: config breadth 1000, then two whole numbers summing to at most 1,000', async ({
+test.describe('Market breadth gauge', () => {
+  test('First values: config breadth 1000, then a share and three counts that add up to 1,000', async ({
     page,
   }) => {
     const spy = await spyOnSocket(page);
@@ -671,45 +696,44 @@ test.describe('Market breadth pills', () => {
     await expect(chip(page)).toHaveText('Live');
     await expect.poll(() => spy.framesOfType('config').length).toBeGreaterThan(0);
     expect(spy.framesOfType('config')[0]?.message.breadth).toBe(1000);
-    await expect.poll(async () => (await pillValues(page)) !== null, { timeout: 2000 }).toBe(true);
-    const values = await pillValues(page);
-    expect(Number.isInteger(values?.up)).toBe(true);
-    expect(Number.isInteger(values?.down)).toBe(true);
-    expect((values?.up ?? 0) + (values?.down ?? 0)).toBeLessThanOrEqual(1000);
+    await expect.poll(async () => (await gaugeValues(page)) !== null, { timeout: 3000 }).toBe(true);
+    const values = await gaugeValues(page);
+    expect((values?.up ?? 0) + (values?.down ?? 0) + (values?.flat ?? 0)).toBe(1000);
+    expect(values?.share).toBe(Math.round(((values?.up ?? 0) / 1000) * 100));
   });
 
-  test('Size follows the list: picking 20,000 sends breadth 20000 and the sum passes 151', async ({
+  test('Size follows the list: picking 20,000 sends breadth 20000 and the counts add up to 20,000', async ({
     page,
   }) => {
     const spy = await spyOnSocket(page);
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
-    await expect.poll(async () => (await pillValues(page)) !== null, { timeout: 3000 }).toBe(true);
-    const small = await pillValues(page);
-    expect((small?.up ?? 0) + (small?.down ?? 0)).toBeLessThanOrEqual(151);
+    await expect.poll(async () => (await gaugeValues(page)) !== null, { timeout: 3000 }).toBe(true);
+    const small = await gaugeValues(page);
+    expect((small?.up ?? 0) + (small?.down ?? 0) + (small?.flat ?? 0)).toBe(151);
 
-    await stocksSelect(page).selectOption('20000');
+    await chooseStocks(page, '20000');
     await expect
       .poll(() => spy.framesOfType('config').some((f) => f.message.breadth === 20000))
       .toBe(true);
     await expect
       .poll(
         async () => {
-          const values = await pillValues(page);
-          return (values?.up ?? 0) + (values?.down ?? 0);
+          const values = await gaugeValues(page);
+          return (values?.up ?? 0) + (values?.down ?? 0) + (values?.flat ?? 0);
         },
-        { timeout: 2000 },
+        { timeout: 4000 },
       )
-      .toBeGreaterThan(151);
+      .toBe(20000);
   });
 
-  test('Not on Markets: a stock page sends breadth 0, no breadth arrives for 2 s, no pills', async ({
+  test('Not on Markets: a stock page sends breadth 0, no breadth arrives for 2 s, no gauge', async ({
     page,
   }) => {
     const spy = await spyOnSocket(page);
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
-    await expect.poll(async () => (await pillValues(page)) !== null, { timeout: 3000 }).toBe(true);
+    await expect.poll(async () => (await gaugeValues(page)) !== null, { timeout: 3000 }).toBe(true);
 
     const frames = spy.framesOfType('config').length;
     await rowLink(page, 'AAPL').click();
@@ -729,10 +753,10 @@ test.describe('Market breadth pills', () => {
       2000,
       'breadth messages',
     );
-    await expect(pills(page)).toHaveCount(0);
+    await expect(summaryStrip(page)).toHaveCount(0);
   });
 
-  test('Older server: the pills show "—" for 5 s and nothing else is affected', async ({
+  test('Older server: the gauge shows "—" for 5 s and nothing else is affected', async ({
     page,
   }) => {
     const spy = await spyOnSocket(page);
@@ -741,12 +765,13 @@ test.describe('Market breadth pills', () => {
     await expect(chip(page)).toHaveText('Live');
     await expect(page.getByRole('cell', { name: PRICE }).first()).toBeVisible();
     await expectQuiet(
-      async () => ((await pills(page).innerText()).includes('—') ? 0 : 1),
+      async () => ((await gauge(page).innerText()).includes('—') ? 0 : 1),
       5000,
-      'pills left "—"',
+      'gauge left "—"',
     );
-    await expect(pills(page)).toContainText('— advancing');
-    await expect(pills(page)).toContainText('— declining');
+    await expect(gauge(page)).toContainText('— up');
+    await expect(gauge(page)).toContainText('▲ —');
+    await expect(gauge(page)).toContainText('▼ —');
     await expect(chip(page)).toHaveText('Live');
     await expect(page.getByRole('cell', { name: PRICE }).first()).toBeVisible();
   });
@@ -822,7 +847,7 @@ test.describe('Watchlist outside the chosen stock count', () => {
     const stored = await page.evaluate((key) => localStorage.getItem(key), WATCHLIST_KEY);
     expect(JSON.parse(stored ?? '{}').symbols).toEqual(['AAPL', outside.symbol]);
 
-    await stocksSelect(page).selectOption('5000');
+    await chooseStocks(page, '5000');
     await expect(rows(page)).toHaveCount(2, { timeout: 15_000 });
     await expect(rowLink(page, outside.symbol)).toBeVisible();
     await expect(watchTab(page)).toHaveText(/Watchlist\s*2$/);
@@ -854,7 +879,7 @@ test.describe('Only the visible rows at 20,000 stocks', () => {
     await expect.poll(() => spy.subscribed().length).toBeGreaterThan(0);
 
     const geometry = await page.evaluate(() => ({
-      height: window.innerHeight,
+      height: document.querySelector('section[aria-label="Stock list"]')?.clientHeight ?? 0,
       row: document.querySelector('tbody tr[aria-rowindex]')?.getBoundingClientRect().height ?? 60,
     }));
     const screen = Math.ceil(geometry.height / geometry.row);
@@ -862,6 +887,8 @@ test.describe('Only the visible rows at 20,000 stocks', () => {
 
     // Scroll for 2 s at 3,000 px/s, watching what is subscribed after every step.
     let most = spy.subscribed().length;
+    const box = await tableBox(page).boundingBox();
+    await page.mouse.move((box?.x ?? 0) + 200, (box?.y ?? 0) + 200);
     const started = Date.now();
     while (Date.now() - started < 2000) {
       await page.mouse.wheel(0, 250);
@@ -870,10 +897,134 @@ test.describe('Only the visible rows at 20,000 stocks', () => {
       most = Math.max(most, spy.subscribed().length);
       await new Promise((resolve) => setTimeout(resolve, 80));
     }
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+    expect(await listScrollTop(page)).toBeGreaterThan(1000);
     expect(
       most,
       `subscribed at most ${limit} symbols (three screens of ${screen})`,
     ).toBeLessThanOrEqual(limit);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Stream settings panel
+
+test.describe('Stream settings panel', () => {
+  const tick = (page: Page, rate: number) =>
+    settingsPanel(page)
+      .getByRole('group', { name: 'Updates per second' })
+      .getByRole('button', { name: String(rate), exact: true });
+
+  test('Open and change: a panel with focus inside shows 151, 20 % and 10; picking 60 sends a config and the button shows 60/s', async ({
+    page,
+  }) => {
+    const spy = await spyOnSocket(page);
+    await page.goto('/');
+    await expect(chip(page)).toHaveText('Live');
+    await expect(settingsButton(page)).toContainText('151 stocks · 10/s · 20%');
+    await expect.poll(() => spy.framesOfType('config').length).toBe(1);
+
+    await settingsButton(page).click();
+    await expect(settingsPanel(page)).toBeVisible();
+    expect(
+      await page.evaluate(() => document.activeElement?.closest('[role="dialog"]') !== null),
+      'focus is inside the panel',
+    ).toBe(true);
+    await expect(stocksSelect(page)).toHaveValue('151');
+    await expect(rowsOption(page, 20)).toHaveAttribute('aria-pressed', 'true');
+    await expect(tick(page, 10)).toHaveAttribute('aria-pressed', 'true');
+
+    await tick(page, 60).click();
+    await expect.poll(() => spy.framesOfType('config').at(-1)?.message.tickRate).toBe(60);
+    expect(spy.framesOfType('config')).toHaveLength(2);
+    // The button sits behind the modal panel: read its label once the panel is closed.
+    await closeSettings(page);
+    await expect(settingsButton(page)).toContainText('60/s');
+  });
+
+  test('Pause and the stats readout stay in the header, not in the panel', async ({ page }) => {
+    await page.goto('/');
+    await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
+    await expect(settingsPanel(page).getByRole('button', { name: 'Pause' })).toHaveCount(0);
+    await expect(settingsPanel(page).getByText('msg/s')).toHaveCount(0);
+    await closeSettings(page);
+    await expect(pauseButton(page)).toBeVisible();
+    await expect(readout(page, 'msg/s')).toBeVisible();
+  });
+
+  test('Close: Escape, the close button and a click outside close it and return focus to the button', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(chip(page)).toHaveText('Live');
+    await settingsButton(page).click();
+    await expect(settingsPanel(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(settingsPanel(page)).toBeHidden();
+    await expect(settingsButton(page)).toBeFocused();
+
+    await settingsButton(page).click();
+    await settingsPanel(page).getByRole('button', { name: 'Close' }).click();
+    await expect(settingsPanel(page)).toBeHidden();
+    await expect(settingsButton(page)).toBeFocused();
+
+    await settingsButton(page).click();
+    await expect(settingsPanel(page)).toBeVisible();
+    await page.mouse.click(100, 400);
+    await expect(settingsPanel(page)).toBeHidden();
+    await expect(settingsButton(page)).toBeFocused();
+  });
+
+  test('Prices keep moving: with the panel open for 2 s the readout shows messages/s above 0', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
+    await expect.poll(() => readoutNumber(page, 'msg/s'), { timeout: 6000 }).toBeGreaterThan(0);
+  });
+
+  test('The panel is modal: the page behind it is not reachable by Tab', async ({ page }) => {
+    await page.goto('/');
+    await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      expect(
+        await page.evaluate(
+          () =>
+            document.activeElement?.closest('[role="dialog"]') !== null ||
+            // The dialog library's own focus guards hand focus back to the panel.
+            document.activeElement?.hasAttribute('data-base-ui-focus-guard') ||
+            // After the last stop focus leaves the document (the browser's own chrome).
+            document.activeElement === document.body ||
+            `outside the panel: ${document.activeElement?.outerHTML.slice(0, 120)}`,
+        ),
+        `focus after ${i + 1} Tab presses is in the panel`,
+      ).toBe(true);
+    }
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 375, height: 812 } });
+
+    test('Phone: the panel covers the width, every option takes 40 px taps and nothing scrolls sideways', async ({
+      page,
+    }) => {
+      await page.goto('/');
+      await expect(chip(page)).toHaveText('Live');
+      await openSettings(page);
+      const panel = await settingsPanel(page).boundingBox();
+      expect(panel?.width ?? 0).toBeGreaterThanOrEqual(374);
+      const options = settingsPanel(page).getByRole('group').getByRole('button');
+      const total = await options.count();
+      expect(total).toBeGreaterThanOrEqual(7);
+      for (let i = 0; i < total; i++) {
+        expect
+          .soft((await options.nth(i).boundingBox())?.height ?? 0, `option ${i}`)
+          .toBeGreaterThanOrEqual(40);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    });
   });
 });

@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page, WebSocketRoute } from '@playwright/test';
+import { type APIRequestContext, expect, type Page, type WebSocketRoute } from '@playwright/test';
 
 export const API = 'http://127.0.0.1:8180';
 export const STRESS_API = 'http://127.0.0.1:8181';
@@ -58,7 +58,25 @@ export interface SentFrame {
     breadth?: number;
     rankBy?: string;
     rankCount?: number;
+    summary?: number;
   };
+}
+
+/** A `summary` message of the socket. */
+export interface SummaryPayload {
+  type: 'summary';
+  count: number;
+  sectors: Array<{
+    sector: string;
+    count: number;
+    advancing: number;
+    declining: number;
+    changePercent: number;
+  }>;
+  gainers: Array<{ symbol: string; changePercent: number }>;
+  losers: Array<{ symbol: string; changePercent: number }>;
+  mostActive: Array<{ symbol: string; volume: number; averageVolume: number }>;
+  ts: number;
 }
 
 export interface ReceivedFrame {
@@ -90,6 +108,8 @@ export class SocketSpy {
   /** What reached the page, by type. */
   readonly received: ReceivedFrame[] = [];
   readonly lastQuote = new Map<string, Quote>();
+  /** Every `summary` message that reached the page, in order. */
+  readonly summaries: SummaryPayload[] = [];
   connections = 0;
   receivedFrames = 0;
   mode: Mode = 'proxy';
@@ -97,6 +117,8 @@ export class SocketSpy {
   holdPrices = false;
   /** While true, `breadth` messages never reach the page (a server that does not send them). */
   holdBreadth = false;
+  /** While true, `summary` messages never reach the page (a server that does not send them). */
+  holdSummary = false;
   private live: WebSocketRoute[] = [];
   private held: WebSocketRoute[] = [];
 
@@ -181,6 +203,7 @@ export class SocketSpy {
           declining?: number;
           by?: string;
           symbols?: string[];
+          sectors?: SummaryPayload['sectors'];
         } = {};
         try {
           message = JSON.parse(String(raw));
@@ -190,6 +213,7 @@ export class SocketSpy {
         const isPrices = message.type === 'quotes' || message.type === 'snapshot';
         if (isPrices && this.holdPrices) return;
         if (message.type === 'breadth' && this.holdBreadth) return;
+        if (message.type === 'summary' && this.holdSummary) return;
         this.received.push({
           at: Date.now(),
           connection,
@@ -202,6 +226,7 @@ export class SocketSpy {
           rankSymbols: message.type === 'rank' ? message.symbols : undefined,
         });
         for (const quote of message.quotes ?? []) this.lastQuote.set(quote.symbol, quote);
+        if (message.type === 'summary') this.summaries.push(JSON.parse(String(raw)));
         route.send(raw);
       });
       route.onClose((code, reason) => {
@@ -282,4 +307,130 @@ export async function readoutNumber(
 ): Promise<number> {
   const text = (await readout(page, label).innerText()).replace(/,/g, '');
   return Number.parseFloat(text);
+}
+
+// --- the table box, the stream settings panel --------------------------------------------------
+
+/** The box the table scrolls in on desktop (640 px and wider). A phone has none. */
+export const tableBox = (page: Page) => page.locator('section[aria-label="Stock list"]');
+
+/**
+ * Scrolls what scrolls the list: the table box on desktop, the page on a phone. Resolves once
+ * the scroll has been applied.
+ */
+export async function scrollListTo(page: Page, top: number): Promise<void> {
+  await page.evaluate((y) => {
+    const box = document.querySelector('section[aria-label="Stock list"]');
+    if (box) box.scrollTo(0, y);
+    else window.scrollTo(0, y);
+  }, top);
+}
+
+/** Where the list is scrolled to: the table box on desktop, the page on a phone. */
+export const listScrollTop = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const box = document.querySelector('section[aria-label="Stock list"]');
+    return box ? box.scrollTop : window.scrollY;
+  });
+
+/** The "Stream settings" button of the Markets header (its name carries the current values). */
+export const settingsButton = (page: Page) => page.getByRole('button', { name: /^Stream settings/ });
+
+/** The panel the button opens. */
+export const settingsPanel = (page: Page) => page.getByRole('dialog', { name: 'Stream settings' });
+
+/** The Stocks select, Rows per tick and Updates per second groups: they live in the panel. */
+export const stocksSelect = (page: Page) =>
+  settingsPanel(page).getByRole('combobox', { name: 'Stocks', exact: true });
+export const rowsOption = (page: Page, percent: number) =>
+  settingsPanel(page)
+    .getByRole('group', { name: 'Rows per tick' })
+    .getByRole('button', { name: `${percent}%`, exact: true });
+export const tickOption = (page: Page, rate: number) =>
+  settingsPanel(page)
+    .getByRole('group', { name: 'Updates per second' })
+    .getByRole('button', { name: String(rate), exact: true });
+
+export async function openSettings(page: Page): Promise<void> {
+  if (await settingsPanel(page).isVisible()) return;
+  await settingsButton(page).click();
+  await settingsPanel(page).waitFor();
+}
+
+export async function closeSettings(page: Page): Promise<void> {
+  if (!(await settingsPanel(page).isVisible())) return;
+  await page.keyboard.press('Escape');
+  await settingsPanel(page).waitFor({ state: 'hidden' });
+}
+
+/** Picks a stock count in the panel and closes it. */
+export async function chooseStocks(page: Page, value: string): Promise<void> {
+  await openSettings(page);
+  await stocksSelect(page).selectOption(value);
+  await closeSettings(page);
+}
+
+/** Picks an Updates per second option in the panel and closes it. */
+export async function chooseRate(page: Page, rate: number): Promise<void> {
+  await openSettings(page);
+  await tickOption(page, rate).click();
+  await closeSettings(page);
+}
+
+/** Picks a Rows per tick option in the panel and closes it. */
+export async function chooseRows(page: Page, percent: number): Promise<void> {
+  await openSettings(page);
+  await rowsOption(page, percent).click();
+  await closeSettings(page);
+}
+
+/** Opens the panel, checks the Stocks select shows `value`, closes the panel. */
+export async function expectStocks(page: Page, value: string): Promise<void> {
+  await openSettings(page);
+  await expect(stocksSelect(page)).toHaveValue(value);
+  await closeSettings(page);
+}
+
+/** The summary and the sector tiles start folded away (what "Hide summary" keeps). */
+export async function startWithSummaryHidden(page: Page): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem('markets.summaryHidden', '1'));
+}
+
+// --- a raw socket client, for the protocol checks ---------------------------------------------
+
+export const WS_URL = 'ws://127.0.0.1:8180/ws?v=1';
+
+export type WireMessage = Record<string, unknown> & { type: string };
+
+/** A WebSocket client of the real server (Node's global `WebSocket`) that records what arrives. */
+export class RawSocket {
+  readonly messages: Array<WireMessage & { at: number }> = [];
+  private constructor(private readonly socket: WebSocket) {
+    socket.addEventListener('message', (event) => {
+      this.messages.push({ ...JSON.parse(String(event.data)), at: Date.now() });
+    });
+  }
+
+  static async connect(url = WS_URL): Promise<RawSocket> {
+    const socket = new WebSocket(url);
+    const client = new RawSocket(socket);
+    await new Promise<void>((resolve, reject) => {
+      socket.addEventListener('open', () => resolve());
+      socket.addEventListener('error', () => reject(new Error(`cannot connect to ${url}`)));
+    });
+    await expect.poll(() => client.ofType('hello').length).toBe(1);
+    return client;
+  }
+
+  send(message: Record<string, unknown>): void {
+    this.socket.send(JSON.stringify(message));
+  }
+
+  ofType(type: string, since = 0): Array<WireMessage & { at: number }> {
+    return this.messages.filter((m) => m.type === type && m.at >= since);
+  }
+
+  close(): void {
+    this.socket.close();
+  }
 }

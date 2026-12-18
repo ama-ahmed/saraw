@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { connectionChip, spyOnSocket } from '../support.ts';
+import { connectionChip, spyOnSocket, startWithSummaryHidden } from '../support.ts';
 
 // The stock list with a price sort on (price-sort, task 4.1), at two sizes: a screenshot and axe,
 // once the rows follow a `rank`. Screenshots go to test-results/screens/price-sort/.
@@ -18,6 +18,8 @@ mkdirSync(SCREENS, { recursive: true });
 for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
   test.describe(`price sort screen at ${viewport.width} x ${viewport.height}`, () => {
     test.use({ viewport, reducedMotion: 'reduce' });
+    // On a phone the cards sit under the summary, off screen and without prices: fold it.
+    if (viewportName === 'phone') test.beforeEach(({ page }) => startWithSummaryHidden(page));
 
     test(`@ui price-high-to-low-${viewportName}: screenshot and axe`, async ({ page }, info) => {
       const spy = await spyOnSocket(page);
