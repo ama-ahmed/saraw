@@ -1,0 +1,26 @@
+# Design: sector bars
+
+## Decisions
+
+- **Order.** Sector names from the latest `summary` (or the loaded list's sectors before one
+  arrives), sorted with `localeCompare` A to Z. A sector in the list but not in the summary
+  shows `—`. Rows never move with the figures.
+- **Layout.** A `group` named "Sectors today" holding a two-column grid at 1,024 px and wider
+  (rows 6 + 5, filled column by column so A to Z reads down the first column), one column
+  below. Row grid: name (flexible, ellipsis), bar (flexible), change % (64 px, right),
+  counts (64 px, right). Rows 32 px on desktop, 40 px on a phone (touch targets).
+- **Bar.** A centre line; the bar grows right (gain colour) for a positive average, left (loss
+  colour) for a negative one; length = |average| / max(|averages|, 0.2) × half the track, so a
+  calm day does not stretch tiny moves to full length. Under 0.005 %: no bar.
+- **Never colour alone.** The change % is signed (`+0.42%`, `−0.18%`), and the counts carry ▲
+  and ▼. The bar is hidden from assistive technology; each row is a button whose name is its
+  visible name plus a sentence: "Energy, down 0.61% on average, 1 up, 3 down".
+- **Pressed row.** `aria-pressed`, a tinted background (`accent-tint`) and a 2 px `primary`
+  outline; focus shows the usual focus outline.
+- **Cost.** 11 rows re-render once a second with the summary, as the tiles did; nothing per
+  tick, nothing above the list.
+
+## Risks / Trade-offs
+
+- **Less colour than the tiles**: the dashboard is calmer. The bars still show leaders and
+  laggards at a glance.
