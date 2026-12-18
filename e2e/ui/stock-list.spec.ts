@@ -133,7 +133,7 @@ test.describe('stock list keyboard access at 1280 x 800', () => {
     await expect(page.getByText(PRICE).first()).toBeVisible();
 
     const stops: Array<{ label: string; outlined: boolean }> = [];
-    // The sector tiles (one stop each) sit between the header and the filters.
+    // The sector rows (one stop each) sit between the header and the filters.
     for (let i = 0; i < 60; i++) {
       await page.keyboard.press('Tab');
       stops.push(
@@ -174,7 +174,7 @@ test.describe('stock list keyboard access at 1280 x 800', () => {
       'header:Symbol',
       'header:Sector',
     ];
-    // The wanted stops appear in this order; other stops (the sector tiles) may sit between.
+    // The wanted stops appear in this order; other stops (the sector rows) may sit between.
     let from = 0;
     for (const label of wanted) {
       const at = labels.indexOf(label, from);

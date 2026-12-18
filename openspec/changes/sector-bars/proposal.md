@@ -10,8 +10,8 @@ diverging bars, with one change: the sectors stay in name order and never move.
 
 ## What Changes
 
-- **Sectors today becomes a list of diverging bars**: one row per sector, A to Z, in two columns
-  on desktop (one on a phone). Each row: the full sector name, a bar from a centre line (right
+- **Sectors today becomes a list of diverging bars**: one row per sector, A to Z, in three columns
+  from 1,280 px, two from 1,024 px and one on a phone (names wrap to two lines there). Each row: the full sector name, a bar from a centre line (right
   and green for up, left and red for down, its length scaled to the largest average shown), the
   signed average change % and the ▲ up / ▼ down counts.
 - **Fixed order**: rows are sorted by sector name and never move when the figures change; only
@@ -19,7 +19,7 @@ diverging bars, with one change: the sectors stay in name order and never move.
   the app re-sorts it. No contract change.
 - **Pressing a row** filters the table to that sector and marks the row pressed; pressing it
   again clears the filter, as the tiles did.
-- All 11 sectors fit with no sideways scroll (about 200 px high on desktop).
+- All 11 sectors fit with no sideways scroll (about 130 px high at 1,280 px, as tall as the tiles were).
 
 ## Capabilities
 

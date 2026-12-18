@@ -127,7 +127,7 @@ test.describe('watchlist keyboard access at 1280 x 800', () => {
     await expect(page.getByText(PRICE).first()).toBeVisible();
 
     const stops: Array<{ label: string; outlined: boolean }> = [];
-    // The summary's sector tiles and the other new controls come before the rows.
+    // The summary's sector rows and the other new controls come before the rows.
     for (let i = 0; i < 50; i++) {
       await page.keyboard.press('Tab');
       stops.push(

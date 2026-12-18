@@ -190,21 +190,55 @@ describe('Sectors today and the Sector filter', () => {
     act(() => FakeSocket.last.receive(summaryMessage()));
   }
 
-  it('shows one tile per sector in the summary order, with a name that says the direction', async () => {
+  it('shows one row per sector A to Z, with a name that says the direction', async () => {
     await withSummary();
     const names = all('[aria-label="Sectors today"] button').map(tileName);
     expect(names).toEqual([
-      'Technology, up 0.62% on average, 2 up, 0 down',
-      'Health Care, up 0.12% on average, 1 up, 0 down',
-      'Financials, down 0.18% on average, 0 up, 1 down',
       'Energy, down 0.61% on average, 0 up, 1 down',
+      'Financials, down 0.18% on average, 0 up, 1 down',
+      'Health Care, up 0.12% on average, 1 up, 0 down',
+      'Technology, up 0.62% on average, 2 up, 0 down',
     ]);
     expect(tile('Energy').textContent).toContain('−0.61%');
-    expect(tile('Energy').textContent).toContain('▼ 1');
-    expect(tile('Technology').dataset.heat).toBe('strong-up');
-    expect(tile('Health Care').dataset.heat).toBe('mild-up');
-    expect(tile('Financials').dataset.heat).toBe('mild-down');
-    expect(tile('Energy').dataset.heat).toBe('strong-down');
+    expect(tile('Energy').textContent).toContain('▼1');
+    expect(tile('Technology').dataset.direction).toBe('up');
+    expect(tile('Energy').dataset.direction).toBe('down');
+  });
+
+  it('keeps the A to Z order when a later summary ranks the sectors the other way', async () => {
+    await withSummary();
+    const before = all('[aria-label="Sectors today"] button').map(
+      (b) => tileName(b)?.split(',')[0],
+    );
+    act(() =>
+      FakeSocket.last.receive(
+        summaryMessage({
+          sectors: [
+            { sector: 'Energy', count: 1, advancing: 1, declining: 0, changePercent: 0.9 },
+            { sector: 'Health Care', count: 1, advancing: 1, declining: 0, changePercent: 0.2 },
+            { sector: 'Financials', count: 1, advancing: 0, declining: 1, changePercent: -0.1 },
+            { sector: 'Technology', count: 2, advancing: 0, declining: 2, changePercent: -0.4 },
+          ],
+          ts: 2,
+        }),
+      ),
+    );
+    const after = all('[aria-label="Sectors today"] button').map((b) => tileName(b)?.split(',')[0]);
+    expect(after).toEqual(before);
+    expect(tile('Energy').dataset.direction).toBe('up');
+    expect(tile('Technology').dataset.direction).toBe('down');
+  });
+
+  it('draws each bar from the centre: right for a rise, left for a fall, longest for the biggest move', async () => {
+    await withSummary();
+    const bar = (sector: string) =>
+      tile(sector).querySelector<HTMLElement>('[data-slot="sector-bar"] > span:nth-child(2)');
+    expect(bar('Technology')?.style.left).toBe('50%');
+    expect(bar('Energy')?.style.right).toBe('50%');
+    const width = (sector: string) => Number.parseFloat(bar(sector)?.style.width ?? '0');
+    expect(width('Technology')).toBe(50);
+    expect(width('Energy')).toBeLessThan(width('Technology'));
+    expect(width('Energy')).toBeGreaterThan(width('Financials'));
   });
 
   it('before a summary the sectors of the list show A to Z with no figures', async () => {
@@ -495,7 +529,7 @@ describe('Phone controls', () => {
     for (const name of ['Pause', 'Hide summary']) expect(button(name)).toBeDefined();
     expect(all('button').some((b) => b.textContent?.includes('Stream settings'))).toBe(true);
     for (const b of all('[aria-label="Sectors today"] button')) {
-      expect(b.className).toContain('min-h-[84px]');
+      expect(b.className).toMatch(/(^| )h-10( |$)/); // 40 px rows on a phone
     }
   });
 });

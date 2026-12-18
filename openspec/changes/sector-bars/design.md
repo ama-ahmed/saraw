@@ -5,10 +5,13 @@
 - **Order.** Sector names from the latest `summary` (or the loaded list's sectors before one
   arrives), sorted with `localeCompare` A to Z. A sector in the list but not in the summary
   shows `—`. Rows never move with the figures.
-- **Layout.** A `group` named "Sectors today" holding a two-column grid at 1,024 px and wider
-  (rows 6 + 5, filled column by column so A to Z reads down the first column), one column
-  below. Row grid: name (flexible, ellipsis), bar (flexible), change % (64 px, right),
-  counts (64 px, right). Rows 32 px on desktop, 40 px on a phone (touch targets).
+- **Layout.** A `group` named "Sectors today" holding a grid filled column by column, so A to
+  Z reads down the first column: three columns (4 + 4 + 3 rows) from 1,280 px, two (6 + 5)
+  from 1,024 px, one below. Two columns of 32 px rows were tried first: they took 120 px more
+  than the tiles and squeezed the table under 220 px at 1280 x 800, so the rows are 28 px and
+  there are three columns. Row grid from 1,024 px: name 158 px (fits "Communication
+  Services"), bar (the rest), change % 58 px, counts 56 px. On a phone: name (the rest, up to
+  two lines), bar 48 px, change % 60 px, counts 56 px, rows 40 px (touch targets).
 - **Bar.** A centre line; the bar grows right (gain colour) for a positive average, left (loss
   colour) for a negative one; length = |average| / max(|averages|, 0.2) × half the track, so a
   calm day does not stretch tiny moves to full length. Under 0.005 %: no bar.

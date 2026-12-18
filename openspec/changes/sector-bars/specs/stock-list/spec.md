@@ -8,8 +8,9 @@ kept in that order when the figures change. Each row SHALL show the sector's ful
 from a centre line (to the right for a rise, to the left for a fall, its length in proportion
 to the average change), the signed average change % and how many of its stocks are up and down,
 from the latest `summary`, never by colour alone. Pressing a row SHALL filter the table to that
-sector; pressing the selected row again SHALL clear the filter. At 1,024 px and wider the rows
-SHALL fit in two columns with no sideways scrolling.
+sector; pressing the selected row again SHALL clear the filter. The rows SHALL fill one column
+on a phone, two from 1,024 px and three from 1,280 px, column by column, with no sideways
+scrolling.
 
 #### Scenario: Tiles
 - **GIVEN** Markets with 151 stocks and a `live` connection

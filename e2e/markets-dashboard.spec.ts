@@ -288,7 +288,7 @@ test.describe('Summary strip', () => {
 // stock-list: Sectors today
 
 test.describe('Sectors today', () => {
-  test('Tiles: one per sector of the message, in its order, with a signed percentage and up and down counts', async ({
+  test('Tiles: one row per sector of the message, A to Z, with a signed percentage and up and down counts', async ({
     page,
   }) => {
     const spy = await spyOnSocket(page);
@@ -303,15 +303,20 @@ test.describe('Sectors today', () => {
           const shown = await tiles(page).evaluateAll((buttons) =>
             buttons.map((b) => ({
               name: b.children[0]?.textContent?.trim() ?? '',
-              percent: b.children[1]?.children[0]?.textContent?.trim() ?? '',
-              counts: (b.children[1]?.children[1]?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+              percent: b.children[2]?.textContent?.trim() ?? '',
+              counts: (b.children[3]?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+              direction: (b as HTMLElement).dataset.direction,
             })),
           );
-          const wanted = summary.sectors.map((s) => ({
-            name: s.sector,
-            percent: percentText(s.changePercent),
-            counts: `▲ ${s.advancing} ▼ ${s.declining}`,
-          }));
+          const wanted = [...summary.sectors]
+            .sort((x, y) => x.sector.localeCompare(y.sector))
+            .map((s) => ({
+              name: s.sector,
+              percent: percentText(s.changePercent),
+              counts: `▲${s.advancing} ▼${s.declining}`,
+              direction:
+                Math.abs(s.changePercent) < 0.005 ? 'flat' : s.changePercent > 0 ? 'up' : 'down',
+            }));
           return JSON.stringify(shown) === JSON.stringify(wanted)
             ? 'same'
             : JSON.stringify({ shown, wanted });
@@ -320,6 +325,21 @@ test.describe('Sectors today', () => {
       )
       .toBe('same');
     expect(await tiles(page).count()).toBeGreaterThan(5);
+  });
+
+  test('Fixed order: the rows keep their A to Z order across summaries', async ({ page }) => {
+    const spy = await spyOnSocket(page);
+    await openLive(page);
+    await expect.poll(() => spy.summaries.length, { timeout: 4000 }).toBeGreaterThan(0);
+    const names = () =>
+      tiles(page).evaluateAll((buttons) =>
+        buttons.map((b) => b.children[0]?.textContent?.trim() ?? ''),
+      );
+    const first = await names();
+    expect(first).toEqual([...first].sort((x, y) => x.localeCompare(y)));
+    const seen = spy.summaries.length;
+    await expect.poll(() => spy.summaries.length, { timeout: 4000 }).toBeGreaterThan(seen + 1);
+    expect(await names()).toEqual(first);
   });
 
   test('Filter from a tile: only Energy stocks, the tile pressed, the dropdown says Energy; again clears it', async ({
@@ -348,20 +368,23 @@ test.describe('Sectors today', () => {
       .toBe(true);
   });
 
-  test('Tiles that do not fit the width scroll sideways, not the page', async ({ page }) => {
-    await page.setViewportSize({ width: 700, height: 800 });
+  test('All sectors in view: every row fits the width at 1280 x 800, nothing scrolls sideways', async ({
+    page,
+  }) => {
     await openLive(page);
     const group = page.getByRole('group', { name: 'Sectors today' });
     await expect(tiles(page).first()).toBeVisible();
     const sizes = await group.evaluate((el) => ({
       scrollWidth: el.scrollWidth,
       clientWidth: el.clientWidth,
-      overflowX: getComputedStyle(el).overflowX,
+      right: Math.max(
+        ...[...el.querySelectorAll('button')].map((b) => b.getBoundingClientRect().right),
+      ),
       page: document.documentElement.scrollWidth,
       viewport: window.innerWidth,
     }));
-    expect(sizes.scrollWidth).toBeGreaterThan(sizes.clientWidth);
-    expect(['auto', 'scroll']).toContain(sizes.overflowX);
+    expect(sizes.scrollWidth).toBeLessThanOrEqual(sizes.clientWidth);
+    expect(sizes.right).toBeLessThanOrEqual(sizes.viewport);
     expect(sizes.page).toBeLessThanOrEqual(sizes.viewport);
   });
 });
