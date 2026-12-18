@@ -29,6 +29,18 @@ export interface SimulatorOptions {
 
 const toCents = (price: number) => Math.round(price * 100);
 
+/** Fast seeded PRNG (mulberry32): one 32-bit state, no allocation. Returns [0, 1). */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
  * Simulates prices for a fixed universe. State lives in typed arrays indexed by the stock's
  * position. `version(i)` rises whenever the cent-rounded price changes, so a connection can
@@ -41,6 +53,7 @@ export class Simulator {
   private readonly raw: Float64Array;
   private readonly cents: Float64Array;
   private readonly refCents: Float64Array;
+  private readonly refs: Float64Array;
   private readonly versions: Uint32Array;
   private readonly times: Float64Array;
   private readonly random: () => number;
@@ -52,19 +65,21 @@ export class Simulator {
   constructor(stocks: readonly Stock[], options: SimulatorOptions = {}) {
     this.stocks = stocks;
     this.count = stocks.length;
-    this.random = options.random ?? Math.random;
+    this.random = options.random ?? mulberry32((Math.random() * 4294967296) >>> 0);
     this.now = options.now ?? Date.now;
     this.stepMs = options.stepMs ?? 1000 / 60;
     this.moveShare = options.moveShare ?? 1;
     this.raw = new Float64Array(this.count);
     this.cents = new Float64Array(this.count);
     this.refCents = new Float64Array(this.count);
+    this.refs = new Float64Array(this.count);
     this.versions = new Uint32Array(this.count);
     this.times = new Float64Array(this.count);
     const start = this.now();
     stocks.forEach((stock, i) => {
       this.indexBySymbol.set(stock.symbol, i);
       this.raw[i] = stock.referencePrice;
+      this.refs[i] = stock.referencePrice;
       this.cents[i] = toCents(stock.referencePrice);
       this.refCents[i] = toCents(stock.referencePrice);
       this.versions[i] = 1;
@@ -103,23 +118,25 @@ export class Simulator {
   /** One step: every stock moves by a small relative amount. */
   step(): void {
     const now = this.now();
-    for (let i = 0; i < this.count; i++) {
-      if (this.moveShare < 1 && this.random() >= this.moveShare) continue;
-      const price = this.raw[i] ?? PRICE_FLOOR;
-      const ref = this.stocks[i]?.referencePrice ?? price;
-      // Random push in [-0.05 %, +0.05 %] plus a slight pull toward the reference price.
-      const pull = ((ref - price) / price) * PULL_RATE;
-      const delta = (this.random() * 2 - 1) * PUSH + pull;
-      const next = Math.max(
-        PRICE_FLOOR,
-        price * (1 + Math.max(-MAX_STEP, Math.min(MAX_STEP, delta))),
-      );
-      this.raw[i] = next;
-      const cents = Math.max(1, toCents(next));
-      if (cents !== this.cents[i]) {
-        this.cents[i] = cents;
-        this.versions[i] = (this.versions[i] ?? 0) + 1;
-        this.times[i] = Math.max(this.times[i] ?? 0, now);
+    const { count, raw, refs, cents: centsArr, versions, times, random, moveShare } = this;
+    const partial = moveShare < 1;
+    for (let i = 0; i < count; i++) {
+      if (partial && random() >= moveShare) continue;
+      const price = raw[i] as number;
+      // Random push in [-PUSH, +PUSH] plus a slight pull toward the reference price.
+      const pull = (((refs[i] as number) - price) / price) * PULL_RATE;
+      let delta = (random() * 2 - 1) * PUSH + pull;
+      if (delta > MAX_STEP) delta = MAX_STEP;
+      else if (delta < -MAX_STEP) delta = -MAX_STEP;
+      let next = price * (1 + delta);
+      if (next < PRICE_FLOOR) next = PRICE_FLOOR;
+      raw[i] = next;
+      let cents = Math.round(next * 100);
+      if (cents < 1) cents = 1;
+      if (cents !== centsArr[i]) {
+        centsArr[i] = cents;
+        versions[i] = (versions[i] as number) + 1;
+        if (now > (times[i] as number)) times[i] = now;
       }
     }
   }

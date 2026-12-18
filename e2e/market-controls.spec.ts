@@ -174,20 +174,41 @@ test.describe('Stocks setting in the toolbar', () => {
     await expect(page.getByText(stocksText(20000))).toBeVisible();
   });
 
-  test('Pick 20,000: the last row in symbol order is a generated stock', async ({
+  test('Pick 20,000: a search for ZAAAA shows one row, a generated stock', async ({
     page,
     request,
   }) => {
-    const all = bySymbol(await universe(request, 20000));
     const real = new Set((await fetchStocks(request)).map((s) => s.symbol));
-    const last = all.at(-1) as Stock;
     await page.goto('/');
     await waitForRows(page);
+    await page
+      .getByRole('columnheader', { name: /Sector/ })
+      .getByRole('button')
+      .click();
+    const sectorSort = await page
+      .getByRole('columnheader', { name: /Sector/ })
+      .getAttribute('aria-sort');
+    expect(sectorSort).toMatch(/ascending|descending/);
+
     await stocksSelect(page).selectOption('20000');
+    // THEN the address becomes /?stocks=20000
+    await expect.poll(() => where(page)).toBe('/?stocks=20000');
+    // AND the header shows "20,000 stocks" once the list has loaded
     await expect(page.getByText(stocksText(20000))).toBeVisible({ timeout: 15_000 });
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await expect(rowLink(page, last.symbol)).toBeVisible();
-    expect(real.has(last.symbol), `the last row, ${last.symbol}, is a generated stock`).toBe(false);
+
+    // AND a search for ZAAAA shows one row, a generated stock
+    const search = page.getByRole('textbox', { name: 'Search stocks' });
+    await search.fill('ZAAAA');
+    await expect(rowLink(page, 'ZAAAA')).toBeVisible();
+    await expect(rows(page)).toHaveCount(1);
+    expect(real.has('ZAAAA'), 'ZAAAA is not one of the 151 real stocks').toBe(false);
+
+    // AND the search and the sort stay as they were
+    await expect(search).toHaveValue('ZAAAA');
+    await expect(page.getByRole('columnheader', { name: /Sector/ })).toHaveAttribute(
+      'aria-sort',
+      sectorSort ?? '',
+    );
   });
 
   test('Back to the default: the address drops stocks and keeps the view', async ({ page }) => {

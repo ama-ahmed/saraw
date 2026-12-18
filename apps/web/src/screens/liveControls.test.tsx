@@ -482,6 +482,29 @@ describe('Stats readout', () => {
   });
 });
 
+describe('A breadth message renders no quote component', () => {
+  it('receiving one records no StockList or StockRow render', async () => {
+    await open('/?stocks=1000');
+    act(() => FakeSocket.last.hello({ tickRate: 10 }));
+    const renders: string[] = [];
+    setRenderProbe((component, key) => renders.push(`${component}:${key}`));
+    act(() =>
+      FakeSocket.last.receive({
+        type: 'breadth',
+        count: 1000,
+        advancing: 520,
+        declining: 410,
+        unchanged: 70,
+        ts: 1,
+      }),
+    );
+    expect(q('[data-slot="breadth-pills"]')?.textContent).toContain('520');
+    expect(renders.filter((r) => r.startsWith('StockList') || r.startsWith('StockRow'))).toEqual(
+      [],
+    );
+  });
+});
+
 describe('The stock count follows the user between screens', () => {
   it('rows link with stocks for a non-default count, and without it for the default', async () => {
     await open('/?stocks=5000');
