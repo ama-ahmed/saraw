@@ -109,7 +109,12 @@ async function gaugeValues(
   const down = /▼\s*(\d+)/.exec(text);
   const flat = /(\d+)\s+flat/.exec(text);
   if (!share || !up || !down || !flat) return null;
-  return { share: Number(share[1]), up: Number(up[1]), down: Number(down[1]), flat: Number(flat[1]) };
+  return {
+    share: Number(share[1]),
+    up: Number(up[1]),
+    down: Number(down[1]),
+    flat: Number(flat[1]),
+  };
 }
 
 async function seedWatchlist(page: Page, symbols: string[]) {
@@ -1024,7 +1029,9 @@ test.describe('Stream settings panel', () => {
           .soft((await options.nth(i).boundingBox())?.height ?? 0, `option ${i}`)
           .toBeGreaterThanOrEqual(40);
       }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        375,
+      );
     });
   });
 });

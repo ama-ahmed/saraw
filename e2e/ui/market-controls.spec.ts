@@ -6,9 +6,9 @@ import {
   connectionChip,
   openSettings,
   readout,
+  STOCKS_URL,
   settingsButton,
   settingsPanel,
-  STOCKS_URL,
 } from '../support.ts';
 
 // The Markets toolbar of openspec/changes/live-controls (market-controls: "Toolbar on a phone",
@@ -22,7 +22,6 @@ const VIEWPORTS = {
   desktop: { width: 1280, height: 800 },
   phone: { width: 375, height: 812 },
 } as const;
-const PRICE = /^\$[\d,]+\.\d{2}$/;
 const chip = connectionChip;
 
 type Setup = (page: Page) => Promise<() => void>;
@@ -31,7 +30,9 @@ const STATES: Record<string, Setup> = {
   async live(page) {
     await page.goto('/');
     // On a phone the cards are below the summary, off screen and not subscribed: no price yet.
-    await expect(page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li').first()).toBeVisible();
+    await expect(
+      page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li').first(),
+    ).toBeVisible();
     await expect(chip(page)).toHaveText('Live');
     // The readout and the gauge have values, so the shot shows the header at work.
     await expect(readout(page, 'fps')).toHaveText(/^[\d,]+$/, { timeout: 10_000 });
@@ -42,7 +43,9 @@ const STATES: Record<string, Setup> = {
   },
   async paused(page) {
     await page.goto('/');
-    await expect(page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li').first()).toBeVisible();
+    await expect(
+      page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li').first(),
+    ).toBeVisible();
     await expect(chip(page)).toHaveText('Live');
     await page.getByRole('button', { name: 'Pause', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
@@ -205,12 +208,21 @@ test.describe('toolbar names at 1280 x 800', () => {
     // what the options choose.
     await openSettings(page);
     await expect(settingsPanel(page)).toBeVisible();
-    await expect(settingsPanel(page).getByRole('combobox', { name: 'Stocks', exact: true })).toBeVisible();
+    await expect(
+      settingsPanel(page).getByRole('combobox', { name: 'Stocks', exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('group', { name: 'Rows per tick' })).toBeVisible();
     await expect(page.getByRole('group', { name: 'Updates per second' })).toBeVisible();
     const unnamedInPanel = await settingsPanel(page).evaluate((panel) =>
       [...panel.querySelectorAll('button, select, input')]
-        .filter((el) => !(el.getAttribute('aria-label') || el.textContent?.trim() || (el as HTMLSelectElement).labels?.length))
+        .filter(
+          (el) =>
+            !(
+              el.getAttribute('aria-label') ||
+              el.textContent?.trim() ||
+              (el as HTMLSelectElement).labels?.length
+            ),
+        )
         .map((el) => el.outerHTML.slice(0, 80)),
     );
     expect(unnamedInPanel).toEqual([]);
@@ -249,7 +261,10 @@ test.describe('header layout against docs/design.md', () => {
       await openSettings(page);
       const box = await settingsPanel(page).boundingBox();
       expect(box, 'the panel has a box').not.toBeNull();
-      expect((box?.x ?? 0) + (box?.width ?? 0), 'the right edge of the panel is the right edge of the window').toBeGreaterThanOrEqual(1278);
+      expect(
+        (box?.x ?? 0) + (box?.width ?? 0),
+        'the right edge of the panel is the right edge of the window',
+      ).toBeGreaterThanOrEqual(1278);
       expect(box?.width ?? 0, 'the panel is a side panel, not the whole window').toBeLessThan(500);
       const widths = await page.evaluate(() => ({
         page: document.documentElement.scrollWidth,

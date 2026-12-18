@@ -158,6 +158,9 @@ const TableStockRow = memo(function TableStockRow({
         <button
           type="button"
           aria-label={`Show only ${stock.sector}`}
+          // Out of the tab order: the Sector select does the same, and each row's star stays
+          // right after its link (watchlist, "Tab order").
+          tabIndex={-1}
           onClick={() => onSector(stock.sector)}
           className="relative z-[1] inline-flex h-6 max-w-full items-center rounded-full px-2.5 text-xs leading-4 font-semibold outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           style={sectorStyle(stock.sector)}

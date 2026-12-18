@@ -6,9 +6,9 @@ import {
   fetchStocks,
   historyUrl,
   listScrollTop,
-  scrollListTo,
   type SocketSpy,
   STOCKS_URL,
+  scrollListTo,
   spyOnSocket,
 } from './support.ts';
 

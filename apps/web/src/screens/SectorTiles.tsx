@@ -37,15 +37,16 @@ const HEAT_COUNTS: Record<Heat, string> = {
   'strong-down': 'text-white',
 };
 
-function tileName(sector: string, figures: SectorSummary | undefined): string {
-  if (!figures) return `${sector}, no figures yet`;
+/** Read after the visible sector name, in place of the figures' symbols. */
+function tileDescription(figures: SectorSummary | undefined): string {
+  if (!figures) return `, no figures yet`;
   const change = Math.abs(figures.changePercent);
   const text = `${change.toFixed(2)}%`;
   const direction =
     Math.round(change * 100) === 0
       ? 'unchanged on average'
       : `${figures.changePercent > 0 ? 'up' : 'down'} ${text} on average`;
-  return `${sector}, ${direction}, ${figures.advancing} up, ${figures.declining} down`;
+  return `, ${direction}, ${figures.advancing} up, ${figures.declining} down`;
 }
 
 function Tile({
@@ -64,7 +65,6 @@ function Tile({
     <button
       type="button"
       aria-pressed={pressed}
-      aria-label={tileName(sector, figures)}
       onClick={() => onPress(sector)}
       data-heat={heat}
       className={cn(
@@ -74,8 +74,13 @@ function Tile({
         pressed && 'outline-2 outline-offset-2 outline-primary',
       )}
     >
-      <span className="line-clamp-2 text-[13px] leading-[18px] font-semibold">{sector}</span>
-      <span className="flex items-baseline justify-between gap-2">
+      {/* Named by its visible sector name and a spoken sentence (no aria-label), so the name
+          holds what the screen shows; the figures are drawn for the eye only. */}
+      <span className="line-clamp-2 text-[13px] leading-[18px] font-semibold">
+        {sector}
+        <span className="sr-only">{tileDescription(figures)}</span>
+      </span>
+      <span aria-hidden="true" className="flex items-baseline justify-between gap-2">
         <span className={cn('text-xl leading-6 font-bold tabular-nums', HEAT_VALUE[heat])}>
           {figures ? formatChangePercent(figures.changePercent) : MISSING}
         </span>

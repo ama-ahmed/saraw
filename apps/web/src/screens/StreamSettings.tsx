@@ -147,7 +147,6 @@ export function StreamSettings({
           <Button
             type="button"
             variant="outline"
-            aria-label={`Stream settings, ${formatCount(stockCount)} stocks, ${rate === null ? 'unknown' : rate} updates per second, ${rows}% rows per tick`}
             className="h-10 w-full justify-start gap-2 px-3 text-[15px] font-semibold sm:h-8 sm:w-auto sm:px-2.5 sm:text-sm"
           />
         }

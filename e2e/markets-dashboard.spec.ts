@@ -31,7 +31,8 @@ const search = (page: Page) => page.getByRole('textbox', { name: 'Search stocks'
 const sectorSelect = (page: Page) => page.getByRole('combobox', { name: 'Sector', exact: true });
 const sectorChip = (page: Page, sector: string) =>
   page.getByRole('button', { name: `Remove sector filter ${sector}` });
-const tiles = (page: Page) => page.getByRole('group', { name: 'Sectors today' }).getByRole('button');
+const tiles = (page: Page) =>
+  page.getByRole('group', { name: 'Sectors today' }).getByRole('button');
 const tile = (page: Page, sector: string) =>
   page
     .getByRole('group', { name: 'Sectors today' })
@@ -273,7 +274,9 @@ test.describe('Summary strip', () => {
       }).observe(box, { subtree: true, childList: true, attributes: true, characterData: true });
     });
     const before = spy.summaries.length;
-    await expect.poll(() => spy.summaries.length - before, { timeout: 6000 }).toBeGreaterThanOrEqual(3);
+    await expect
+      .poll(() => spy.summaries.length - before, { timeout: 6000 })
+      .toBeGreaterThanOrEqual(3);
     const seen = await page.evaluate(
       () => (window as unknown as { __tableMutations: string[] }).__tableMutations,
     );
@@ -424,14 +427,16 @@ test.describe('Sector filter', () => {
   }) => {
     const stocks = await fetchStocks(request);
     const wanted = stocks.filter(
-      (s) =>
-        s.sector === 'Technology' && `${s.symbol}\n${s.name}`.toLowerCase().includes('micro'),
+      (s) => s.sector === 'Technology' && `${s.symbol}\n${s.name}`.toLowerCase().includes('micro'),
     );
     expect(wanted.length).toBeGreaterThan(1);
     const spy = await spyOnSocket(page);
     await openLive(page);
     await sectorSelect(page).selectOption('Technology');
-    await page.getByRole('columnheader', { name: 'Price', exact: true }).getByRole('button').click();
+    await page
+      .getByRole('columnheader', { name: 'Price', exact: true })
+      .getByRole('button')
+      .click();
     await expect(page.getByRole('columnheader', { name: 'Price', exact: true })).toHaveAttribute(
       'aria-sort',
       'descending',
@@ -440,7 +445,12 @@ test.describe('Sector filter', () => {
     await expect(stocksCount(page, wanted.length, 151)).toBeVisible();
     await expect
       .poll(async () => [...(await symbolsOfRows(page))].sort().join(' '))
-      .toBe(wanted.map((s) => s.symbol).sort().join(' '));
+      .toBe(
+        wanted
+          .map((s) => s.symbol)
+          .sort()
+          .join(' '),
+      );
     // In the price order: the shown prices go down (a pair that crossed since the rank is allowed).
     await expect
       .poll(
@@ -462,7 +472,12 @@ test.describe('Sector filter', () => {
     // Only the rows shown are subscribed.
     await expect
       .poll(() => spy.subscribed().sort().join(' '), { timeout: 3000 })
-      .toBe(wanted.map((s) => s.symbol).sort().join(' '));
+      .toBe(
+        wanted
+          .map((s) => s.symbol)
+          .sort()
+          .join(' '),
+      );
   });
 
   test('With the Watchlist view: the sector filter narrows the saved stocks', async ({ page }) => {
@@ -487,9 +502,7 @@ test.describe('Sector filter', () => {
     await sectorSelect(page).selectOption('Financials');
     await expect(sectorChip(page, 'Financials')).toBeVisible();
     const first = (await symbolsOfRows(page))[0] as string;
-    await page
-      .getByRole('link', { name: new RegExp(`^${first.replace('.', '\\.')}\\b`) })
-      .click();
+    await page.getByRole('link', { name: new RegExp(`^${first.replace('.', '\\.')}\\b`) }).click();
     await expect(page).toHaveURL(new RegExp(`/stocks/${first.replace('.', '\\.')}`));
     await page.goBack();
     await expect(sectorSelect(page)).toHaveValue('Financials');
@@ -528,7 +541,9 @@ test.describe('Hide summary', () => {
     await expect(summaryRegion(page)).toHaveCount(0);
     await expect(tiles(page)).toHaveCount(0);
     await expect(showButton(page)).toHaveAttribute('aria-expanded', 'false');
-    await expect.poll(async () => (await tableBox(page).boundingBox())?.height ?? 0).toBeGreaterThan(before + 100);
+    await expect
+      .poll(async () => (await tableBox(page).boundingBox())?.height ?? 0)
+      .toBeGreaterThan(before + 100);
 
     await page.reload();
     await expect(chip(page)).toHaveText('Live');
@@ -573,7 +588,9 @@ test.describe('Day range, 1D, volume and market cap', () => {
     expect(aapl?.marketCap, 'the list carries marketCap').toBeGreaterThan(0);
     await openLive(page);
     const cells = page.getByRole('row', { name: /^AAPL / }).getByRole('cell');
-    await expect(cells.nth(5).locator('.sr-only')).toHaveText(/^Day range [\d,]+\.\d{2} to [\d,]+\.\d{2}$/);
+    await expect(cells.nth(5).locator('.sr-only')).toHaveText(
+      /^Day range [\d,]+\.\d{2} to [\d,]+\.\d{2}$/,
+    );
     await expect(cells.nth(6).locator('svg path')).toHaveCount(1);
     await expect(cells.nth(7)).toHaveText(/^\d[\d.]*[KMBT]?$/);
     await expect(cells.nth(8)).toHaveText(compactCap.format(aapl?.marketCap ?? 0));
@@ -640,7 +657,11 @@ test.describe('Day range, 1D, volume and market cap', () => {
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
     await expect.poll(() => subscribed.has('AAPL')).toBe(true);
-    const path = page.getByRole('row', { name: /^AAPL / }).getByRole('cell').nth(6).locator('svg path');
+    const path = page
+      .getByRole('row', { name: /^AAPL / })
+      .getByRole('cell')
+      .nth(6)
+      .locator('svg path');
     const lastY = async () => {
       const d = (await path.getAttribute('d')) ?? '';
       const last = d.split('L').at(-1) ?? '';
@@ -675,17 +696,24 @@ test.describe('Day range, 1D, volume and market cap', () => {
     const body = (await (await request.get(`${API}/api/stocks`)).json()) as {
       stocks: Array<Stock & { marketCap: number }>;
     };
-    const expected = [...body.stocks].sort((a, b) => b.marketCap - a.marketCap).map((s) => s.symbol);
+    const expected = [...body.stocks]
+      .sort((a, b) => b.marketCap - a.marketCap)
+      .map((s) => s.symbol);
     await openLive(page);
     const header = page.getByRole('columnheader', { name: 'Market cap', exact: true });
     await header.getByRole('button').click();
     await expect(header).toHaveAttribute('aria-sort', 'descending');
-    await expect.poll(async () => (await symbolsOfRows(page)).slice(0, 8)).toEqual(expected.slice(0, 8));
+    await expect
+      .poll(async () => (await symbolsOfRows(page)).slice(0, 8))
+      .toEqual(expected.slice(0, 8));
     await header.getByRole('button').click();
     await expect(header).toHaveAttribute('aria-sort', 'ascending');
     // Stocks with the same market cap may swap places: compare the caps, not the symbols.
     const cap = new Map(body.stocks.map((s) => [s.symbol, s.marketCap]));
-    const smallest = [...body.stocks].map((s) => s.marketCap).sort((a, b) => a - b).slice(0, 8);
+    const smallest = [...body.stocks]
+      .map((s) => s.marketCap)
+      .sort((a, b) => a - b)
+      .slice(0, 8);
     await expect
       .poll(async () => (await symbolsOfRows(page)).slice(0, 8).map((s) => cap.get(s)))
       .toEqual(smallest);
@@ -698,10 +726,7 @@ test.describe('Day range, 1D, volume and market cap', () => {
     await openLive(page);
     const card = page.locator('ul[aria-label="Stocks"] > li').first();
     await expect(card).not.toContainText('Day range');
-    expect(
-      await card.locator('svg[viewBox="0 0 84 28"]').count(),
-      'no 1D line on a card',
-    ).toBe(0);
+    expect(await card.locator('svg[viewBox="0 0 84 28"]').count(), 'no 1D line on a card').toBe(0);
     await context.close();
   });
 });
@@ -734,7 +759,7 @@ test.describe('Day fields in quotes (socket)', () => {
       socket.send({ type: 'config', tickRate: 10 });
       socket.send({ type: 'subscribe', symbols: ['AAPL'] });
       await expect.poll(() => socket.ofType('snapshot').length).toBeGreaterThan(0);
-      const quote = (socket.ofType('snapshot')[0]?.quotes as WireQuote[])[0] as WireQuote;
+      const quote = ((socket.ofType('snapshot')[0]?.quotes ?? []) as WireQuote[])[0] as WireQuote;
       expect(quote.symbol).toBe('AAPL');
       expect(quote.low).toBeDefined();
       expect(quote.high).toBeDefined();
@@ -766,7 +791,9 @@ test.describe('Day fields in quotes (socket)', () => {
       const volumes = quotesIn(socket, 'NVDA').map((q) => q.volume as number);
       expect(volumes.length).toBeGreaterThan(10);
       for (let i = 1; i < volumes.length; i++) {
-        expect(volumes[i], `NVDA volume at quote ${i}`).toBeGreaterThanOrEqual(volumes[i - 1] as number);
+        expect(volumes[i], `NVDA volume at quote ${i}`).toBeGreaterThanOrEqual(
+          volumes[i - 1] as number,
+        );
       }
       expect(volumes.at(-1) as number, 'volume builds up').toBeGreaterThan(volumes[0] as number);
     } finally {
@@ -774,7 +801,7 @@ test.describe('Day fields in quotes (socket)', () => {
     }
   });
 
-  test('Low and high follow the price: every quote\'s low and high bound every earlier price', async () => {
+  test("Low and high follow the price: every quote's low and high bound every earlier price", async () => {
     const socket = await RawSocket.connect();
     try {
       socket.send({ type: 'config', tickRate: 60, rowsPerTick: 100 });
@@ -848,7 +875,9 @@ test.describe('Market summary (socket)', () => {
     const socket = await RawSocket.connect();
     try {
       socket.send({ type: 'config', tickRate: 10, summary: 151 });
-      await expect.poll(() => socket.ofType('summary').length, { timeout: 2000 }).toBeGreaterThan(0);
+      await expect
+        .poll(() => socket.ofType('summary').length, { timeout: 2000 })
+        .toBeGreaterThan(0);
       const summary = socket.ofType('summary')[0] as WireMessage;
       const gainers = summary.gainers as Array<{ symbol: string; changePercent: number }>;
       const losers = summary.losers as Array<{ symbol: string; changePercent: number }>;
@@ -897,7 +926,8 @@ test.describe('Market summary (socket)', () => {
       // The simulator keeps stepping between the two messages, so the two moments differ by a
       // few steps of at most 0.1 % per stock; the same-step identity is a server unit test.
       const quotes = new Map<string, WireQuote>();
-      for (const q of socket.ofType('snapshot')[0]?.quotes as WireQuote[]) quotes.set(q.symbol, q);
+      for (const q of (socket.ofType('snapshot')[0]?.quotes ?? []) as WireQuote[])
+        quotes.set(q.symbol, q);
       expect(quotes.size).toBe(151);
       const summary = socket.ofType('summary').at(-1) as WireMessage;
       const sectors = summary.sectors as Array<{
@@ -909,10 +939,14 @@ test.describe('Market summary (socket)', () => {
       }>;
       const sectorOf = new Map(stocks.map((s) => [s.symbol, s.sector]));
       for (const sector of sectors) {
-        const members = [...quotes.values()].filter((q) => sectorOf.get(q.symbol) === sector.sector);
+        const members = [...quotes.values()].filter(
+          (q) => sectorOf.get(q.symbol) === sector.sector,
+        );
         expect(members.length, `stocks of ${sector.sector}`).toBe(sector.count);
         const average = members.reduce((sum, q) => sum + q.changePercent, 0) / members.length;
-        expect(Math.abs(average - sector.changePercent), `${sector.sector} average`).toBeLessThan(0.4);
+        expect(Math.abs(average - sector.changePercent), `${sector.sector} average`).toBeLessThan(
+          0.4,
+        );
       }
       const gainers = summary.gainers as Array<{ symbol: string; changePercent: number }>;
       const best = Math.max(...[...quotes.values()].map((q) => q.changePercent));
@@ -926,7 +960,9 @@ test.describe('Market summary (socket)', () => {
     const socket = await RawSocket.connect();
     try {
       socket.send({ type: 'config', tickRate: 10, summary: 151 });
-      await expect.poll(() => socket.ofType('summary').length, { timeout: 2000 }).toBeGreaterThan(0);
+      await expect
+        .poll(() => socket.ofType('summary').length, { timeout: 2000 })
+        .toBeGreaterThan(0);
 
       socket.send({ type: 'config', tickRate: 10, summary: 0 });
       await sleep(400);
@@ -935,7 +971,9 @@ test.describe('Market summary (socket)', () => {
       expect(socket.ofType('summary').length, 'summaries after summary 0').toBe(afterOff);
 
       socket.send({ type: 'config', tickRate: 10, summary: 151 });
-      await expect.poll(() => socket.ofType('summary').length, { timeout: 2000 }).toBeGreaterThan(afterOff);
+      await expect
+        .poll(() => socket.ofType('summary').length, { timeout: 2000 })
+        .toBeGreaterThan(afterOff);
       socket.send({ type: 'config', tickRate: 10, summary: 151, paused: true });
       await sleep(400);
       const afterPause = socket.ofType('summary').length;
@@ -950,7 +988,9 @@ test.describe('Market summary (socket)', () => {
     const socket = await RawSocket.connect();
     try {
       socket.send({ type: 'config', tickRate: 10, summary: 151 });
-      await expect.poll(() => socket.ofType('summary').length, { timeout: 2000 }).toBeGreaterThan(0);
+      await expect
+        .poll(() => socket.ofType('summary').length, { timeout: 2000 })
+        .toBeGreaterThan(0);
       socket.send({ type: 'config', tickRate: 10, summary: 20001 });
       await expect
         .poll(() => socket.ofType('error').some((m) => m.code === 'invalid_message'))
@@ -987,7 +1027,7 @@ test.describe('Rank by volume (socket)', () => {
       expect(symbols).toHaveLength(151);
       expect(new Set(symbols).size).toBe(151);
       const volume = new Map<string, number>();
-      for (const q of socket.ofType('snapshot')[0]?.quotes as WireQuote[]) {
+      for (const q of (socket.ofType('snapshot')[0]?.quotes ?? []) as WireQuote[]) {
         volume.set(q.symbol, q.volume as number);
       }
       // Non-decreasing in volume. The snapshot is a few simulator steps later than the rank, so
@@ -997,7 +1037,10 @@ test.describe('Rank by volume (socket)', () => {
       expect(Math.max(...low)).toBeLessThanOrEqual(Math.min(...high));
       let ordered = 0;
       for (let i = 1; i < symbols.length; i++) {
-        if ((volume.get(symbols[i - 1] as string) as number) <= (volume.get(symbols[i] as string) as number)) {
+        if (
+          (volume.get(symbols[i - 1] as string) as number) <=
+          (volume.get(symbols[i] as string) as number)
+        ) {
           ordered++;
         }
       }
@@ -1018,5 +1061,10 @@ test('A row shows its price as dollars (smoke for the helpers above)', async ({ 
     .innerText();
   expect(text).toMatch(PRICE);
   expect(money(1234.5)).toBe('$1,234.50');
-  expect(bySymbol([{ symbol: 'B', name: '', sector: '' }, { symbol: 'A', name: '', sector: '' }])[0]?.symbol).toBe('A');
+  expect(
+    bySymbol([
+      { symbol: 'B', name: '', sector: '' },
+      { symbol: 'A', name: '', sector: '' },
+    ])[0]?.symbol,
+  ).toBe('A');
 });

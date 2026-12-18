@@ -334,7 +334,8 @@ export const listScrollTop = (page: Page): Promise<number> =>
   });
 
 /** The "Stream settings" button of the Markets header (its name carries the current values). */
-export const settingsButton = (page: Page) => page.getByRole('button', { name: /^Stream settings/ });
+export const settingsButton = (page: Page) =>
+  page.getByRole('button', { name: /^Stream settings/ });
 
 /** The panel the button opens. */
 export const settingsPanel = (page: Page) => page.getByRole('dialog', { name: 'Stream settings' });
@@ -355,6 +356,10 @@ export async function openSettings(page: Page): Promise<void> {
   if (await settingsPanel(page).isVisible()) return;
   await settingsButton(page).click();
   await settingsPanel(page).waitFor();
+  // Let the slide-in finish, so positions and sizes read from the panel are final.
+  await settingsPanel(page).evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => {}))),
+  );
 }
 
 export async function closeSettings(page: Page): Promise<void> {

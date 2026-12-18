@@ -34,9 +34,15 @@ const button = (name: string) =>
 const rowSymbols = () =>
   all('tbody tr[aria-rowindex] td:first-child .truncate:first-child').map((e) => e.textContent);
 const configs = () => FakeSocket.last.sent.filter((m) => m.type === 'config');
+/** The tile's name: its text without the parts hidden from assistive technology. */
+const tileName = (b: Element) => {
+  const copy = b.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+  return copy.textContent;
+};
 const tile = (sector: string) =>
   all('[aria-label="Sectors today"] button').find((b) =>
-    b.getAttribute('aria-label')?.startsWith(`${sector},`),
+    tileName(b)?.startsWith(`${sector},`),
   ) as HTMLButtonElement;
 const sectorSelect = () => q<HTMLSelectElement>('#sector-filter') as HTMLSelectElement;
 const setViewport = (width: number, height = 800) =>
@@ -186,9 +192,7 @@ describe('Sectors today and the Sector filter', () => {
 
   it('shows one tile per sector in the summary order, with a name that says the direction', async () => {
     await withSummary();
-    const names = all('[aria-label="Sectors today"] button').map((b) =>
-      b.getAttribute('aria-label'),
-    );
+    const names = all('[aria-label="Sectors today"] button').map(tileName);
     expect(names).toEqual([
       'Technology, up 0.62% on average, 2 up, 0 down',
       'Health Care, up 0.12% on average, 1 up, 0 down',
@@ -205,9 +209,7 @@ describe('Sectors today and the Sector filter', () => {
 
   it('before a summary the sectors of the list show A to Z with no figures', async () => {
     await open();
-    const names = all('[aria-label="Sectors today"] button').map((b) =>
-      b.getAttribute('aria-label'),
-    );
+    const names = all('[aria-label="Sectors today"] button').map(tileName);
     expect(names).toEqual([
       'Energy, no figures yet',
       'Financials, no figures yet',
@@ -410,9 +412,8 @@ describe('Stream settings panel', () => {
   it('the button shows the current values', async () => {
     await open();
     expect(trigger().textContent).toContain('151 stocks · 10/s · 20%');
-    expect(trigger().getAttribute('aria-label')).toBe(
-      'Stream settings, 151 stocks, 10 updates per second, 20% rows per tick',
-    );
+    // Named by its visible text, so speech input can say what the screen shows.
+    expect(trigger().hasAttribute('aria-label')).toBe(false);
   });
 
   it('the stocks, rows and rate controls are not in the page until it opens', async () => {

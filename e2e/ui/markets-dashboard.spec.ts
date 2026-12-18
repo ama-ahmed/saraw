@@ -20,7 +20,9 @@ async function live(page: Page) {
   await page.goto('/');
   await expect(connectionChip(page)).toHaveText('Live');
   // On a phone the cards sit under the summary, off screen and not subscribed: rows, not prices.
-  await expect(page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li').first()).toBeVisible();
+  await expect(
+    page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li').first(),
+  ).toBeVisible();
 }
 
 const STATES: Record<string, Setup> = {
@@ -29,7 +31,9 @@ const STATES: Record<string, Setup> = {
     await expect(page.getByRole('region', { name: 'Breadth' })).toContainText(/\d+% up/, {
       timeout: 10_000,
     });
-    await expect(page.getByRole('region', { name: 'Most active' }).getByRole('listitem')).toHaveCount(3, {
+    await expect(
+      page.getByRole('region', { name: 'Most active' }).getByRole('listitem'),
+    ).toHaveCount(3, {
       timeout: 10_000,
     });
   },
@@ -52,7 +56,9 @@ for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
     test.use({ viewport, reducedMotion: 'reduce' });
 
     for (const [state, setup] of Object.entries(STATES)) {
-      test(`@ui ${state}-${viewportName}: screenshot, no sideways scroll, axe`, async ({ page }, info) => {
+      test(`@ui ${state}-${viewportName}: screenshot, no sideways scroll, axe`, async ({
+        page,
+      }, info) => {
         await setup(page);
         await expect
           .poll(() => page.evaluate(() => document.getAnimations().length), { timeout: 15_000 })
