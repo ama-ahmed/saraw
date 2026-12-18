@@ -738,3 +738,122 @@ that was reported to the user, and history was not rewritten.
 - Left as nits: "Live" on the list-error screen (as for loading, the chip shows the socket); the
   search and stats controls stay on the list-error screen; `range=1W&range=1M` falls back to 1D
   (older than this change); the e2e focus check accepts any box-shadow.
+
+### Session 7: feature 6, live controls (2026-12-18)
+
+OpenSpec change `live-controls`, archived as `openspec/changes/archive/2026-12-18-live-controls/`.
+Branch `feat/live-controls` from `main` at `242f124`. Run by a session started from the
+orchestrator session. The user compared Markets with tablecn's rapid data-grid demo and asked
+for its controls and stock counts up to 20,000, switchable at runtime.
+
+**What was built.**
+- Server: one universe of 20,000 stocks (the 151 real ones, then generated ones, the same on
+  every start); `STOCK_COUNT` (1 to 20,000) is now the default list size. `GET
+  /api/stocks?count=N` (400 naming `count` for unusable values), gzipped by hand with
+  `node:zlib` when the client accepts it, one `ETag` per list and encoding, the last 8 sizes
+  cached. Every stock moves at every simulator step in steps √10 smaller, so volatility per
+  second is unchanged and "rows per tick" makes a visible difference. Per connection: `paused`,
+  `rowsPerTick` (a random sample of the subscribed symbols per batch) and `breadth` (advancing,
+  declining and unchanged over the first N stocks, once a second).
+- Web: a Stocks select (151 / 1,000 / 5,000 / 20,000) kept in the address and carried by links
+  to stock pages; Pause/Resume; Rows per tick 5 / 20 / 50 %; an always-visible stats readout
+  (fps, p95 frame time, cells/s, messages/s) that never renders the list; breadth pills. One
+  React Query entry per size, only the default list stored. Saved stocks outside the chosen size
+  are hidden from the Watchlist view and kept. The old Stats panel is gone.
+- Contract (additions within version 1): `count`, gzip and the per-encoding `ETag` in `rest.md`;
+  `paused`, `rowsPerTick`, `breadth` in `config` and the `breadth` message in `socket.md`, with
+  two new examples. Decision 0020; Revisited lines in 0013 and 0014.
+- Tests: `e2e/market-controls.spec.ts` and `e2e/ui/market-controls.spec.ts`; the perf spec at
+  20,000 and 5,000 stocks plus a size switch under load; a CPU test that builds the server and
+  reads its CPU from `ps` for 10 s.
+
+Tests: 778 unit, component and contract tests (was 607); 233 Playwright tests in `pnpm e2e`
+(was 185, one skipped on macOS); 6 perf (was 4); 6 smoke. Specs: `market-controls` (new, 8
+requirements); 19 requirements added, 19 modified and 1 removed (the Stats panel) across
+`live-quotes`, `market-simulation`, `navigation`, `price-stream`, `stock-catalog`, `stock-list`
+and `watchlist`. No new package.
+
+**Gates.**
+
+| Gate | What the user approved |
+|---|---|
+| Proposal | The scope above, with the decisions taken before it: the four sizes, the controls, additions within socket v1, and only visible rows streaming (no "stream all rows" switch) |
+| Contract | `docs/api` additions, decision 0020, no package; with it, four scenarios reworded to count "after the server has handled that `config`", the `ETag` per list and encoding, and a scenario for a late breadth after turning it off |
+| Build stop | "Reword scenario": "Pick 20,000" no longer claims the last row is generated (below) |
+| CPU, first time | "Optimize, keep 10 %" |
+| Run report | List cache left as is (a known limitation); breadth pills keep the old counts after a size change (comment fixed only); the CPU test stays in `pnpm check`; the review nits fixed as tasks 5.1 to 5.3 |
+| Fix loop stuck | "Accept the wrap" for the toolbar; "Raise limit to 15 %" for the CPU test |
+| Final report | Approved; archived 2026-12-18 |
+
+**Runs.**
+
+| Run | Agents | Result |
+|---|---|---|
+| `build-feature` (`wf_11934a78-654`, both sides) | backend ∥ frontend, test-engineer | 5 agents. Everything built and committed (e95f2fb); stopped with one question: the "Pick 20,000" scenario was false |
+| `evaluate-optimize` (`wf_256cabce-08f`) | checks, code, contract, test, UI reviewers; fixers | 22 agents. Round 1: 3 blocking, 2 decisions; round 2: 2 blocking, 3 decisions; round 3: clean, 3 decisions and 15 nits for the run report. Fixed: the simulator's hot loop (typed reference prices, a seeded mulberry32, no allocation per step), the rewritten "Pick 20,000" test, a no-render test for the breadth pills |
+| `evaluate-optimize` (`wf_3ec56970-d80`) | as above, findings = tasks 5.1 to 5.3 | 16 agents. Round 1: 3 blocking, fixed (e7cc550); round 2: 8 blocking, 1 decision: stuck. The toolbar layout task could not fit and the CPU test hit exactly 1.00 s |
+| `evaluate-optimize` (`wf_c0d59fe3-1d7`) | as above, findings = tasks 5.4 and 5.5 | 15 agents, about 15 min, 1.1M tokens. Round 1: 3 blocking, fixed (c30cef2); round 2: clean, 12 nits |
+| Final check (orchestrator) | | `pnpm check`, `pnpm build`, `pnpm e2e` twice (232 passed, 1 skipped), `pnpm e2e:perf` (6), `pnpm e2e:smoke` (6), gzip sizes and CPU from the built server on 8291 |
+
+**Measured** (0009, 0020):
+
+- First JavaScript download 190.3 KB gzipped (was 188.6 KB; budget 200 KB); chart chunk 55.0 KB.
+- Stress run, 20,000 stocks at 60 updates a second and 50 % rows per tick: frame work p50
+  3.2 ms, p95 4.6 ms, max 6.0 ms, 0 long animation frames, 59 messages a second, readout
+  1,350 cells/s. At 5,000: p95 4.6 ms. Switching 151 to 20,000 under load: no long frame.
+- The list from the built server, gzipped: 2,288 / 7,980 / 33,245 / 126,760 bytes at 151 /
+  1,000 / 5,000 / 20,000 (20,000 plain: 1.55 MB).
+- Server CPU at 20,000 with no client: 1.13 to 1.15 s per 10 s in three idle runs (limit 1.5 s);
+  1.47 s in one run right after the e2e suite had loaded the machine.
+
+**What the loop did not catch, and what did.**
+- *The design's CPU figure was wrong.* The orchestrator measured only `step()` (4.6 % of a
+  core); the built server, with timers and GC, used 7 to 14.5 %. The CPU test written from the
+  scenario found it in the build; the user chose to optimize, then, when a run hit exactly 1.00 s
+  in the second fix loop, to raise the limit to 15 %.
+- *A false scenario.* "Pick 20,000" said the last row in symbol order is a generated stock, but
+  every generated symbol sorts before ZTS. The build stopped with the question rather than
+  weakening the test.
+- *A fix task that could not be done.* Task 5.2, written from a ui-reviewer nit, asked for all
+  five toolbar controls on one row at 1280 px and Pause with Rows per tick on one phone line;
+  the column is 1,056 px and the controls need about 1,090 px, and on a phone 355 px of 343 px.
+  The new layout tests failed in two rounds and the loop stopped as stuck; nobody had checked
+  the widths before writing the task.
+- *Breadth after a size change* keeps the previous list's counts until the next breadth, and
+  until Resume while paused. Found by code-reviewer; the spec's two rules (show the chosen
+  list's breadth, keep the last values while paused) disagree there, and the user kept the
+  behavior.
+- *Any `count` costs a build.* code-reviewer measured about 10 ms per cache miss at 20,000 and
+  showed that a client cycling sizes could stall every socket. Left as a README limitation.
+
+**Scenario changes after the proposal gate** (CLAUDE.md rule):
+- At the contract gate, before any test existed: "Paused", "Pause", "Not on Markets" now count
+  from "after the server has handled that `config`"; "Cheap revalidation" is per list and
+  encoding; live-quotes gained "Late breadth after turning it off". Tests were written against
+  the new wording.
+- "Pick 20,000" (market-controls): "the last row in symbol order is a generated stock" became
+  "the header shows `20,000 stocks` once the list has loaded" and "a search for `ZAAAA` shows one
+  row, a generated stock". Checked against the other market-controls scenarios; both "Pick
+  20,000" tests ran 10 of 10 (20 passed).
+- "CPU at 20,000 stocks" (market-simulation): "less than 1 second" became "less than 1.5
+  seconds", the requirement 15 % instead of 10 %. `simulation-cost.test.ts` ran 10 of 10.
+- Not scenarios, but changed the same way: `docs/design.md`'s toolbar layout (the accepted wrap);
+  the two `@ui` layout tests ran 10 of 10 each.
+
+**Course corrections worth noting.**
+- contract-agent's run left 4 example tests failing, because the list examples are exact and
+  the contract changed them; handed to backend and frontend as tasks 2.4 and 3.1 and fixed in
+  the build.
+- One `e2e/ui/market-controls.spec.ts` run failed on a Playwright artifact `ENOENT` while
+  closing the context, with its assertions passed; it passed 10 of 10 and in every later run,
+  as in Session 6.
+- The servers on 5173 and 8080 kept their process ids through every run.
+
+**Follow-ups.**
+- FPS by hand on the 120 Hz Mac (still open, now also at 20,000 stocks).
+- Left as nits: Rows per tick sits at the right edge of row 1 on desktop instead of 16 px after
+  Pause; the phone's two option groups are aligned differently; no test checks the 40 px option
+  width on a phone; a dead fallback in a layout-test helper; breadth counts in unit tests use a
+  universe smaller than 20,000; `setTickRate` sends a `config` when the rate is unchanged; the
+  storage-blocked Pause step and the readout live-region check are weak; the restart-schedule
+  test passes either way; the Resume test asserts a `hover:bg-primary` class.

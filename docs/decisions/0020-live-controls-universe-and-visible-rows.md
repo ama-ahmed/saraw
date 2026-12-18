@@ -50,7 +50,7 @@ all within protocol version 1 (`docs/api/socket.md`).
 ## Trade-offs
 | | Chosen | What we give up |
 |---|---|---|
-| 1A universe of 20,000 | No restart to test sizes; old deployments, old web builds and tests that set `STOCK_COUNT` keep their default list; one simulator | 4.6 % of a core even with one client (B breaks every deployment that sets `STOCK_COUNT`; C makes the web's 20,000 option silently show fewer). `STOCK_COUNT` now means the default list, not the universe |
+| 1A universe of 20,000 | No restart to test sizes; old deployments, old web builds and tests that set `STOCK_COUNT` keep their default list; one simulator | About 11 % of a core even with no client, measured on the built server (4.6 % is the step alone; see Evidence) (B breaks every deployment that sets `STOCK_COUNT`; C makes the web's 20,000 option silently show fewer). `STOCK_COUNT` now means the default list, not the universe |
 | 2A gzip by hand | No package; each size compressed once (9 ms at 20,000), then served from memory; 1.55 MB becomes 127 KB | About 2 MB of cache for the last 8 sizes; our own `Accept-Encoding` reading (gzip only, no Brotli). `@fastify/compress` would compress on every request |
 | One `ETag` per encoding | The gzip and plain bodies are different bytes, so their tags differ (`"<h>"` and `"<h>-gzip"`); without `count` and `Accept-Encoding` the tag is the old one | A client that switches encoding refetches the list once |
 | 3A every stock moves | 60–80 % of stocks over $50 get a new cent price per step, so 50 % rows per tick really carries about half the rows | 4.6 % of a core instead of 1.6 %. Old clients (rows per tick 100) see nearly every visible row change per batch at 10 ticks/s, against about 35 % before; the web's default of 20 % brings back the old look. B would break the v1 rule that a quote is a change; C makes the control do nothing visible |
@@ -73,6 +73,13 @@ additions at most), and nothing on the socket beyond one small message a second.
 - Sizes, gzip times and simulator CPU: the tables above (design of `live-controls`, Context).
 - 0013's measurement (2026-12-17): 5,000 stocks 386,050 bytes, 31,971 gzipped at level 9;
   level 6 gives 33 KB in 2.5 ms, so level 9 is not worth its time on the first request.
-- To be measured in the change's run: gzip sizes of `count=151|1000|5000|20000` from the built
-  server, its CPU at 20,000 (target under 15 % of a core, raised from 10 % at the run report after a run at 1.00 s), and the perf spec at 20,000 stocks,
-  60 ticks/s, 50 % rows per tick (p95 frame work under 8 ms, no long frame over 50 ms).
+- Measured in the change's run (2026-12-18, built server and production web build):
+  - gzip from the built server: `count=151` 2,288 B, `1000` 7,980 B, `5000` 33,245 B, `20000`
+    126,760 B (plain 1,548,110 B).
+  - CPU at 20,000 stocks with no client, whole process from `ps` over 10 s: 0.67 to 1.45 s
+    before the hot loop was optimized (the 4.6 % above measured only `step()`), 0.83 to 1.07 s
+    after, and 1.13 to 1.15 s in three idle runs at the end. The target was 10 % of a core; the
+    user raised it to 15 % at the run report after a run at exactly 1.00 s.
+  - Perf spec at 20,000 stocks, 60 ticks/s, 50 % rows per tick: p95 frame work 4.6 ms, max
+    6.0 ms, no long animation frame, 59 messages a second; switching 151 to 20,000 under load
+    gave no long frame.
