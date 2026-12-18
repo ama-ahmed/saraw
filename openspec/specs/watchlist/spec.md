@@ -339,6 +339,14 @@ count, and SHALL stay saved, so that it shows again when the list holds it.
 - **WHEN** the list fetched from the server holds it
 - **THEN** it is shown in the Watchlist view and counted
 
+#### Scenario: Outside the chosen stock count
+- **GIVEN** the watchlist holds `AAPL` and the generated stock that is 5,000th in the universe
+- **WHEN** the user opens `/?view=watchlist&stocks=1000`
+- **THEN** the only row is `AAPL` and the "Watchlist" option shows `1`
+- **AND** the stored `symbols` still hold both
+- **WHEN** the user picks `5,000` in "Stocks"
+- **THEN** both rows are shown and the "Watchlist" option shows `2`
+
 ### Requirement: Watchlist layout and accessibility
 On a phone the stars and both view options SHALL take taps over an area at least 40 px high,
 and the Watchlist view SHALL keep the list's fixed row heights without sideways scrolling.
