@@ -271,10 +271,11 @@ describe('Sort', () => {
     expect(header('Sector').getAttribute('aria-sort')).toBe('descending');
   });
 
-  it('price columns are not buttons', async () => {
+  it('price columns are buttons, and none has aria-sort', async () => {
     await open();
     for (const name of ['Price', 'Change', 'Change %']) {
-      expect(header(name).querySelector('button')).toBeNull();
+      expect(header(name).querySelector('button')).not.toBeNull();
+      expect(header(name).getAttribute('aria-sort')).toBeNull();
     }
   });
 
@@ -287,6 +288,12 @@ describe('Sort', () => {
       'Symbol, Z to A',
       'Sector, A to Z',
       'Sector, Z to A',
+      'Price, high to low',
+      'Price, low to high',
+      'Change, high to low',
+      'Change, low to high',
+      'Change %, high to low',
+      'Change %, low to high',
     ]);
     act(() => {
       select.value = 'symbol-desc';
@@ -312,7 +319,15 @@ describe('Updates per second control', () => {
     click(option('60'));
     await Promise.resolve();
     expect(configs().slice(before)).toEqual([
-      { type: 'config', tickRate: 60, paused: false, rowsPerTick: 20, breadth: 151 },
+      {
+        type: 'config',
+        tickRate: 60,
+        paused: false,
+        rowsPerTick: 20,
+        breadth: 151,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
     expect(pressed().map((b) => b.textContent)).toEqual(['60']);
 

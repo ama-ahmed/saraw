@@ -6,13 +6,18 @@ import { EmptyWatchlist, ListSkeleton, LoadError, NoMatch, NoStocks } from '@/li
 import {
   buildIndex,
   DEFAULT_SORT,
+  firstDirection,
+  isRankKey,
   normalizeQuery,
+  rankedOrder,
   type Sort,
   type SortKey,
-  selectStocks,
+  type StockIndex,
+  selectInOrder,
+  staticOrder,
 } from '@/list/order.ts';
 import { StockList } from '@/list/StockList.tsx';
-import { useMarket } from '@/market/market.tsx';
+import { useMarket, useRank } from '@/market/market.tsx';
 import { getCurrentKey, savedEntry, setViewProvider } from '@/routing/entries.ts';
 import { pageTitle } from '@/routing/titles.ts';
 import { DEFAULT_STOCK_COUNT, readStocks, type StockCount } from '@/stocks/stockCount.ts';
@@ -50,10 +55,18 @@ interface MarketsView {
   sort: Sort;
 }
 
+const SORT_KEYS: readonly unknown[] = ['symbol', 'sector', 'price', 'change', 'changePercent'];
+
 function isSort(value: unknown): value is Sort {
   if (!value || typeof value !== 'object') return false;
   const { key, direction } = value as Partial<Sort>;
-  return (key === 'symbol' || key === 'sector') && (direction === 'asc' || direction === 'desc');
+  return SORT_KEYS.includes(key) && (direction === 'asc' || direction === 'desc');
+}
+
+/** The order the rows were last built in, for the list it belongs to. */
+interface HeldOrder {
+  index: StockIndex;
+  order: readonly number[];
 }
 
 /** What this entry had when the user left it (Back and Forward), or nothing for a new visit. */
@@ -103,11 +116,30 @@ export function Markets() {
       inWatchlist && stocks.data ? stocks.data.filter((s) => savedSet.has(s.symbol)).length : 0,
     [inWatchlist, stocks.data, savedSet],
   );
+  // A sort by a live value follows the server's `rank` (an order of symbols, about once a
+  // second, never a price). Until one for this key and list size arrives (and while paused or
+  // offline, when none comes) the rows keep the order they had.
+  const rank = useRank();
+  const rankKey = isRankKey(sort.key) ? sort.key : null;
+  const ranked = useMemo(() => {
+    if (!index || rankKey === null || rank?.by !== rankKey || rank.count !== stockCount) {
+      return null;
+    }
+    return rankedOrder(index, rank.symbols, sort.direction);
+  }, [index, rank, rankKey, stockCount, sort.direction]);
+  const wanted = index ? (staticOrder(index, sort) ?? ranked) : null;
+  const [lastOrder, setLastOrder] = useState<HeldOrder | null>(null);
+  if (index && wanted && (lastOrder?.order !== wanted || lastOrder.index !== index)) {
+    setLastOrder({ index, order: wanted }); // remembered for the next sort that has no order yet
+  }
+  const order = index
+    ? (wanted ?? (lastOrder?.index === index ? lastOrder.order : index.orders.symbolAsc))
+    : null;
   const rows = useMemo(() => {
-    if (!index) return NO_ROWS;
-    const found = selectStocks(index, sort, deferredSearch);
+    if (!index || !order) return NO_ROWS;
+    const found = selectInOrder(index, order, deferredSearch);
     return inWatchlist ? found.filter((s) => savedSet.has(s.symbol)) : found;
-  }, [index, sort, deferredSearch, inWatchlist, savedSet]);
+  }, [index, order, deferredSearch, inWatchlist, savedSet]);
   const symbols = useMemo(() => rows.map((stock) => stock.symbol), [rows]);
 
   // Back and Forward: scroll to where the list was left, once its rows exist.
@@ -148,16 +180,26 @@ export function Markets() {
   // The list is as long as the stock count says; the server counts breadth over the same stocks.
   // A stock's page needs no breadth and must never be frozen, so leaving Markets turns it off
   // and resumes.
-  const { setBreadth, setPaused } = useMarket();
+  const { setBreadth, setPaused, setRankBy, setRankCount } = useMarket();
   useEffect(() => {
     setBreadth(stockCount);
   }, [stockCount, setBreadth]);
+  // The server ranks the same stocks while a live-value sort is on, and nothing otherwise.
+  useEffect(() => {
+    if (rankKey === null) {
+      setRankCount(0);
+      return;
+    }
+    setRankBy(rankKey);
+    setRankCount(stockCount);
+  }, [rankKey, stockCount, setRankBy, setRankCount]);
   useEffect(
     () => () => {
       setBreadth(0);
+      setRankCount(0);
       setPaused(false);
     },
-    [setBreadth, setPaused],
+    [setBreadth, setRankCount, setPaused],
   );
 
   // An unusable `view` or `stocks` is removed from the address (replacing the entry).
@@ -217,7 +259,7 @@ export function Markets() {
     setSort((current) =>
       current.key === key
         ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
-        : { key, direction: 'asc' },
+        : { key, direction: firstDirection(key) },
     );
 
   const clearSearch = () => {

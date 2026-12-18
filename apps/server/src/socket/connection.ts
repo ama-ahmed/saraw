@@ -4,6 +4,7 @@ import {
   LIMITS,
   PROTOCOL_VERSION,
   parseClientFrame,
+  type RankBy,
   type ServerMessage,
 } from '../protocol/index.ts';
 
@@ -31,7 +32,7 @@ export interface ConnectionOptions {
 
 /**
  * State of one client connection: its subscriptions (symbol index to the version last sent),
- * tick rate, pause, rows per tick, breadth size, sequence number and timers. Nothing here outlives `dispose()`.
+ * tick rate, pause, rows per tick, breadth size, rank settings, sequence number and timers. Nothing here outlives `dispose()`.
  */
 export class Connection {
   private readonly subscriptions = new Map<number, number>();
@@ -39,6 +40,8 @@ export class Connection {
   private paused = false;
   private rowsPerTick: number = LIMITS.defaultRowsPerTick;
   private breadth = 0;
+  private rankBy: RankBy = 'price';
+  private rankCount = 0;
   private seq = 0;
   /** Reused by every sampled batch, so a batch allocates no array of its own. */
   private readonly scratch: number[] = [];
@@ -46,6 +49,7 @@ export class Connection {
   private flushTimer: ReturnType<typeof setInterval> | undefined;
   private liveTimer: ReturnType<typeof setInterval> | undefined;
   private breadthTimer: ReturnType<typeof setInterval> | undefined;
+  private rankTimer: ReturnType<typeof setInterval> | undefined;
   private disposed = false;
   private readonly now: () => number;
   private readonly threshold: number;
@@ -81,11 +85,20 @@ export class Connection {
     return this.breadth;
   }
 
+  get currentRankBy(): RankBy {
+    return this.rankBy;
+  }
+
+  get currentRankCount(): number {
+    return this.rankCount;
+  }
+
   get hasTimers(): boolean {
     return (
       this.flushTimer !== undefined ||
       this.liveTimer !== undefined ||
-      this.breadthTimer !== undefined
+      this.breadthTimer !== undefined ||
+      this.rankTimer !== undefined
     );
   }
 
@@ -144,6 +157,7 @@ export class Connection {
     if (this.flushTimer) clearInterval(this.flushTimer);
     if (this.liveTimer) clearInterval(this.liveTimer);
     this.stopBreadth();
+    this.stopRank();
     this.flushTimer = undefined;
     this.liveTimer = undefined;
     this.subscriptions.clear();
@@ -153,16 +167,49 @@ export class Connection {
   private applyConfig(message: ConfigMessage): void {
     const wasPaused = this.paused;
     const wasBreadth = this.breadth;
+    const wasRankBy = this.rankBy;
+    const wasRankCount = this.rankCount;
     const tickRateChanged = message.tickRate !== this.tickRate;
     this.tickRate = message.tickRate;
     this.paused = message.paused ?? this.paused;
     this.rowsPerTick = message.rowsPerTick ?? this.rowsPerTick;
     this.breadth = message.breadth ?? this.breadth;
+    this.rankBy = message.rankBy ?? this.rankBy;
+    this.rankCount = message.rankCount ?? this.rankCount;
     // The same rate leaves the batch schedule where it is.
     if (tickRateChanged) this.restartFlushTimer();
     // A new size or a resume restarts the schedule; the same values leave it running.
     if (this.breadth === 0 || this.paused) this.stopBreadth();
     else if (this.breadth !== wasBreadth || wasPaused) this.startBreadth();
+    // Rank: the same rule, restarted when the field or the size changes.
+    if (this.rankCount === 0 || this.paused) this.stopRank();
+    else if (this.rankBy !== wasRankBy || this.rankCount !== wasRankCount || wasPaused) {
+      this.startRank();
+    }
+  }
+
+  private startRank(): void {
+    this.stopRank();
+    this.sendRank();
+    this.rankTimer = setInterval(() => this.sendRank(), LIMITS.rankIntervalMs);
+  }
+
+  private stopRank(): void {
+    if (this.rankTimer) clearInterval(this.rankTimer);
+    this.rankTimer = undefined;
+  }
+
+  private sendRank(): void {
+    if (this.paused || this.rankCount === 0 || this.socket.readyState !== OPEN) return;
+    // Slow client: skip it, the next one carries the order of its own moment.
+    if (this.socket.bufferedAmount > this.threshold) return;
+    this.send({
+      type: 'rank',
+      by: this.rankBy,
+      count: this.rankCount,
+      symbols: this.options.simulator.rank(this.rankBy, this.rankCount),
+      ts: this.now(),
+    });
   }
 
   private startBreadth(): void {

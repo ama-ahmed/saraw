@@ -244,3 +244,89 @@ describe('breadth', () => {
     }
   });
 });
+
+describe('rank', () => {
+  const stock = (symbol: string, referencePrice: number): Stock => ({
+    symbol,
+    name: symbol,
+    sector: 'X',
+    referencePrice,
+  });
+  // Plain JS string order (UTF-16 code units), as the contract says.
+  const bySymbol = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+  it.each(['price', 'change', 'changePercent'] as const)(
+    'orders the first n stocks by the %s a quote carries, ties in symbol order',
+    (by) => {
+      const sim = new Simulator(buildUniverse(UNIVERSE_SIZE), { random: seeded(31) });
+      for (let i = 0; i < 300; i++) sim.step();
+      for (const n of [1, 151, 1000, 20_000]) {
+        const symbols = sim.rank(by, n);
+        expect(symbols).toHaveLength(n);
+        const expected = Array.from({ length: n }, (_, i) => sim.quote(i))
+          .sort((a, b) => a[by] - b[by] || bySymbol(a.symbol, b.symbol))
+          .map((q) => q.symbol);
+        expect(symbols).toEqual(expected);
+      }
+    },
+  );
+
+  it('orders by price, change and change % differently when they differ', () => {
+    const sim = new Simulator([stock('BIG', 1000), stock('MID', 100), stock('SML', 10)], {
+      random: () => 0, // every move is down by the same share
+    });
+    for (let i = 0; i < 300; i++) sim.step();
+    expect(sim.rank('price', 3)).toEqual(['SML', 'MID', 'BIG']);
+    // The largest stock lost the most cents.
+    expect(sim.rank('change', 3)).toEqual(['BIG', 'MID', 'SML']);
+    const percents = [0, 1, 2].map((i) => sim.quote(i).changePercent);
+    expect(Math.max(...percents)).toBeLessThan(0);
+  });
+
+  it('breaks ties by symbol in UTF-16 code unit order', () => {
+    const sim = new Simulator(
+      ['ZA', 'Z', 'BRK.B', 'BRK.A', 'B', 'A'].map((s) => stock(s, 10)),
+      { random: seeded(1) },
+    );
+    for (const by of ['price', 'change', 'changePercent'] as const) {
+      expect(sim.rank(by, 6)).toEqual(['A', 'B', 'BRK.A', 'BRK.B', 'Z', 'ZA']);
+    }
+    // Only the first n stocks of the universe, still in symbol order.
+    expect(sim.rank('price', 3)).toEqual(['BRK.B', 'Z', 'ZA']);
+  });
+
+  it('puts equal cents together even when the unrounded prices differ', () => {
+    const sim = new Simulator([stock('B', 10), stock('A', 10.004), stock('C', 9.99)]);
+    expect(sim.rank('price', 3)).toEqual(['C', 'A', 'B']);
+  });
+
+  it('covers what exists when n is above the universe, and nothing at 0', () => {
+    const sim = new Simulator(buildUniverse(150), { random: seeded(2) });
+    expect(sim.rank('price', 20_000)).toHaveLength(150);
+    expect(new Set(sim.rank('price', 20_000)).size).toBe(150);
+    expect(sim.rank('price', 0)).toEqual([]);
+  });
+
+  it('sorts once per (by, n) and step: later calls in the same step share the result', () => {
+    const sim = new Simulator(buildUniverse(1000), { random: seeded(3) });
+    const sort = vi.spyOn(Array.prototype, 'sort');
+    const first = sim.rank('price', 500);
+    const sortsForOne = sort.mock.calls.length;
+    expect(sortsForOne).toBeGreaterThan(0);
+    expect(sim.rank('price', 500)).toBe(first);
+    expect(sort.mock.calls.length).toBe(sortsForOne);
+    // Another key or size is its own order.
+    expect(sim.rank('change', 500)).not.toBe(first);
+    expect(sim.rank('price', 400)).not.toBe(first);
+    sort.mockRestore();
+  });
+
+  it('takes a new order after the next step', () => {
+    const sim = new Simulator(buildUniverse(1000), { random: seeded(4) });
+    const first = sim.rank('changePercent', 1000);
+    sim.step();
+    const second = sim.rank('changePercent', 1000);
+    expect(second).not.toBe(first);
+    expect(sim.rank('changePercent', 1000)).toBe(second);
+  });
+});

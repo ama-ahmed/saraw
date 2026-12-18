@@ -21,6 +21,7 @@ describe('contract examples', () => {
       'heartbeat.json',
       'hello.json',
       'quotes.json',
+      'rank.json',
       'snapshot.json',
     ]);
   });
@@ -100,6 +101,48 @@ describe('validation at the boundary', () => {
     );
     expect(message).toEqual({ type: 'snapshot', quotes: [] });
     expect(stats.invalidQuotes).toBe(2);
+  });
+});
+
+describe('rank', () => {
+  const rank = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      type: 'rank',
+      by: 'price',
+      count: 3,
+      symbols: ['F', 'T', 'AAPL'],
+      ts: 1,
+      ...extra,
+    });
+
+  it('keeps the symbols in the order sent', () => {
+    const { run } = setup();
+    expect(run(rank())).toEqual({
+      type: 'rank',
+      by: 'price',
+      count: 3,
+      symbols: ['F', 'T', 'AAPL'],
+      ts: 1,
+    });
+  });
+
+  it('accepts each field the contract names', () => {
+    const { run } = setup();
+    for (const by of ['price', 'change', 'changePercent']) {
+      expect(run(rank({ by }))).toMatchObject({ by });
+    }
+  });
+
+  it('drops a rank with a bad symbol, field, count or length, and counts it', () => {
+    const { stats, run } = setup();
+    expect(run(rank({ symbols: ['F', 42, 'AAPL'] }))).toBeNull();
+    expect(run(rank({ symbols: ['F', 'T', 'aapl'] }))).toBeNull();
+    expect(run(rank({ by: 'volume' }))).toBeNull();
+    expect(run(rank({ count: 0, symbols: [] }))).toBeNull();
+    expect(run(rank({ count: 1.5 }))).toBeNull();
+    expect(run(rank({ count: 2 }))).toBeNull();
+    expect(run(rank({ ts: 'now' }))).toBeNull();
+    expect(stats.invalid).toBe(7);
   });
 });
 

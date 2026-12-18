@@ -238,7 +238,15 @@ describe('resubscribe after reconnect', () => {
     expect(FakeSocket.last.sent).toEqual([]); // nothing before hello
     FakeSocket.last.hello();
     expect(FakeSocket.last.sent).toEqual([
-      { type: 'config', tickRate: 30, paused: false, rowsPerTick: 100, breadth: 0 },
+      {
+        type: 'config',
+        tickRate: 30,
+        paused: false,
+        rowsPerTick: 100,
+        breadth: 0,
+        rankBy: 'price',
+        rankCount: 0,
+      },
       { type: 'subscribe', symbols: ['AAPL', 'MSFT'] },
     ]);
   });
@@ -299,7 +307,15 @@ describe('tick rate setting', () => {
     expect(socket.setTickRate(30)).toBe(true);
     await flush();
     expect(FakeSocket.last.sent).toEqual([
-      { type: 'config', tickRate: 30, paused: false, rowsPerTick: 100, breadth: 0 },
+      {
+        type: 'config',
+        tickRate: 30,
+        paused: false,
+        rowsPerTick: 100,
+        breadth: 0,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
   });
 
@@ -524,7 +540,15 @@ describe('stream settings', () => {
     expect(socket.setPaused(true)).toBe(true);
     await flush();
     expect(sentConfigs()).toEqual([
-      { type: 'config', tickRate: 10, paused: true, rowsPerTick: 100, breadth: 0 },
+      {
+        type: 'config',
+        tickRate: 10,
+        paused: true,
+        rowsPerTick: 100,
+        breadth: 0,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
   });
 
@@ -541,7 +565,15 @@ describe('stream settings', () => {
     socket.setPaused(false);
     await flush();
     expect(sentConfigs()).toEqual([
-      { type: 'config', tickRate: 10, paused: false, rowsPerTick: 100, breadth: 0 },
+      {
+        type: 'config',
+        tickRate: 10,
+        paused: false,
+        rowsPerTick: 100,
+        breadth: 0,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
   });
 
@@ -556,7 +588,15 @@ describe('stream settings', () => {
     expect(FakeSocket.last.sent).toEqual([]);
     FakeSocket.last.hello({ tickRate: 10 });
     expect(sentConfigs()).toEqual([
-      { type: 'config', tickRate: 10, paused: false, rowsPerTick: 5, breadth: 0 },
+      {
+        type: 'config',
+        tickRate: 10,
+        paused: false,
+        rowsPerTick: 5,
+        breadth: 0,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
   });
 
@@ -578,7 +618,15 @@ describe('stream settings', () => {
     await flush();
     FakeSocket.last.hello({ tickRate: 30 });
     expect(sentConfigs()).toEqual([
-      { type: 'config', tickRate: 30, paused: false, rowsPerTick: 20, breadth: 0 },
+      {
+        type: 'config',
+        tickRate: 30,
+        paused: false,
+        rowsPerTick: 20,
+        breadth: 0,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
   });
 
@@ -596,7 +644,15 @@ describe('stream settings', () => {
     vi.advanceTimersByTime(500);
     FakeSocket.last.hello();
     expect(FakeSocket.last.sent).toEqual([
-      { type: 'config', tickRate: 60, paused: true, rowsPerTick: 50, breadth: 5000 },
+      {
+        type: 'config',
+        tickRate: 60,
+        paused: true,
+        rowsPerTick: 50,
+        breadth: 5000,
+        rankBy: 'price',
+        rankCount: 0,
+      },
       { type: 'subscribe', symbols: ['AAPL'] },
     ]);
   });
@@ -614,7 +670,15 @@ describe('stream settings', () => {
     socket.start();
     FakeSocket.last.hello({ tickRate: 10 });
     expect(FakeSocket.last.sent).toEqual([
-      { type: 'config', tickRate: 10, paused: false, rowsPerTick: 20, breadth: 0 },
+      {
+        type: 'config',
+        tickRate: 10,
+        paused: false,
+        rowsPerTick: 20,
+        breadth: 0,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
     socket.dispose();
   });
@@ -696,5 +760,196 @@ describe('latest breadth', () => {
     socket.setBreadth(151);
     FakeSocket.last.receive(breadth({ count: 151, advancing: 100, declining: 40, unchanged: 11 }));
     expect(socket.getBreadth()?.count).toBe(151);
+  });
+});
+
+describe('rank settings', () => {
+  const sentConfigs = () => FakeSocket.last.sent.filter((m) => m.type === 'config');
+
+  it('starts with the server defaults: price, off', () => {
+    const { socket } = setup();
+    expect([socket.getRankBy(), socket.getRankCount()]).toEqual(['price', 0]);
+  });
+
+  it('turn ranking on while live: one config with the tick rate and both settings', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello({ tickRate: 10 });
+    expect(socket.setRankBy('change')).toBe(true);
+    expect(socket.setRankCount(1000)).toBe(true);
+    await flush();
+    expect(sentConfigs()).toEqual([
+      {
+        type: 'config',
+        tickRate: 10,
+        paused: false,
+        rowsPerTick: 100,
+        breadth: 0,
+        rankBy: 'change',
+        rankCount: 1000,
+      },
+    ]);
+  });
+
+  it('refuses values out of range without sending anything', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    for (const bad of [-1, 20_001, 1.5, Number.NaN]) expect(socket.setRankCount(bad)).toBe(false);
+    for (const bad of ['volume', 'Price', 1, null]) {
+      expect(socket.setRankBy(bad as unknown as 'price')).toBe(false);
+    }
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+    expect([socket.getRankBy(), socket.getRankCount()]).toEqual(['price', 0]);
+  });
+
+  it('accepts the ends of the range', async () => {
+    const { socket } = setup();
+    expect(socket.setRankCount(20_000)).toBe(true);
+    expect(socket.setRankCount(0)).toBe(true);
+  });
+
+  it('sends nothing when a setting is set to the value it has', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.setRankBy('price');
+    socket.setRankCount(0);
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+  });
+
+  it('after a reconnect: a config with the rank settings once hello arrives', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.setRankBy('price');
+    socket.setRankCount(151);
+    await flush();
+    FakeSocket.last.serverClose();
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.last.sent).toEqual([]);
+    FakeSocket.last.hello();
+    expect(sentConfigs()).toEqual([
+      {
+        type: 'config',
+        tickRate: 10,
+        paused: false,
+        rowsPerTick: 100,
+        breadth: 0,
+        rankBy: 'price',
+        rankCount: 151,
+      },
+    ]);
+  });
+
+  it('a field other than price alone is sent after hello too', () => {
+    const { socket } = setup();
+    socket.setRankBy('changePercent');
+    socket.start();
+    FakeSocket.last.hello();
+    expect(sentConfigs()).toEqual([expect.objectContaining({ rankBy: 'changePercent' })]);
+  });
+
+  it('notifies the settings readers when a rank setting changes', () => {
+    const { socket } = setup();
+    let notified = 0;
+    socket.subscribeSettings(() => notified++);
+    socket.setRankBy('change');
+    socket.setRankCount(151);
+    expect(notified).toBe(2);
+  });
+});
+
+describe('latest rank', () => {
+  const rank = (extra: Record<string, unknown> = {}) => ({
+    type: 'rank',
+    by: 'price',
+    count: 3,
+    symbols: ['F', 'T', 'AAPL'],
+    ts: 1_797_517_805_000,
+    ...extra,
+  });
+
+  async function live(by: 'price' | 'change' | 'changePercent' = 'price', count = 3) {
+    const ctx = setup();
+    ctx.socket.start();
+    FakeSocket.last.hello();
+    ctx.socket.setRankBy(by);
+    ctx.socket.setRankCount(count);
+    await flush();
+    return ctx;
+  }
+
+  it('rank arrives: the latest rank reads its symbols in order and readers are notified', async () => {
+    const { socket } = await live();
+    let notified = 0;
+    socket.subscribeRank(() => notified++);
+    FakeSocket.last.receive(rank());
+    expect(socket.getRank()?.symbols).toEqual(['F', 'T', 'AAPL']);
+    expect(notified).toBe(1);
+  });
+
+  it('does not touch the quotes', async () => {
+    const { socket, quotes } = await live();
+    FakeSocket.last.receive(rank());
+    expect(quotes).toEqual([]);
+    expect(socket.getRank()?.by).toBe('price');
+  });
+
+  it('invalid rank: dropped, counted, the latest rank unchanged, nobody notified', async () => {
+    const { socket, stats } = await live();
+    FakeSocket.last.receive(rank());
+    let notified = 0;
+    socket.subscribeRank(() => notified++);
+    FakeSocket.last.receive(rank({ symbols: ['F', 42, 'AAPL'] }));
+    expect(stats.invalid).toBe(1);
+    expect(socket.getRank()?.symbols).toEqual(['F', 'T', 'AAPL']);
+    expect(notified).toBe(0);
+  });
+
+  it('late rank for another key: ignored, nobody notified', async () => {
+    const { socket } = await live();
+    socket.setRankBy('change');
+    let notified = 0;
+    socket.subscribeRank(() => notified++);
+    FakeSocket.last.receive(rank());
+    expect(socket.getRank()).toBeNull();
+    expect(notified).toBe(0);
+    FakeSocket.last.receive(rank({ by: 'change', symbols: ['AAPL', 'T', 'F'] }));
+    expect(socket.getRank()?.symbols).toEqual(['AAPL', 'T', 'F']);
+    expect(notified).toBe(1);
+  });
+
+  it('ignores a rank whose count is not the one last asked for', async () => {
+    const { socket } = await live();
+    socket.setRankCount(2);
+    FakeSocket.last.receive(rank());
+    expect(socket.getRank()).toBeNull();
+    FakeSocket.last.receive(rank({ count: 2, symbols: ['T', 'F'] }));
+    expect(socket.getRank()?.count).toBe(2);
+  });
+
+  it('is kept across a disconnect', async () => {
+    const { socket } = await live();
+    FakeSocket.last.receive(rank());
+    FakeSocket.last.serverClose();
+    vi.advanceTimersByTime(500);
+    FakeSocket.last.hello();
+    expect(socket.getRank()?.symbols).toEqual(['F', 'T', 'AAPL']);
+  });
+
+  it('is cleared at 0, and a late one is ignored without notifying anyone', async () => {
+    const { socket } = await live();
+    FakeSocket.last.receive(rank());
+    let notified = 0;
+    socket.subscribeRank(() => notified++);
+    socket.setRankCount(0);
+    expect(socket.getRank()).toBeNull();
+    expect(notified).toBe(1);
+    FakeSocket.last.receive(rank());
+    expect(socket.getRank()).toBeNull();
+    expect(notified).toBe(1);
   });
 });

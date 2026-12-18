@@ -14,7 +14,7 @@ const example = (name: string): Record<string, unknown> =>
 const INTEGER_FIELDS: Record<string, readonly string[]> = {
   subscribe: [],
   unsubscribe: [],
-  config: ['tickRate', 'rowsPerTick', 'breadth'],
+  config: ['tickRate', 'rowsPerTick', 'breadth', 'rankCount'],
 };
 
 function kind(value: unknown, integer = false): string {
@@ -76,6 +76,8 @@ async function capture() {
   await Promise.resolve();
   socket.setTickRate(30);
   socket.setBreadth(1000);
+  socket.setRankBy('changePercent');
+  socket.setRankCount(151);
   await Promise.resolve();
   const byType = (type: string) => fake.sent.findLast((m) => m.type === type);
   return {
@@ -90,12 +92,13 @@ beforeEach(() => {
 });
 
 describe('what MarketSocket really sends matches docs/api/examples/socket/client', () => {
-  // The web app always sends all four settings, so its `config` is compared with
-  // config-stream.json; config.json (tick rate only) is what clients sent before them.
+  // The web app always sends all six settings, so its `config` is compared with
+  // config-rank.json; config.json (tick rate only) and config-stream.json (no rank settings)
+  // are what clients sent before them.
   const EXAMPLE_FILE = {
     subscribe: 'subscribe',
     unsubscribe: 'unsubscribe',
-    config: 'config-stream',
+    config: 'config-rank',
   };
   for (const name of ['subscribe', 'unsubscribe', 'config'] as const) {
     it(`${name} has the same fields and types as ${EXAMPLE_FILE[name]}.json`, async () => {
@@ -111,11 +114,25 @@ describe('what MarketSocket really sends matches docs/api/examples/socket/client
     for (const key of Object.keys(example('config'))) expect(sent).toHaveProperty(key);
   });
 
+  it('config carries every field of config-stream.json too, with the same types', async () => {
+    const sent = (await capture()).config;
+    if (!sent) throw new Error('no config frame was sent');
+    const stream = example('config-stream');
+    const problems = shapeProblems(sent, stream).filter((p) => !p.startsWith('unexpected'));
+    expect(problems).toEqual([]);
+  });
+
   it('carries the expected values for the driven calls', async () => {
     const sent = await capture();
     expect(sent.subscribe?.symbols).toEqual(['AAPL', 'MSFT']);
     expect(sent.unsubscribe?.symbols).toEqual(['MSFT']);
-    expect(sent.config).toMatchObject({ tickRate: 30, breadth: 1000, paused: false });
+    expect(sent.config).toMatchObject({
+      tickRate: 30,
+      breadth: 1000,
+      paused: false,
+      rankBy: 'changePercent',
+      rankCount: 151,
+    });
   });
 });
 
@@ -125,7 +142,7 @@ describe('the shape check fails for a changed copy of an example', () => {
     it(`${name}: renamed field`, async () => {
       const sent = (await capture())[name];
       if (!sent) throw new Error(`no ${name} frame was sent`);
-      const copy = structuredClone(example(name === 'config' ? 'config-stream' : name));
+      const copy = structuredClone(example(name === 'config' ? 'config-rank' : name));
       copy[`${field}Renamed`] = copy[field];
       delete copy[field];
       const problems = shapeProblems(sent, copy);
@@ -135,7 +152,7 @@ describe('the shape check fails for a changed copy of an example', () => {
     it(`${name}: retyped field`, async () => {
       const sent = (await capture())[name];
       if (!sent) throw new Error(`no ${name} frame was sent`);
-      const copy = structuredClone(example(name === 'config' ? 'config-stream' : name));
+      const copy = structuredClone(example(name === 'config' ? 'config-rank' : name));
       copy[field] = name === 'config' ? '30' : 'AAPL';
       expect(shapeProblems(sent, copy)).not.toEqual([]);
     });
@@ -146,7 +163,7 @@ describe('integers and numbers are told apart by the documented type', () => {
   it('a documented integer field holding 1.5 in a scratch copy fails the check', async () => {
     const sent = (await capture()).config;
     if (!sent) throw new Error('no config frame was sent');
-    const copy = { ...example('config-stream'), tickRate: 1.5 };
+    const copy = { ...example('config-rank'), tickRate: 1.5 };
     expect(shapeProblems(sent, copy)).toEqual(['field "tickRate" is integer, expected float']);
   });
 

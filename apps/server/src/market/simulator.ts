@@ -1,4 +1,4 @@
-import type { Quote } from '../protocol/index.ts';
+import type { Quote, RankBy } from '../protocol/index.ts';
 import type { Stock } from './universe.ts';
 
 export const PRICE_FLOOR = 0.01;
@@ -28,6 +28,9 @@ export interface SimulatorOptions {
 }
 
 const toCents = (price: number) => Math.round(price * 100);
+/** A quote's `changePercent`: the change against the reference, rounded to two decimals. */
+const percentOf = (diffCents: number, refCents: number) =>
+  Math.round((diffCents / refCents) * 10_000) / 100;
 
 /** Fast seeded PRNG (mulberry32): one 32-bit state, no allocation. Returns [0, 1). */
 export function mulberry32(seed: number): () => number {
@@ -61,6 +64,10 @@ export class Simulator {
   private readonly stepMs: number;
   private readonly moveShare: number;
   private timer: ReturnType<typeof setInterval> | undefined;
+  /** Every stock's index in symbol order (UTF-16 code units), built on the first rank. */
+  private symbolOrder: Int32Array | undefined;
+  /** Ranks taken since the last step, by `${by}:${n}`: every connection asking shares one sort. */
+  private readonly ranks = new Map<string, readonly string[]>();
 
   constructor(stocks: readonly Stock[], options: SimulatorOptions = {}) {
     this.stocks = stocks;
@@ -110,13 +117,50 @@ export class Simulator {
       symbol: stock.symbol,
       price: cents / 100,
       change: diff / 100,
-      changePercent: Math.round((diff / ref) * 10_000) / 100,
+      changePercent: percentOf(diff, ref),
       ts: this.times[index] ?? 0,
     };
   }
 
+  /**
+   * The symbols of the first `n` stocks in ascending order of the value a quote would carry
+   * (`price` and `change` in cents, `changePercent` rounded as in `quote`), ties in symbol
+   * order. Taken once per `(by, n)` and step: later calls in the same step get the same array.
+   */
+  rank(by: RankBy, n: number): readonly string[] {
+    const end = Math.max(0, Math.min(n, this.count));
+    const key = `${by}:${end}`;
+    const cached = this.ranks.get(key);
+    if (cached) return cached;
+    const values = new Float64Array(end);
+    for (let i = 0; i < end; i++) {
+      const cents = this.cents[i] as number;
+      const ref = this.refCents[i] as number;
+      values[i] =
+        by === 'price' ? cents : by === 'change' ? cents - ref : percentOf(cents - ref, ref);
+    }
+    // Start from symbol order: the sort is stable, so equal values stay in symbol order.
+    const indices: number[] = [];
+    for (const i of this.bySymbol()) if (i < end) indices.push(i);
+    indices.sort((a, b) => (values[a] as number) - (values[b] as number));
+    const symbols = indices.map((i) => (this.stocks[i] as Stock).symbol);
+    this.ranks.set(key, symbols);
+    return symbols;
+  }
+
+  private bySymbol(): Int32Array {
+    if (!this.symbolOrder) {
+      const order = Array.from({ length: this.count }, (_, i) => i);
+      const symbol = (i: number) => (this.stocks[i] as Stock).symbol;
+      order.sort((a, b) => (symbol(a) < symbol(b) ? -1 : symbol(a) > symbol(b) ? 1 : 0));
+      this.symbolOrder = Int32Array.from(order);
+    }
+    return this.symbolOrder;
+  }
+
   /** One step: every stock moves by a small relative amount. */
   step(): void {
+    this.ranks.clear();
     const now = this.now();
     const { count, raw, refs, cents: centsArr, versions, times, random, moveShare } = this;
     const partial = moveShare < 1;

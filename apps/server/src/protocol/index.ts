@@ -15,6 +15,8 @@ export const LIMITS = {
   defaultRowsPerTick: 100,
   maxBreadth: 20_000,
   breadthIntervalMs: 1_000,
+  maxRankCount: 20_000,
+  rankIntervalMs: 1_000,
   heartbeatMs: 5_000,
   maxSymbolsPerMessage: 1_000,
   maxSymbolsPerConnection: 1_000,
@@ -35,6 +37,9 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
+export const RANK_BY = ['price', 'change', 'changePercent'] as const;
+export type RankBy = (typeof RANK_BY)[number];
+
 const SymbolText = z.string().regex(SYMBOL_PATTERN);
 const Symbols = z.array(SymbolText).min(1).max(LIMITS.maxSymbolsPerMessage);
 
@@ -48,6 +53,8 @@ export const ConfigMessage = z.object({
   paused: z.boolean().optional(),
   rowsPerTick: z.number().int().min(LIMITS.minRowsPerTick).max(LIMITS.maxRowsPerTick).optional(),
   breadth: z.number().int().min(0).max(LIMITS.maxBreadth).optional(),
+  rankBy: z.enum(RANK_BY).optional(),
+  rankCount: z.number().int().min(0).max(LIMITS.maxRankCount).optional(),
 });
 
 export const ClientMessage = z.discriminatedUnion('type', [
@@ -72,6 +79,17 @@ export const BreadthMessage = z.object({
   ts: z.number().int(),
 });
 
+/** The `rank` message (docs/api/socket.md). The server builds it; tests parse it with this. */
+export const RankMessage = z
+  .object({
+    type: z.literal('rank'),
+    by: z.enum(RANK_BY),
+    count: z.number().int().min(1).max(LIMITS.maxRankCount),
+    symbols: z.array(SymbolText),
+    ts: z.number().int(),
+  })
+  .refine((m) => m.symbols.length === m.count, { message: 'symbols.length must equal count' });
+
 export interface Quote {
   symbol: string;
   price: number;
@@ -93,6 +111,7 @@ export type ServerMessage =
       unchanged: number;
       ts: number;
     }
+  | { type: 'rank'; by: RankBy; count: number; symbols: readonly string[]; ts: number }
   | { type: 'error'; code: ErrorCode; message: string; symbols?: string[] };
 
 export type ParsedClientMessage =

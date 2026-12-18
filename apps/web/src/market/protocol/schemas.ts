@@ -13,6 +13,11 @@ export const MIN_ROWS_PER_TICK = 1;
 export const MAX_ROWS_PER_TICK = 100;
 /** The server's universe: the most stocks `breadth` can count (docs/api/socket.md). */
 export const MAX_BREADTH = 20_000;
+/** The most stocks a `rank` can order: the server's universe (docs/api/socket.md). */
+export const MAX_RANK_COUNT = 20_000;
+/** The quote fields a `rank` can order the stocks by. */
+export const RANK_FIELDS = ['price', 'change', 'changePercent'] as const;
+export type RankBy = (typeof RANK_FIELDS)[number];
 export const CONNECT_TIMEOUT_MS = 10_000;
 export const DEAD_AFTER_HEARTBEATS = 2.5;
 
@@ -72,8 +77,29 @@ export const BreadthMessage = z.object({
 });
 export type BreadthMessage = z.infer<typeof BreadthMessage>;
 
+/** The first `count` stocks in ascending order of `by` (ties in symbol order). */
+export const RankMessage = z
+  .object({
+    type: z.literal('rank'),
+    by: z.enum(RANK_FIELDS),
+    count: z.number().int().min(1).max(MAX_RANK_COUNT),
+    symbols: z.array(z.string().regex(SYMBOL_PATTERN)),
+    ts: z.number().int(),
+  })
+  .refine((message) => message.symbols.length === message.count, {
+    message: 'symbols must hold `count` entries',
+    path: ['symbols'],
+  });
+export type RankMessage = z.infer<typeof RankMessage>;
+
 export type ServerMessage =
-  HelloMessage | SnapshotMessage | QuotesMessage | HeartbeatMessage | ErrorMessage | BreadthMessage;
+  | HelloMessage
+  | SnapshotMessage
+  | QuotesMessage
+  | HeartbeatMessage
+  | ErrorMessage
+  | BreadthMessage
+  | RankMessage;
 
 // Client messages the web app sends (built in code, so types only).
 export type ClientMessage =
@@ -86,6 +112,8 @@ export type ClientMessage =
       paused?: boolean;
       rowsPerTick?: number;
       breadth?: number;
+      rankBy?: RankBy;
+      rankCount?: number;
     };
 
 // REST: docs/api/rest.md

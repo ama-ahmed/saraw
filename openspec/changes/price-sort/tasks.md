@@ -19,10 +19,10 @@ contract wins.
 
 ## 2. Backend
 
-- [ ] 2.1 `Simulator.rank(by, n)`: the first n symbols in ascending order of the quote value,
+- [x] 2.1 `Simulator.rank(by, n)`: the first n symbols in ascending order of the quote value,
   ties in symbol order; memoized per `(by, n)` until the next step. Verify: unit tests for order,
   ties, each key, and that two calls in one step sort once.
-- [ ] 2.2 Connection: parse `rankBy`/`rankCount` with the other `config` fields; a rank timer
+- [x] 2.2 Connection: parse `rankBy`/`rankCount` with the other `config` fields; a rank timer
   like breadth's (first within 1 s, then every 1,000 ms, restarted when `rankBy` or `rankCount`
   changes, stopped at 0 or while paused, slow clients skipped, released on `dispose`). Verify:
   tests for every scenario of `price-stream` "Rank of the stocks"; the example lists in
@@ -30,11 +30,11 @@ contract wins.
 
 ## 3. Frontend
 
-- [ ] 3.1 Market client: `rankBy`/`rankCount` in the stream settings, the `rank` schema, a
+- [x] 3.1 Market client: `rankBy`/`rankCount` in the stream settings, the `rank` schema, a
   latest-rank store read with `useSyncExternalStore`, late or other-key ranks ignored. Verify:
   tests for every scenario of `live-quotes` "Rank settings" and "Latest rank"; the example
   tests decode `rank.json` and accept `config-rank.json`.
-- [ ] 3.2 Sort keys `price`, `change`, `changePercent`: header buttons (numeric first press high
+- [x] 3.2 Sort keys `price`, `change`, `changePercent`: header buttons (numeric first press high
   to low), phone select options, `isSort` for the kept view, rows built from the latest rank
   (filtered by search and watchlist, reversed for high to low, unranked stocks after in symbol
   order, previous order kept until a rank arrives), `rankCount` set to the list size for a price

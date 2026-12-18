@@ -21,7 +21,7 @@ function renameField(target: Json, from: string): Json {
 }
 
 describe('example checks fail when an example and the code disagree', () => {
-  for (const name of ['hello', 'heartbeat', 'error']) {
+  for (const name of ['hello', 'heartbeat', 'error', 'breadth', 'rank']) {
     it(`${name}: a renamed or retyped field is rejected`, () => {
       const original = load(name);
       expect(run(original).result).toEqual(original); // baseline: unchanged copy passes

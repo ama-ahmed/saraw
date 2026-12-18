@@ -5,6 +5,7 @@ import {
   HeartbeatMessage,
   HelloMessage,
   Quote,
+  RankMessage,
   type ServerMessage,
 } from './schemas.ts';
 
@@ -93,6 +94,10 @@ export function decode(
     case 'breadth': {
       const r = BreadthMessage.safeParse(json);
       return r.success ? r.data : drop('invalid breadth', json);
+    }
+    case 'rank': {
+      const r = RankMessage.safeParse(json);
+      return r.success ? r.data : drop('invalid rank', json);
     }
     case 'snapshot': {
       const r = SnapshotEnvelope.safeParse(json);

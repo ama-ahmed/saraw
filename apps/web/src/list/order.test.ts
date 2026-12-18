@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { buildIndex, DEFAULT_SORT, selectStocks } from './order.ts';
+import {
+  buildIndex,
+  DEFAULT_SORT,
+  firstDirection,
+  isRankKey,
+  rankedOrder,
+  selectInOrder,
+  selectStocks,
+  staticOrder,
+} from './order.ts';
 
 const stock = (symbol: string, name: string, sector: string) => ({ symbol, name, sector });
 const stocks = [
@@ -73,5 +82,40 @@ describe('Sort', () => {
 
   it('applies the search inside the order', () => {
     expect(symbols({ key: 'sector', direction: 'asc' }, 'corporation')).toEqual(['XOM', 'MSFT']);
+  });
+});
+
+describe('Sort by a live value', () => {
+  const ranked = (symbols: string[], direction: 'asc' | 'desc', query = '') =>
+    selectInOrder(index, rankedOrder(index, symbols, direction), query).map((s) => s.symbol);
+  const rank = ['XOM', 'MU', 'AAPL', 'JPM', 'BRK.B', 'MSFT']; // ascending by the value
+
+  it('the numeric keys are rank keys, whose first press is high to low', () => {
+    expect(['price', 'change', 'changePercent'].every((k) => isRankKey(k as 'price'))).toBe(true);
+    expect(isRankKey('symbol') || isRankKey('sector')).toBe(false);
+    expect(firstDirection('price')).toBe('desc');
+    expect(firstDirection('sector')).toBe('asc');
+  });
+
+  it('has no order of its own without a rank', () => {
+    expect(staticOrder(index, { key: 'price', direction: 'desc' })).toBeNull();
+  });
+
+  it('low to high is the rank order, high to low its reverse', () => {
+    expect(ranked(rank, 'asc')).toEqual(rank);
+    expect(ranked(rank, 'desc')).toEqual([...rank].reverse());
+  });
+
+  it('puts stocks the rank does not hold after the ranked ones, in symbol order', () => {
+    expect(ranked(['MU', 'JPM'], 'asc')).toEqual(['MU', 'JPM', 'AAPL', 'BRK.B', 'MSFT', 'XOM']);
+    expect(ranked(['MU', 'JPM'], 'desc')).toEqual(['JPM', 'MU', 'AAPL', 'BRK.B', 'MSFT', 'XOM']);
+  });
+
+  it('skips symbols not in the list and repeats', () => {
+    expect(ranked(['ZZZ', 'MU', 'MU', 'JPM'], 'asc').slice(0, 3)).toEqual(['MU', 'JPM', 'AAPL']);
+  });
+
+  it('applies the search inside the rank order', () => {
+    expect(ranked(rank, 'desc', 'corporation')).toEqual(['MSFT', 'XOM']);
   });
 });
