@@ -33,6 +33,9 @@ What we give up: ready-made sort and filter menus, and keyboard and accessibilit
 tablecn has already tested. We take that work on ourselves and cover it with tests.
 
 ## When to revisit
+Revisited 2026-12-18 by 0021: sorting by Price, Change and Change % is built, ranked by the
+server, without a grid library.
+
 If the product needs spreadsheet features: editable cells, column reordering, sorting by
 several columns, or a desktop screener with 10k+ rows. Then tablecn's grid or a grid
 library such as AG Grid.

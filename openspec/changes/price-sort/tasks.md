@@ -8,13 +8,13 @@ contract wins.
 
 ## 1. Contract
 
-- [ ] 1.1 `docs/api/socket.md`: `config`'s optional `rankBy` and `rankCount` (types, ranges,
+- [x] 1.1 `docs/api/socket.md`: `config`'s optional `rankBy` and `rankCount` (types, ranges,
   defaults, all-or-nothing, unusable values); the `rank` message (fields, ascending order, ties,
   values as a quote carries them, timing like `breadth`, paused, slow client, late messages);
   the messages table, limits table and "After a disconnect". Add
   `examples/socket/client/config-rank.json` and `examples/socket/server/rank.json`. Verify:
   additions only; each example follows every documented constraint.
-- [ ] 1.2 Decision 0021 with the `decision-record` skill (design decision 1), added to the index;
+- [x] 1.2 Decision 0021 with the `decision-record` skill (design decision 1), added to the index;
   a "Revisited" line in 0004 (price sorting now built, server-side).
 
 ## 2. Backend

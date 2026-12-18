@@ -124,12 +124,14 @@ examples/socket/server/<type>.json        what the server sends
 examples/socket/client/<type>-<what>.json another example of the same message, when its
                                           optional fields need one of their own:
                                           config-stream.json (a config with every
-                                          stream setting)
+                                          stream setting), config-rank.json (the
+                                          stream settings and the rank settings)
 ```
 
 Every example of a client message must pass the server's validation, and what the web app
 sends must have the fields and types of one of the examples of that message type: a `config`
-with only `tickRate` matches `config.json`, one with the stream settings `config-stream.json`.
+with only `tickRate` matches `config.json`, one with the stream settings `config-stream.json`,
+one that also carries the rank settings `config-rank.json`.
 
 Examples may be shortened: a list in an example can hold fewer items than a real message or
 response (`get-api-stocks-symbol-history.json` has 6 points where a real `1D` answer has 288).

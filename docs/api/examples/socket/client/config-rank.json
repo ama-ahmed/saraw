@@ -1,0 +1,9 @@
+{
+  "type": "config",
+  "tickRate": 30,
+  "paused": false,
+  "rowsPerTick": 20,
+  "breadth": 151,
+  "rankBy": "changePercent",
+  "rankCount": 151
+}

@@ -1,0 +1,7 @@
+{
+  "type": "rank",
+  "by": "price",
+  "count": 5,
+  "symbols": ["F", "T", "KO", "AAPL", "MSFT"],
+  "ts": 1797517805000
+}
