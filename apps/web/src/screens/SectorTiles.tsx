@@ -43,7 +43,7 @@ function tileDescription(figures: SectorSummary | undefined): string {
   const change = Math.abs(figures.changePercent);
   const text = `${change.toFixed(2)}%`;
   const direction =
-    Math.round(change * 100) === 0
+    heatOf(figures.changePercent) === 'none'
       ? 'unchanged on average'
       : `${figures.changePercent > 0 ? 'up' : 'down'} ${text} on average`;
   return `, ${direction}, ${figures.advancing} up, ${figures.declining} down`;
@@ -68,18 +68,15 @@ function Tile({
       onClick={() => onPress(sector)}
       data-heat={heat}
       className={cn(
-        'flex min-h-[84px] w-[148px] shrink-0 snap-start flex-col justify-between rounded-xl px-3.5 py-3 text-left outline-none sm:w-40',
+        'relative flex min-h-[84px] w-[148px] shrink-0 snap-start flex-col justify-between rounded-xl px-3.5 py-3 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:w-40',
         HEAT[heat],
         heat === 'none' && 'hover:border-line-strong',
-        pressed && 'outline-2 outline-offset-2 outline-primary',
+        pressed && 'outline-2 outline-offset-2 outline-solid outline-primary',
       )}
     >
       {/* Named by its visible sector name and a spoken sentence (no aria-label), so the name
           holds what the screen shows; the figures are drawn for the eye only. */}
-      <span className="line-clamp-2 text-[13px] leading-[18px] font-semibold">
-        {sector}
-        <span className="sr-only">{tileDescription(figures)}</span>
-      </span>
+      <span className="line-clamp-2 text-[13px] leading-[18px] font-semibold">{sector}</span>
       <span aria-hidden="true" className="flex items-baseline justify-between gap-2">
         <span className={cn('text-xl leading-6 font-bold tabular-nums', HEAT_VALUE[heat])}>
           {figures ? formatChangePercent(figures.changePercent) : MISSING}
@@ -93,6 +90,7 @@ function Tile({
           {figures ? `▲ ${figures.advancing}  ▼ ${figures.declining}` : MISSING}
         </span>
       </span>
+      <span className="sr-only">{tileDescription(figures)}</span>
     </button>
   );
 }

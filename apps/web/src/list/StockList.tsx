@@ -233,13 +233,14 @@ function DesktopTable({
           className="w-full min-w-[1180px] table-fixed border-separate border-spacing-0 text-sm"
         >
           <colgroup>
-            <col style={{ width: '19%' }} />
+            <col style={{ width: '18%' }} />
             <col style={{ width: '12%' }} />
             <col style={{ width: '9%' }} />
             <col style={{ width: '8%' }} />
             <col style={{ width: '9%' }} />
             <col style={{ width: '13%' }} />
-            <col style={{ width: '9%' }} />
+            {/* 1D: at least 118 px of the 1,180 px minimum, room for the 84 px line */}
+            <col style={{ width: '10%' }} />
             <col style={{ width: '7%' }} />
             <col style={{ width: '8%' }} />
             <col style={{ width: 56 }} />

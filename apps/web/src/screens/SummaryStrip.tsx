@@ -55,8 +55,10 @@ export function Gauge({ breadth }: { breadth: BreadthMessage | null }) {
   );
 }
 
-function BreadthSection() {
-  const breadth = useBreadth();
+function BreadthSection({ stockCount }: { stockCount: number }) {
+  const latest = useBreadth();
+  // A breadth counted over another list size (kept while paused) is not this list's.
+  const breadth = latest && latest.count === stockCount ? latest : null;
   const share =
     breadth && breadth.count > 0 ? Math.round((breadth.advancing / breadth.count) * 100) : null;
   return (
@@ -234,7 +236,7 @@ export const SummaryStrip = memo(function SummaryStrip({
       aria-label="Market summary"
       className="flex flex-col divide-y divide-border rounded-2xl border border-border bg-card sm:flex-row sm:divide-x sm:divide-y-0"
     >
-      <BreadthSection />
+      <BreadthSection stockCount={stockCount} />
       <MoversSection summary={summary} nameOf={nameOf} />
       <ActiveSection summary={summary} />
     </section>

@@ -359,7 +359,12 @@ export function Markets() {
     content = <EmptyWatchlist onShowAll={() => setView('all')} buttonRef={showAllRef} />;
   } else if (rows.length === 0) {
     content = searching ? (
-      <NoMatch query={deferredSearch} onClear={clearSearch} buttonRef={clearRef} />
+      <NoMatch
+        query={deferredSearch}
+        sector={activeSector}
+        onClear={clearSearch}
+        buttonRef={clearRef}
+      />
     ) : (
       <NoStocks />
     );

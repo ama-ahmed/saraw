@@ -36,7 +36,7 @@ const tiles = (page: Page) =>
 const tile = (page: Page, sector: string) =>
   page
     .getByRole('group', { name: 'Sectors today' })
-    .getByRole('button', { name: new RegExp(`^${sector},`) });
+    .getByRole('button', { name: new RegExp(`^${sector}\\s*,`) });
 const summaryRegion = (page: Page) => page.getByRole('region', { name: 'Market summary' });
 const breadthRegion = (page: Page) => page.getByRole('region', { name: 'Breadth' });
 const moversRegion = (page: Page) => page.getByRole('region', { name: 'Top movers' });
@@ -596,16 +596,25 @@ test.describe('Day range, 1D, volume and market cap', () => {
     await expect(cells.nth(8)).toHaveText(compactCap.format(aapl?.marketCap ?? 0));
     await expect(cells.nth(8)).toHaveText(/^\$[\d.]+[KMBT]$/);
     // The marker sits inside the bar and the price is between the low and the high.
-    const range = await cells.nth(5).evaluate((cell) => {
+    const row = page.getByRole('row', { name: /^AAPL / });
+    const range = await row.evaluate((tr) => {
+      const cell = tr.querySelectorAll('td')[5] as HTMLElement;
+      const price = Number(
+        (tr.querySelectorAll('td')[2]?.textContent ?? '').replace(/[$,\s]/g, ''),
+      );
       const nums = [...cell.querySelectorAll('[aria-hidden="true"]')]
         .map((el) => Number(el.textContent?.replace(/,/g, '')))
         .filter((n) => Number.isFinite(n) && n > 0);
       const marker = cell.querySelector('[data-slot="range-marker"]') as HTMLElement | null;
-      return { low: nums[0], high: nums[1], left: marker?.style.left ?? '' };
+      return { low: nums[0], high: nums[1], price, left: marker?.style.left ?? '' };
     });
-    expect(range.low).toBeLessThanOrEqual(range.high as number);
-    expect(Number.parseFloat(range.left)).toBeGreaterThanOrEqual(0);
-    expect(Number.parseFloat(range.left)).toBeLessThanOrEqual(100);
+    const low = range.low as number;
+    const high = range.high as number;
+    expect(low).toBeLessThanOrEqual(high);
+    // The marker stands where the price is between the low and the high (the bounds shown are
+    // rounded to cents, so allow a few percent).
+    const expected = high > low ? ((range.price - low) / (high - low)) * 100 : 50;
+    expect(Math.abs(Number.parseFloat(range.left) - expected)).toBeLessThanOrEqual(5);
   });
 
   test('A value not received yet shows "—" (the market cap comes with the list)', async ({
