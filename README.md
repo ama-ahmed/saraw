@@ -32,7 +32,9 @@ updating 60 times a second.
   year) with each one's return and low to high; a history chart in the color of the return,
   with its high and low marked and, on 1D, the previous close; a price panel with the day
   range, volume, previous close and market cap; and the last nine live ticks. Everything
-  follows the live price. The chart's code loads only when you open a stock.
+  follows the live price. The page makes two requests: the stock with its four ranges
+  (`GET /api/stocks/{symbol}`) and the selected range's history; another history loads only
+  when you pick its card. The chart's code loads only when you open a stock.
 - **A watchlist**: star a stock in the list or on its page. It is kept in this browser, and the
   "Watchlist" view of Markets (`/?view=watchlist`) shows only those stocks.
 - **The connection is always visible**: Connecting, Live, Reconnecting or Offline. The last
@@ -374,6 +376,7 @@ Each real choice has a note with the options and what was given up
 | [0021](docs/decisions/0021-price-sort-ranked-by-the-server.md) | Price sorting: the server ranks the stocks and sends the order once a second |
 | [0022](docs/decisions/0022-table-scrolls-on-desktop-and-dashboard-data.md) | Markets dashboard: the table scrolls in its own box on desktop; whole-list figures come from the server |
 | [0023](docs/decisions/0023-keep-lightweight-charts.md) | Stock page: keep Lightweight Charts (56 KB gzipped, on demand), not the full TradingView library |
+| [0024](docs/decisions/0024-one-stock-endpoint.md) | Stock page: one `GET /api/stocks/{symbol}` with the four ranges' figures, instead of the stock list and four histories |
 
 ## Quality numbers
 

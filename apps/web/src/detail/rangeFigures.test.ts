@@ -1,28 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import { addTick, MAX_TICKS, type Tick } from './LiveTicks.tsx';
-import { rangeFigures } from './rangeFigures.ts';
+import { baseOfPoints, rangeFigures } from './rangeFigures.ts';
 
 const points = (...prices: number[]) => prices.map((price, i) => ({ ts: i * 1000, price }));
 
 describe('rangeFigures', () => {
   it('measures from the first point to the latest price', () => {
-    const figures = rangeFigures(points(200, 190, 210, 205), 220);
+    const figures = rangeFigures(baseOfPoints(points(200, 190, 210, 205)), 220);
     expect(figures?.change).toBeCloseTo(10);
     expect(figures).toMatchObject({ low: 190, high: 220 });
   });
 
   it('uses the last point when there is no live price yet', () => {
-    const figures = rangeFigures(points(100, 95, 98), undefined);
+    const figures = rangeFigures(baseOfPoints(points(100, 95, 98)), undefined);
     expect(figures?.change).toBeCloseTo(-2);
     expect(figures).toMatchObject({ low: 95, high: 100 });
   });
 
   it('takes a live price below the range as the new low', () => {
-    expect(rangeFigures(points(100, 101), 90)).toMatchObject({ low: 90, high: 101 });
+    expect(rangeFigures(baseOfPoints(points(100, 101)), 90)).toMatchObject({ low: 90, high: 101 });
   });
 
   it('has nothing to show without points', () => {
-    expect(rangeFigures([], 100)).toBeNull();
+    expect(rangeFigures(baseOfPoints([]), 100)).toBeNull();
+  });
+
+  it('takes a summary range: change from its first price, low and high widened by the price', () => {
+    const figures = rangeFigures({ first: 200, low: 190, high: 210 }, 220);
+    expect(figures?.change).toBeCloseTo(10);
+    expect(figures).toMatchObject({ low: 190, high: 220 });
+  });
+
+  it('knows no change for a summary range before the first live price', () => {
+    const figures = rangeFigures({ first: 200, low: 190, high: 210 }, undefined);
+    expect(Number.isNaN(figures?.change)).toBe(true);
+    expect(figures).toMatchObject({ low: 190, high: 210 });
   });
 });
 

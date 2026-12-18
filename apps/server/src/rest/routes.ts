@@ -6,9 +6,11 @@ import { type Stock, UNIVERSE_SIZE } from '../market/universe.ts';
 import {
   HISTORY_RANGES,
   type HistoryRange,
+  type RangeFigures,
   type RestError,
   type StockEntry,
   type StockListResponse,
+  type StockSummaryResponse,
 } from '../protocol/index.ts';
 
 export interface RestOptions {
@@ -73,6 +75,17 @@ export function matchesEtag(header: string | undefined, etag: string): boolean {
   });
 }
 
+/** First, lowest and highest price of a history's points. */
+export function figuresOf({ points }: { points: readonly { price: number }[] }): RangeFigures {
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  for (const { price } of points) {
+    if (price < low) low = price;
+    if (price > high) high = price;
+  }
+  return { first: points[0]?.price ?? 0, low, high };
+}
+
 function sendError(reply: FastifyReply, status: number, error: RestError): FastifyReply {
   return reply.code(status).header('content-type', JSON_TYPE).send(JSON.stringify(error));
 }
@@ -99,7 +112,7 @@ export function frameworkError(
   const code = (error as { code?: unknown }).code;
   if (code === 'FST_ERR_MAX_PARAM_LENGTH') {
     // A path parameter past maxParamLength: no stock has a symbol that long.
-    const match = /^\/api\/stocks\/([^/]+)\/history$/.exec(pathOf(request.url));
+    const match = /^\/api\/stocks\/([^/]+)(?:\/history)?$/.exec(pathOf(request.url));
     let symbol = match?.[1];
     if (symbol !== undefined) {
       try {
@@ -216,6 +229,45 @@ export function registerRest(app: FastifyInstance, options: RestOptions): void {
 
   const { prices } = options;
   if (prices) {
+    // The universe by symbol, built on the first one-stock request.
+    let bySymbol: Map<string, StockEntry> | undefined;
+    const entryOf = (symbol: string): StockEntry | undefined => {
+      if (!bySymbol) {
+        bySymbol = new Map(
+          options
+            .catalog()
+            .map(({ symbol, name, sector, marketCap, averageVolume }) => [
+              symbol,
+              { symbol, name, sector, marketCap, averageVolume },
+            ]),
+        );
+      }
+      return bySymbol.get(symbol);
+    };
+
+    app.get('/api/stocks/:symbol', async (request, reply) => {
+      const { symbol } = request.params as { symbol: string };
+      const price = prices.price(symbol);
+      const entry = price === undefined ? undefined : entryOf(symbol);
+      if (price === undefined || entry === undefined) {
+        return sendError(reply, 404, {
+          code: 'not_found',
+          message: `No stock with the symbol ${symbol}`,
+        });
+      }
+      // One moment for the four ranges, so each matches the history asked for at that moment.
+      const now = prices.now();
+      const ranges = Object.fromEntries(
+        HISTORY_RANGES.map((range) => [range, figuresOf(history(symbol, range, price, now))]),
+      ) as Record<HistoryRange, RangeFigures>;
+      const body: StockSummaryResponse = { ...entry, ranges };
+      return reply
+        .code(200)
+        .header('cache-control', `public, max-age=${RANGES['1D'].maxAge}`)
+        .header('content-type', JSON_TYPE)
+        .send(JSON.stringify(body));
+    });
+
     app.get('/api/stocks/:symbol/history', async (request, reply) => {
       const { symbol } = request.params as { symbol: string };
       const price = prices.price(symbol);

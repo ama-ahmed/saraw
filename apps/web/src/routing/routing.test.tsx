@@ -12,6 +12,7 @@ import {
   waitFor,
 } from '@/testing/harness.tsx';
 import { stubBoxSize } from '@/testing/layout.ts';
+import { summaryResponse } from '@/testing/summaryMock.ts';
 import { getCurrentKey, resetRouting } from './entries.ts';
 
 vi.mock('lightweight-charts', async () => (await import('@/testing/fakeCharts.ts')).fakeLib);
@@ -71,6 +72,8 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (input: unknown) => {
       const url = String(input);
+      const summary = summaryResponse(url, stocks);
+      if (summary) return summary;
       if (url.includes('/history')) {
         const ts = 1_797_600_000_000;
         return jsonResponse({

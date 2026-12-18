@@ -7,6 +7,7 @@ import { FakeSocket } from '@/market/fakeSocket.ts';
 import { navigateTo, resetRouting } from '@/routing/entries.ts';
 import { fake } from '@/testing/fakeCharts.ts';
 import { createHarness, type Harness, jsonResponse, waitFor } from '@/testing/harness.tsx';
+import { summaryResponse } from '@/testing/summaryMock.ts';
 
 vi.mock('lightweight-charts', async () => (await import('@/testing/fakeCharts.ts')).fakeLib);
 
@@ -59,6 +60,8 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
+      const summary = summaryResponse(String(input), stocks);
+      if (summary) return summary;
       if (/\/history/.test(String(input))) return jsonResponse({ code: 'internal_error' }, 500);
       return jsonResponse({ stocks });
     }),
