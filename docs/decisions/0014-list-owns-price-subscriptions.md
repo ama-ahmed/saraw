@@ -42,6 +42,12 @@ follow the visible rows").
 If the list stops being virtualized, or if another screen needs the same pattern (then the hook
 moves into the market layer).
 
+Revisited 2026-12-18 (0020, change `live-controls`): kept at 20,000 stocks. The list still owns
+its subscriptions and subscribes only the visible rows plus one screen above and below; no
+control subscribes the whole list, unlike tablecn's rapid demo, which updates every row held in
+memory. Rows per tick thins the batches on the server side; it does not change what the list
+subscribes.
+
 ## Evidence
 - First view at 1280 x 800: 10 rows on screen, one `subscribe` with rows 0 to 19
   (`e2e/stock-list.spec.ts`, exact check). The first build subscribed 0 to 27, because it

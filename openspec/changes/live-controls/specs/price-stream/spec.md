@@ -102,9 +102,9 @@ from the last `quotes` message sent.
 
 #### Scenario: Paused
 - **GIVEN** a client subscribed to 20 symbols at tick rate 60
-- **WHEN** it sends `config` with `paused` true and 2 seconds pass
-- **THEN** it receives no `quotes` and no `breadth` message, and at least one `heartbeat` if a
-  heartbeat interval passed
+- **WHEN** it sends `config` with `paused` true
+- **THEN** after the server has handled that `config`, it receives no `quotes` and no `breadth`
+  message for 2 seconds, and at least one `heartbeat` if a heartbeat interval passed
 
 #### Scenario: Subscribe while paused
 - **GIVEN** a paused client

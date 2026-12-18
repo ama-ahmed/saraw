@@ -23,7 +23,8 @@ and the socket has no way to pause or thin out a connection's updates.
   at 60 ticks per second.
 - **Socket protocol v1 additions (only adds):**
   - `config` gets optional `paused`, `rowsPerTick` (percent, 1 to 100) and `breadth` (the list size to
-    count breadth over). `tickRate` becomes optional; a `config` needs at least one setting.
+    count breadth over). `tickRate` stays required in every `config`, so an older server still
+    accepts it (design decision 5).
   - A new server message `breadth`: advancing, declining and unchanged counts over the first *N*
     stocks, once per second, only to connections that asked for it.
   - Connections that never send the new fields behave exactly as today.

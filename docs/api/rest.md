@@ -24,7 +24,9 @@ Every REST address is built the same way, path and query included: for the price
 | Method and path | Purpose | Example |
 |---|---|---|
 | [`GET /health`](#get-health) | Is the server up? Not called by the web app | [`rest/get-health.json`](examples/rest/get-health.json) |
-| [`GET /api/stocks`](#get-apistocks) | Every stock the server offers: symbol, company name, sector | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
+| [`GET /api/stocks`](#get-apistocks) | The server's default stock list: symbol, company name, sector | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
+| [`GET /api/stocks?count={count}`](#list-size-count) | The first `count` stocks of the universe (1 to 20,000), same shape | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
+| `GET /api/stocks` with `count` unusable or repeated, for example `count=0` or `count=01` | A query parameter the server cannot use: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 | [`GET /api/stocks/{symbol}/history?range={range}`](#get-apistockssymbolhistory) | One stock's simulated price history over a range, ending at its live price | [`rest/get-api-stocks-symbol-history.json`](examples/rest/get-api-stocks-symbol-history.json) |
 | `GET /api/stocks/{symbol}/history` with a symbol not in the universe, for example `NOPE` or `aapl` | The path names nothing: an [error](#errors) | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | `GET /api/stocks/{symbol}/history` with `range` missing or unusable, for example `range=2D` | A query parameter the server cannot use: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
@@ -32,7 +34,8 @@ Every REST address is built the same way, path and query included: for the price
 | a path under `/api` that cannot be decoded, for example `GET /api/%zz` | A request the server cannot read: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 
 Responses are JSON (`Content-Type: application/json; charset=utf-8`), except a `304`, which
-has no body. Only the methods listed here are part of the contract. Paths outside `/api` other
+has no body. The stock list's `200` may be gzipped (see [compression](#compression)); its
+`Content-Type` is the same. Only the methods listed here are part of the contract. Paths outside `/api` other
 than `/health` and `/ws` are not part of the contract. Query parameters an endpoint does not
 document are ignored: the answer is the same as without them.
 
@@ -53,14 +56,21 @@ Response `200`, example [`examples/rest/get-health.json`](examples/rest/get-heal
 
 ## GET /api/stocks
 
-Every stock in the server's universe, with the facts a list needs. No prices: live prices
+A list of stocks from the server's universe, with the facts a list needs. No prices: live prices
 come only over the [price socket](socket.md).
 
-Response `200`, example [`examples/rest/get-api-stocks.json`](examples/rest/get-api-stocks.json):
+Request, for example `GET /api/stocks` or `GET /api/stocks?count=20000`:
+
+| Part | Name | Type | Meaning |
+|---|---|---|---|
+| query | `count` | decimal integer | Optional. How many stocks: the answer holds the first `count` stocks of the [universe](#which-stocks). See [list size](#list-size-count). Without it, the answer is the default list (`STOCK_COUNT`) |
+
+Response `200`, example [`examples/rest/get-api-stocks.json`](examples/rest/get-api-stocks.json)
+(the same example with and without `count`):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `stocks` | [Stock](#stock)[] | One entry per stock in the universe, each symbol once. The order is not significant: clients sort the list themselves |
+| `stocks` | [Stock](#stock)[] | One entry per stock of the list asked for, each symbol once: the first `count` stocks of the universe, or the default list without `count`. The order is not significant: clients sort the list themselves |
 
 ### Stock
 
@@ -72,14 +82,53 @@ Not a response: the shape of one entry in `stocks`.
 | `name` | string | The company name, for display, not empty (`Apple Inc.`). Can hold spaces, dots, `&` and `'` |
 | `sector` | string | The sector, for display and sorting, not empty (`Technology`). Today one of `Technology`, `Communication Services`, `Consumer Discretionary`, `Consumer Staples`, `Financials`, `Health Care`, `Industrials`, `Energy`, `Utilities`, `Real Estate`, `Materials`. Not a closed list: within version 1 the server may send other sectors, and clients must accept them |
 
-Which stocks:
+### Which stocks
 
-- The symbols in `stocks` are exactly the symbols the price socket accepts in a
-  [`subscribe`](socket.md#subscribe) on the same server run: every listed stock can be
-  subscribed, and no other symbol is in the universe.
-- The default universe has 151 real stocks. `STOCK_COUNT` (see
-  [README.md](README.md#running-each-app-on-its-own)) sets 1 to 5,000: the first real stocks,
-  then generated ones. The list does not change while the server runs.
+- **The universe.** The server always simulates a universe of exactly 20,000 stocks, in a fixed
+  order that is the same on every start: the 151 real stocks first, then generated ones (`Z`
+  and four letters, for example `ZABCD`). Stock *k* of the universe is the same stock whatever
+  list a client asks for, so every list is a prefix of the universe: the symbols, names and
+  sectors of `count=1000` are all in `count=5000`, unchanged.
+- **The default list.** Without `count` the answer is the first `STOCK_COUNT` stocks of the
+  universe (see [README.md](README.md#running-each-app-on-its-own)): 1 to 20,000, default 151,
+  the real stocks.
+- **Every listed stock can be subscribed.** Every symbol in any list, and every other symbol of
+  the universe, is accepted by the price socket in a [`subscribe`](socket.md#subscribe) on the
+  same server run, whatever list the client fetched. No symbol outside the universe is.
+- The universe and the default list do not change while the server runs.
+
+### List size (`count`)
+
+- **Form.** A decimal integer from 1 to 20,000, written without sign, spaces, decimal point or
+  leading zeros (`1`, `151`, `20000`), given at most once. Read after the query is
+  percent-decoded.
+- **Unusable `count`** is answered `400 bad_request` (example
+  [`rest/error-bad-request.json`](examples/rest/error-bad-request.json)) with a `message` that
+  names `count`: `0`, `20001`, `-5`, `+5`, `01`, `1.5`, `1e3`, `abc`, an empty value (`count=`)
+  and `count` given twice (`count=151&count=151`) are all refused. The check comes before the
+  [revalidation](#revalidation): an unusable `count` gets the `400` whatever `If-None-Match`
+  holds.
+- `count` overrides `STOCK_COUNT`: with `STOCK_COUNT=5000`, `count=151` answers 151 stocks.
+  `count` equal to `STOCK_COUNT` answers the same body as no `count`.
+- **Older servers.** A server from before this addition ignores `count` (as any query
+  parameter it does not document) and answers its whole list. Clients show the stocks they
+  receive and do not assume the answer holds `count` entries.
+
+### Compression
+
+- **When.** The server sends the `200` gzipped when the request's `Accept-Encoding` header has
+  an entry whose coding is `gzip` (any case) and whose `q` weight, if given, is not 0 (`q=0`,
+  `q=0.0`, `q=0.00` and `q=0.000` refuse gzip). `Accept-Encoding: gzip, deflate, br, zstd` (what
+  browsers send) and `gzip;q=0.5` get gzip; no `Accept-Encoding`, `br` alone, `gzip;q=0`,
+  `x-gzip` and `*` get the uncompressed body. The server offers no other coding.
+- **Gzipped answer:** header `Content-Encoding: gzip`; the body is the gzip (RFC 1952) of the
+  uncompressed body, byte for byte the same JSON once decompressed. A 20,000-stock list is at
+  most 300 KB gzipped (about 127 KB measured).
+- **Uncompressed answer:** no `Content-Encoding` header; the body is the JSON itself.
+- Only the stock list's `200` is ever compressed: not its `304` (no body), not errors, not
+  other endpoints.
+- The web app does nothing for this: browsers send `Accept-Encoding` themselves and hand the
+  decompressed body to `fetch`.
 
 ### Revalidation
 
@@ -87,18 +136,35 @@ The list is cached by clients and checked again cheaply. Headers of the `200`:
 
 | Header | Value | Meaning |
 |---|---|---|
-| `ETag` | an entity tag: a string in double quotes, for example `"5d41402abc4b2a76"` | Identifies the body. It depends only on the list: the same universe gives the same tag on every server start, a different universe a different tag. Opaque: clients compare it, never parse it |
+| `ETag` | an entity tag: a string in double quotes, see [entity tags](#entity-tags) | Identifies the body sent (the list and its encoding). Opaque to clients: they compare it, never parse it |
 | `Cache-Control` | `no-cache` | Caches may keep the response, but must check with the server before each use |
+| `Vary` | `Accept-Encoding` (with `CORS_ORIGIN` set, `Origin, Accept-Encoding`: see [cross-origin requests](#cross-origin-requests)) | The body depends on `Accept-Encoding`, so a cache keeps one copy per encoding |
 
 A request may carry:
 
 | Request header | Value | Meaning |
 |---|---|---|
-| `If-None-Match` | one or more entity tags separated by commas, or `*` | The tags of the copies the client holds. When one of them equals the current `ETag` (a `W/` prefix is ignored), or the value is `*`, the answer is `304` |
+| `If-None-Match` | one or more entity tags separated by commas, or `*` | The tags of the copies the client holds. When one of them equals the `ETag` of the answer this request would get (the list it asks for, in the encoding chosen by [compression](#compression)), a `W/` prefix being ignored, or the value is `*`, the answer is `304` |
 
-Response `304 Not Modified`: no body, and the same `ETag` and `Cache-Control` headers a `200`
-would have. Any other `If-None-Match` gets a normal `200` with the full list and the current
-`ETag`.
+Response `304 Not Modified`: no body, no `Content-Encoding`, and the same `ETag`,
+`Cache-Control` and `Vary` headers the `200` to the same request would have. Any other
+`If-None-Match` gets a normal `200` with the full list and its `ETag`: a tag of another list
+size, or of the same list in the other encoding, is not a match.
+
+#### Entity tags
+
+One tag per list and per encoding:
+
+| Answer | `ETag` |
+|---|---|
+| Uncompressed | `"<h>"`: *h* is the first 16 lower-case hexadecimal digits of the SHA-256 of the uncompressed body, for example `"5d41402abc4b2a76"` |
+| Gzipped | `"<h>-gzip"`: the same *h* (from the uncompressed body), then `-gzip`, inside the quotes, for example `"5d41402abc4b2a76-gzip"` |
+
+So a tag depends only on the list and the encoding: the same list gives the same tag on every
+server start, a different list a different tag. The default list and `count` equal to
+`STOCK_COUNT` have the same tag. Without `count` and without `Accept-Encoding`, the body and the
+`ETag` are byte for byte what this endpoint sent before `count` and compression were added. The
+form is fixed so the server can be tested exactly; clients still treat tags as opaque.
 
 The web app does not set `If-None-Match` itself. It fetches with the browser's default cache
 mode: the browser's HTTP cache adds the header, receives the `304` and hands the stored body to
@@ -116,7 +182,7 @@ Request, for example `GET /api/stocks/AAPL/history?range=1D`:
 
 | Part | Name | Type | Meaning |
 |---|---|---|---|
-| path | `symbol` | string | A symbol of the universe: one of the `symbol` values of [`GET /api/stocks`](#get-apistocks) on the same server run, the same string the price socket uses (`AAPL`, `BRK.B`). Compared exactly, case included, after the path is decoded: `aapl` is not `AAPL`. Symbols need no percent-encoding, so clients put them in the path as they are |
+| path | `symbol` | string | A symbol of the universe: one of the `symbol` values of [`GET /api/stocks?count=20000`](#which-stocks) on the same server run (so any symbol of any list, the default one included), the same string the price socket uses (`AAPL`, `BRK.B`). Compared exactly, case included, after the path is decoded: `aapl` is not `AAPL`. Symbols need no percent-encoding, so clients put them in the path as they are |
 | query | `range` | `"1D"` \| `"1W"` \| `"1M"` \| `"1Y"` | Required, exactly once, one of the values of the [range table](#ranges), upper-case exactly (`1D`, not `1d`) |
 
 Other query parameters are ignored: `?range=1D&foo=bar` gets the same answer as `?range=1D`.
@@ -229,7 +295,7 @@ every response under `/api`, including `304` and errors, for any request within 
 
 | Header | Sent when | Value |
 |---|---|---|
-| `Vary` | `CORS_ORIGIN` is set | `Origin` |
+| `Vary` | `CORS_ORIGIN` is set | `Origin`. On the stock list's `200` and `304`, which also vary by encoding, one header `Vary: Origin, Accept-Encoding` (see [revalidation](#revalidation)). `Vary` is a comma-separated list: readers look for the names in it, in any order and case |
 | `Access-Control-Allow-Origin` | `CORS_ORIGIN` is set and the request's `Origin` header equals it exactly | That origin, for example `https://app.example.com` |
 
 - A request from any other origin, or without an `Origin` header, gets no
@@ -259,7 +325,7 @@ its own example, linked from the [error codes](#error-codes) table. Error respon
 
 | `code` | Status | Sent when | Example |
 |---|---|---|---|
-| `bad_request` | 400 | The server cannot read or use the request: its path under `/api` cannot be decoded (a `%` not followed by two hexadecimal digits, for example `GET /api/%zz`); or a query parameter the endpoint needs is missing or unusable (for example `range` on [the history](#errors-of-this-endpoint): missing, empty, unknown, wrong case or repeated); or it has a body that cannot be parsed on an endpoint that exists for its method and path. No endpoint takes a body today. Query parameters an endpoint does not document are ignored, never an error | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
+| `bad_request` | 400 | The server cannot read or use the request: its path under `/api` cannot be decoded (a `%` not followed by two hexadecimal digits, for example `GET /api/%zz`); or a query parameter the endpoint needs is missing or unusable (for example `range` on [the history](#errors-of-this-endpoint): missing, empty, unknown, wrong case or repeated); or an optional query parameter the endpoint documents is given but unusable (`count` on [the stock list](#list-size-count): out of range, not in the accepted form, empty or repeated); or it has a body that cannot be parsed on an endpoint that exists for its method and path. No endpoint takes a body today. Query parameters an endpoint does not document are ignored, never an error | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 | `not_found` | 404 | The request can be read, but there is no endpoint for this method and path under `/api`, for example `GET /api/nope`, or `OPTIONS /api/stocks`; or the path names something that does not exist, for example a symbol not in the universe in any form (`GET /api/stocks/NOPE/history`, `GET /api/stocks/aapl/history`, or a symbol too long to be one, for any request within the [request size limit](#request-size-limit)). Any other client error on a request with no endpoint (a body that cannot be parsed, too large, of an unknown media type) is also `not_found`: the missing endpoint is the answer | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | `internal_error` | 500 | An unexpected failure while answering, for example building the stock list threw. The body says nothing about the cause | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
 
@@ -275,7 +341,7 @@ answer, and its `message` describes that cause:
 | 1 | The path can be decoded | `bad_request` (it cannot be matched to an endpoint) |
 | 2 | An endpoint exists for the method and path | `not_found` |
 | 3 | The things the path names exist (the history's symbol) | `not_found` |
-| 4 | The query parameters the endpoint needs are usable (the history's `range`) | `bad_request` |
+| 4 | The query parameters the endpoint needs are usable (the history's `range`), and the optional ones it documents, when given (the stock list's `count`) | `bad_request` |
 | 5 | The body can be read | `bad_request` |
 
 So `GET /api/stocks/NOPE/history?range=2D` is `404 not_found`: the path is checked before the

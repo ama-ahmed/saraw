@@ -44,6 +44,13 @@ fetch after the change was noticed.
 - A route that takes a body, or a client error that fits neither `not_found` nor
   `bad_request` (for example rate limiting): add a code within version 1.
 
+Revisited 2026-12-18 (0020, change `live-controls`): the list now grows to 20,000 stocks, so
+compression is done: `GET /api/stocks` is gzipped by hand with `node:zlib` when the request
+accepts it, with one `ETag` per list size and encoding and `Vary: Accept-Encoding`. `count`
+selects the list size; paging is still not needed (20,000 stocks are 127 KB gzipped). The
+universe is always 20,000 and `STOCK_COUNT` sets the default list, so "restarting with
+`STOCK_COUNT=5000`" still changes the default list and its tag.
+
 ## Client errors on routes with parameters (settled with the stock detail feature)
 Left open after the stock list's review (the server called every client error on an existing
 endpoint "body could not be parsed" and every framework error an invalid URL). Settled when the

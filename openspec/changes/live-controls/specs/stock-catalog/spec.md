@@ -44,10 +44,10 @@ whatever list a client fetched.
 - **THEN** the `snapshot` has its quote and no `unknown_symbol` error follows
 
 ### Requirement: Cheap revalidation
-Each stock list response SHALL carry an `ETag` that is the same for the same list, on every
-server start, and different for a different list, and SHALL carry `Cache-Control: no-cache`.
-A request whose `If-None-Match` holds the current `ETag` of the list it asks for SHALL get
-status 304 with an empty body.
+Each stock list response SHALL carry an `ETag` that is the same for the same list and encoding,
+on every server start, and different for a different list or encoding, and SHALL carry
+`Cache-Control: no-cache`. A request whose `If-None-Match` holds the current `ETag` of the list
+and encoding it would get SHALL get status 304 with an empty body.
 
 #### Scenario: List unchanged
 - **GIVEN** a `GET /api/stocks` response with `ETag` E

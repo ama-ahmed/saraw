@@ -76,7 +76,8 @@ range SHALL be refused without sending anything.
 ### Requirement: Latest breadth
 The client SHALL validate each `breadth` message and keep the latest one. Readers SHALL be
 notified when it changes, without re-rendering anything that shows a quote. It SHALL be kept
-across a disconnect and cleared when breadth is set to 0.
+across a disconnect and cleared when breadth is set to 0. A `breadth` message whose `count` is
+not the breadth last set SHALL be ignored.
 
 #### Scenario: Breadth arrives
 - **WHEN** a `breadth` message with `count` 1000, `advancing` 520, `declining` 410 and
@@ -92,3 +93,9 @@ across a disconnect and cleared when breadth is set to 0.
 - **GIVEN** a latest breadth
 - **WHEN** the connection drops
 - **THEN** the latest breadth still reads the same values
+
+#### Scenario: Late breadth after turning it off
+- **GIVEN** a latest breadth with `count` 1000
+- **WHEN** the app sets breadth to 0 and then a `breadth` message with `count` 1000, already on
+  its way, arrives
+- **THEN** the latest breadth stays cleared and no reader is notified

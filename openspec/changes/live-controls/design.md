@@ -84,7 +84,11 @@ a difference except that a symbol outside its list is no longer `unknown_symbol`
 - **ETag per encoding.** The gzip and the plain body are different bytes, so they get different
   strong tags (the gzip tag is the plain tag with a `-gzip` suffix inside the quotes). A
   `304` is sent when `If-None-Match` holds the tag of the representation the request would get.
-  The exact form is fixed in the contract; clients still treat tags as opaque.
+  The exact form is fixed in the contract (`docs/api/rest.md`, "Entity tags"): `"<h>"` with *h*
+  the first 16 hex digits of the SHA-256 of the uncompressed body (today's tag), and `"<h>-gzip"`;
+  clients still treat tags as opaque. gzip is chosen when an `Accept-Encoding` entry is `gzip`
+  with no `q` or a `q` other than 0 (`*` and `x-gzip` do not count). With `CORS_ORIGIN` set the
+  list's header is `Vary: Origin, Accept-Encoding`.
 
 ### 3. Every stock moves every step, in smaller steps
 
@@ -126,8 +130,13 @@ subscription churn, and the server's list and breadth work.
 | `quotes` | Unchanged shape. With `rowsPerTick` P, each batch considers ⌈P × subscribed / 100⌉ subscribed symbols drawn at random without replacement (an injectable random source for tests), and sends those whose price changed since last sent; the others keep their pending change. Expected wait for a given row at 5 % is 20 batches: that is what tablecn's 5 % means too |
 | Pause | No `quotes`, no `breadth`. `subscribe` still gets its `snapshot` (scrolling while paused shows prices). Heartbeats and errors continue. `seq` counts sent messages, so it continues without a gap after a resume |
 
-Names (`rowsPerTick`, `breadth`, the message fields) are proposals; contract-agent may refine
-them in `docs/api` before the contract gate.
+Names (`rowsPerTick`, `breadth`, the message fields) are kept as above; the contract is
+`docs/api/socket.md`. Details it fixes beyond this table: a `config` that changes `breadth` (or a
+resume) restarts the 1 s / 1,000 ms schedule, one that leaves it as it is does not; a `breadth`
+that falls due while the connection is over the slow-client threshold is skipped, like a
+`quotes` batch; `breadth` counts by the `change` a quote would carry (above, below or exactly
+0); and since a `breadth` already on the way can arrive after the client changed or turned off
+its setting, the client ignores a `breadth` whose `count` is not the value it last asked for.
 
 Random sample vs rotating window: a rotating window gives a bounded wait per row but paints a
 visible band moving down the screen; random looks like tablecn and like a market. Chosen:

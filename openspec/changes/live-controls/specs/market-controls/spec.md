@@ -60,8 +60,8 @@ A "Pause" button SHALL stop the price updates of the connection; while paused, i
 - **GIVEN** Markets with a `live` connection at 10 updates per second
 - **WHEN** the user presses "Pause"
 - **THEN** a `config` with `paused` true is sent and the button reads "Resume"
-- **AND** during the next 2 seconds no visible price changes and no `quotes` or `breadth`
-  message arrives
+- **AND** after the server has handled that `config`, no visible price changes and no `quotes`
+  or `breadth` message arrives for 2 seconds
 - **AND** the header still shows `Live`
 
 #### Scenario: Resume
@@ -152,7 +152,9 @@ server's `breadth` messages, refreshed when one arrives. Before the first one th
 #### Scenario: Not on Markets
 - **GIVEN** Markets with breadth on
 - **WHEN** the user opens a stock's page
-- **THEN** a `config` with `breadth` 0 is sent and no `breadth` message arrives afterwards
+- **THEN** a `config` with `breadth` 0 is sent
+- **AND** after the server has handled it, no `breadth` message arrives, and the pills are not
+  shown
 
 #### Scenario: Older server
 - **GIVEN** a server that never sends `breadth`
