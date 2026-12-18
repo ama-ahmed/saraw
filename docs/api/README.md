@@ -114,6 +114,8 @@ check REST responses for CORS, but not WebSockets.
 examples/rest/<method>-<path>.json        a response, path slashes as dashes, a path
                                           parameter by its name without braces:
                                           get-health.json, get-api-stocks.json,
+                                          get-api-stocks-symbol.json
+                                          (GET /api/stocks/{symbol}),
                                           get-api-stocks-symbol-history.json
                                           (GET /api/stocks/{symbol}/history)
 examples/rest/error-<code>.json           a REST error body, underscores as dashes:

@@ -1,0 +1,13 @@
+{
+  "symbol": "AAPL",
+  "name": "Apple Inc.",
+  "sector": "Technology",
+  "marketCap": 3480000000000,
+  "averageVolume": 52000000,
+  "ranges": {
+    "1D": { "first": 228.74, "low": 226.12, "high": 230.33 },
+    "1W": { "first": 231.72, "low": 223.2, "high": 233.88 },
+    "1M": { "first": 252.61, "low": 227.85, "high": 252.61 },
+    "1Y": { "first": 190.73, "low": 183.64, "high": 234.68 }
+  }
+}

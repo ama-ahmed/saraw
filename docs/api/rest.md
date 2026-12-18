@@ -27,6 +27,8 @@ Every REST address is built the same way, path and query included: for the price
 | [`GET /api/stocks`](#get-apistocks) | The server's default stock list: symbol, company name, sector, market cap, average volume | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
 | [`GET /api/stocks?count={count}`](#list-size-count) | The first `count` stocks of the universe (1 to 20,000), same shape | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
 | `GET /api/stocks` with `count` unusable or repeated, for example `count=0` or `count=01` | A query parameter the server cannot use: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
+| [`GET /api/stocks/{symbol}`](#get-apistockssymbol) | One stock's details and, per range, the first, lowest and highest price of its history | [`rest/get-api-stocks-symbol.json`](examples/rest/get-api-stocks-symbol.json) |
+| `GET /api/stocks/{symbol}` with a symbol not in the universe, for example `NOPE` or `aapl` | The path names nothing: an [error](#errors) | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | [`GET /api/stocks/{symbol}/history?range={range}`](#get-apistockssymbolhistory) | One stock's simulated price history over a range, ending at its live price | [`rest/get-api-stocks-symbol-history.json`](examples/rest/get-api-stocks-symbol-history.json) |
 | `GET /api/stocks/{symbol}/history` with a symbol not in the universe, for example `NOPE` or `aapl` | The path names nothing: an [error](#errors) | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | `GET /api/stocks/{symbol}/history` with `range` missing or unusable, for example `range=2D` | A query parameter the server cannot use: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
@@ -300,6 +302,79 @@ The server checks the symbol before `range` (see the [order of checks](#order-of
 The bodies have exactly the fields of [errors](#errors). The `message` names the cause: the
 symbol for a `404`, `range` for a `400`.
 
+## GET /api/stocks/{symbol}
+
+One stock's details and, for each [range](#ranges), the first price, the lowest and the highest
+price of its history: what a stock page needs before the user picks a range, in one small
+answer, without the [stock list](#get-apistocks) or the four histories. Added in version 1
+(an addition: nothing else changed).
+
+Request, for example `GET /api/stocks/AAPL`:
+
+| Part | Name | Type | Meaning |
+|---|---|---|---|
+| path | `symbol` | string | A symbol of the universe, exactly as for [the history](#get-apistockssymbolhistory): any `symbol` of [`GET /api/stocks?count=20000`](#which-stocks) on the same server run, compared exactly, case included (`aapl` is not `AAPL`), with no percent-encoding needed |
+
+The endpoint documents no query parameter; any given is ignored.
+
+Response `200`, example
+[`examples/rest/get-api-stocks-symbol.json`](examples/rest/get-api-stocks-symbol.json)
+(complete):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `symbol` | string | The symbol of the path |
+| `name` | string | As in the stock's [list entry](#stock) |
+| `sector` | string | As in the stock's list entry |
+| `marketCap` | integer | As in the stock's list entry. Always sent by this endpoint |
+| `averageVolume` | integer | As in the stock's list entry. Always sent by this endpoint |
+| `ranges` | object | One [range figures](#range-figures) object per range of the [range table](#ranges), keyed by `range` (`"1D"`, `"1W"`, `"1M"`, `"1Y"`) |
+
+`name`, `sector`, `marketCap` and `averageVolume` are equal to the stock's entry in every
+stock list of the same server run.
+
+### Range figures
+
+Not a response: the shape of one value in `ranges`. It describes the history
+[`GET /api/stocks/{symbol}/history?range={range}`](#get-apistockssymbolhistory) would answer at
+the moment of this request.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `first` | number | The `price` of that history's first point, in US dollars |
+| `low` | number | The lowest `price` of its points |
+| `high` | number | The highest `price` of its points |
+
+- **Same moment, same numbers.** The server builds the figures from the same histories, for the
+  same interval of the request and the same current price (see [determinism](#determinism)). A
+  history requested in the same interval with the same current price has exactly these
+  `first`, `low` and `high`.
+- **The last point is now,** as in every history, so `low` ≤ current price ≤ `high`, and
+  `low` ≤ `first` ≤ `high`.
+- **A change over a range** is `(price / first − 1) × 100` for a later price. A client that
+  follows the live price widens `low` and `high` with it.
+- Prices have at most two decimals, like history points. Within version 1 the server may add
+  ranges (a new key, a new row in the range table); clients ignore keys they do not know.
+
+### Headers of this endpoint
+
+| Header | Value | Meaning |
+|---|---|---|
+| `Cache-Control` | `public, max-age=60` | The shortest history lifetime (`1D`'s): the `1D` figures move with each 5-minute interval. A client may treat the answer as fresh for 60 seconds |
+
+- Error responses carry no `Cache-Control` with a `max-age`.
+- No `ETag` and no compression: the body is a few hundred bytes.
+- The [CORS headers](#cross-origin-requests) are on every response, `200` and errors alike,
+  within the [request size limit](#request-size-limit).
+
+### Errors of the one-stock endpoint
+
+| Case | Status | `code` | Example |
+|---|---|---|---|
+| The symbol is not in the universe, in any form (`NOPE`, `aapl`, too long to be a symbol), for any request within the [request size limit](#request-size-limit). The `message` is "No stock with the symbol" followed by the symbol as asked | 404 | `not_found` | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| An unexpected failure | 500 | `internal_error` | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
+| The request line and headers are over the [request size limit](#request-size-limit) | 431 | none: the server never reads the request | none |
+
 ## Cross-origin requests
 
 When the web app is served from another origin than the server (`VITE_API_URL` set), the
@@ -341,7 +416,7 @@ its own example, linked from the [error codes](#error-codes) table. Error respon
 | `code` | Status | Sent when | Example |
 |---|---|---|---|
 | `bad_request` | 400 | The server cannot read or use the request: its path under `/api` cannot be decoded (a `%` not followed by two hexadecimal digits, for example `GET /api/%zz`); or a query parameter the endpoint needs is missing or unusable (for example `range` on [the history](#errors-of-this-endpoint): missing, empty, unknown, wrong case or repeated); or an optional query parameter the endpoint documents is given but unusable (`count` on [the stock list](#list-size-count): out of range, not in the accepted form, empty or repeated); or it has a body that cannot be parsed on an endpoint that exists for its method and path. No endpoint takes a body today. Query parameters an endpoint does not document are ignored, never an error | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
-| `not_found` | 404 | The request can be read, but there is no endpoint for this method and path under `/api`, for example `GET /api/nope`, or `OPTIONS /api/stocks`; or the path names something that does not exist, for example a symbol not in the universe in any form (`GET /api/stocks/NOPE/history`, `GET /api/stocks/aapl/history`, or a symbol too long to be one, for any request within the [request size limit](#request-size-limit)). Any other client error on a request with no endpoint (a body that cannot be parsed, too large, of an unknown media type) is also `not_found`: the missing endpoint is the answer | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
+| `not_found` | 404 | The request can be read, but there is no endpoint for this method and path under `/api`, for example `GET /api/nope`, or `OPTIONS /api/stocks`; or the path names something that does not exist, for example a symbol not in the universe in any form (`GET /api/stocks/NOPE`, `GET /api/stocks/NOPE/history`, `GET /api/stocks/aapl/history`, or a symbol too long to be one, for any request within the [request size limit](#request-size-limit)). Any other client error on a request with no endpoint (a body that cannot be parsed, too large, of an unknown media type) is also `not_found`: the missing endpoint is the answer | [`rest/error-not-found.json`](examples/rest/error-not-found.json) |
 | `internal_error` | 500 | An unexpected failure while answering, for example building the stock list threw. The body says nothing about the cause | [`rest/error-internal-error.json`](examples/rest/error-internal-error.json) |
 
 No REST error code adds fields to `code` and `message` today.
@@ -355,7 +430,7 @@ answer, and its `message` describes that cause:
 |---|---|---|
 | 1 | The path can be decoded | `bad_request` (it cannot be matched to an endpoint) |
 | 2 | An endpoint exists for the method and path | `not_found` |
-| 3 | The things the path names exist (the history's symbol) | `not_found` |
+| 3 | The things the path names exist (the symbol of the one-stock endpoint or of the history) | `not_found` |
 | 4 | The query parameters the endpoint needs are usable (the history's `range`), and the optional ones it documents, when given (the stock list's `count`) | `bad_request` |
 | 5 | The body can be read | `bad_request` |
 

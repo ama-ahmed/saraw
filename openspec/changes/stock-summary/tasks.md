@@ -2,9 +2,9 @@
 
 ## 1. Contract
 
-- [ ] 1.1 `docs/api/rest.md`: `GET /api/stocks/{symbol}` (body, `ranges`, errors, cache header,
+- [x] 1.1 `docs/api/rest.md`: `GET /api/stocks/{symbol}` (body, `ranges`, errors, cache header,
   CORS) and the example `docs/api/examples/rest/get-api-stocks-symbol.json`.
-- [ ] 1.2 Decision note 0024: the one-stock endpoint, against "selected history only" and
+- [x] 1.2 Decision note 0024: the one-stock endpoint, against "selected history only" and
   "keep as is".
 
 ## 2. Server
