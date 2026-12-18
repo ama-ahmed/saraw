@@ -22,8 +22,8 @@ is 151, the real stocks.
 - **GIVEN** Markets shows 151 stocks
 - **WHEN** the user picks `20,000` in "Stocks"
 - **THEN** the address becomes `/?stocks=20000`, replacing the current history entry
-- **AND** the header shows `20,000 stocks` once the list has loaded, and the last row in symbol
-  order is a generated stock
+- **AND** the header shows `20,000 stocks` once the list has loaded
+- **AND** a search for `ZAAAA` shows one row, a generated stock
 - **AND** the search and the sort stay as they were
 
 #### Scenario: Back to the default
