@@ -46,3 +46,14 @@ renames any, the contract wins.
   branch.
 - Archive with `/openspec-archive-change`, then merge to `main` when the user says so.
 - Hand FPS (110+ on the user's 120 Hz Mac) at 20,000 stocks stays pending for the user.
+
+## 5. Fixes after the run report
+
+Approved by the user at the run report: fix the nits listed here; leave the list cache as it is
+(any `count` from 1 to 20,000, 8 sizes cached; noted in the README's known limitations); keep the
+breadth pills' old counts after a size change (only the code comment changes); keep the CPU test
+in `pnpm check` at 10 %. Owners as above.
+
+- [ ] 5.1 (Backend) Three nits: `applyConfig` restarts the flush timer only when `tickRate` changes; `considered()` does not copy the subscription keys at rows per tick 100 and reuses one scratch array when sampling; `count` validation uses the universe size from one place (no separate `MAX_LIST_COUNT`). Verify: tests that a `config` with the same tick rate does not move the batch schedule (fake timers) and that `count=20000` follows the universe constant; `pnpm check` passes.
+- [ ] 5.2 (Frontend) Toolbar as in `docs/design.md`: at 1280 px, Updates per second stays on the first row (right-aligned), wrapping only below about 1,100 px; at 375 px, Pause and Rows per tick share a line; the Resume button uses the solid accent fill with white text (no leftover hover, disabled or opacity style). Fix the `getBreadth` comment: it returns the latest valid breadth, which can belong to the previous size until a new one arrives. Verify: component tests for the Resume button's classes; the `@ui` screenshots in 5.3 show the layout.
+- [ ] 5.3 (Tests) Test nits: "Pick 20,000" types a search before the switch and checks it is kept; a direct test of `mulberry32` (values in [0, 1), the same sequence for one seed, different for another); the breadth and stats-readout no-render tests assert that no probed component renders, after checking at least one row is on screen; refresh the `@ui` toolbar screenshots and check the 1280 px and 375 px layouts against `docs/design.md`. Verify: `pnpm check` and `pnpm e2e` pass; the changed e2e tests pass 10 runs in a row (`--repeat-each=10 --workers=1`).
