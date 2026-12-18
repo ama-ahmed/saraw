@@ -5,7 +5,7 @@ import { usePriceFlash } from '@/list/flash.ts';
 import { useQuote } from '@/market/market.tsx';
 
 const PRICE =
-  '-mx-2 inline-block rounded-md px-2 text-[40px] leading-[44px] font-bold tabular-nums';
+  '-mx-2 inline-block rounded-md px-2 text-[36px] leading-[42px] font-bold tabular-nums';
 
 /** The price block with no stock to follow (yet): em dashes, no subscription. */
 export function PriceBlockEmpty() {
@@ -21,7 +21,7 @@ export function PriceBlockEmpty() {
 }
 
 function PriceBlockFrame({ children }: { children: React.ReactNode }) {
-  return <div className="mt-6">{children}</div>;
+  return <div>{children}</div>;
 }
 
 function Change({ children }: { children: React.ReactNode }) {

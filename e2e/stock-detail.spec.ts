@@ -26,7 +26,15 @@ const chip = connectionChip;
 const livePrice = (page: Page) => page.getByTestId('live-price');
 const chartCard = (page: Page) => page.getByTestId('chart-card');
 const canvas = (page: Page) => chartCard(page).locator('canvas').first();
-const tab = (page: Page, range: string) => page.getByRole('tab', { name: range, exact: true });
+const RANGE_NAME: Record<string, string> = {
+  '1D': 'Past day',
+  '1W': 'Past week',
+  '1M': 'Past month',
+  '1Y': 'Past year',
+};
+/** A range card: a tab whose name starts with the range's name ("Past week +1.2% ..."). */
+const tab = (page: Page, range: string) =>
+  page.getByRole('tab', { name: new RegExp(`^${RANGE_NAME[range]}\\b`) });
 const caption = (page: Page) => page.locator('figcaption');
 const search = (page: Page) => page.getByRole('textbox', { name: 'Search stocks' });
 const rows = (page: Page) => page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li');
@@ -594,9 +602,14 @@ test.describe('The page subscribes to its own stock', () => {
 
 test.describe('Range tabs', () => {
   test('1D is selected by default and the chart shows the 1D history', async ({ page }) => {
-    const history = page.waitForResponse(historyUrl('AAPL'));
+    // The page asks for all four ranges (the cards show each one's return).
+    const ranges: string[] = [];
+    page.on('request', (r) => {
+      if (historyUrl('AAPL').test(r.url()))
+        ranges.push(new URL(r.url()).searchParams.get('range') ?? '');
+    });
     await page.goto('/stocks/AAPL');
-    expect(new URL((await history).url()).searchParams.get('range')).toBe('1D');
+    await expect.poll(() => [...ranges].sort()).toEqual(['1D', '1M', '1W', '1Y']);
     await expect(tab(page, '1D')).toHaveAttribute('aria-selected', 'true');
     await expect(caption(page)).toContainText('over the past day');
     await waitForChart(page);
@@ -605,11 +618,8 @@ test.describe('Range tabs', () => {
   test('picking 1W selects it, updates the address, the chart and its text', async ({ page }) => {
     await page.goto('/stocks/AAPL');
     await waitForChart(page);
-    const history = page.waitForResponse(
-      (r) => historyUrl('AAPL').test(r.url()) && r.url().includes('range=1W'),
-    );
+    // The 1W history is already loaded for its card: the switch needs no new request.
     await tab(page, '1W').click();
-    await history;
     await expect(tab(page, '1W')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, '1D')).toHaveAttribute('aria-selected', 'false');
     await expect(page).toHaveURL(/\/stocks\/AAPL\?range=1W$/);
@@ -618,9 +628,11 @@ test.describe('Range tabs', () => {
   });
 
   test('the range comes from the address', async ({ page }) => {
-    const history = page.waitForResponse(historyUrl('AAPL'));
+    const history = page.waitForResponse(
+      (r) => historyUrl('AAPL').test(r.url()) && r.url().includes('range=1Y'),
+    );
     await page.goto('/stocks/AAPL?range=1Y');
-    expect(new URL((await history).url()).searchParams.get('range')).toBe('1Y');
+    await history;
     await expect(tab(page, '1Y')).toHaveAttribute('aria-selected', 'true');
     await expect(caption(page)).toContainText('over the past year');
     await waitForChart(page);
@@ -920,20 +932,20 @@ test.describe('Keyboard access', () => {
             style.boxShadow !== 'none';
           const label =
             el.getAttribute('role') === 'tab'
-              ? `tab:${el.textContent?.trim()}`
+              ? `tab:${el.firstElementChild?.textContent?.trim()}`
               : el.hasAttribute('data-watch-star')
                 ? `star:${el.getAttribute('aria-label')}`
                 : (el.textContent?.trim() ?? el.tagName);
           return { label, outlined };
         }),
       );
-      if (stops.at(-1)?.label === 'tab:1D') break;
+      if (stops.at(-1)?.label === 'tab:Past day') break;
     }
     const labels = stops.map((s) => s.label);
     const back = labels.indexOf('Markets');
-    const selected = labels.indexOf('tab:1D');
+    const selected = labels.indexOf('tab:Past day');
     expect(back, `Markets in ${labels.join(' > ')}`).toBeGreaterThanOrEqual(0);
-    expect(selected, `tab 1D in ${labels.join(' > ')}`).toBeGreaterThan(back);
+    expect(selected, `tab Past day in ${labels.join(' > ')}`).toBeGreaterThan(back);
     // Order of the page (watchlist spec, "Star a stock from its page"): link, star, range tab.
     const star = labels.indexOf('star:Watch AAPL');
     expect(star, `star in ${labels.join(' > ')}`).toBeGreaterThan(back);
@@ -941,5 +953,104 @@ test.describe('Keyboard access', () => {
     expect(stops[star]?.outlined).toBe(true);
     expect(stops[back]?.outlined).toBe(true);
     expect(stops[selected]?.outlined).toBe(true);
+  });
+});
+
+test.describe('Stock desk', () => {
+  test('on a desktop the cards sit above the chart and the price panel above the live ticks', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/stocks/AAPL');
+    await waitForChart(page);
+    const cards = await page.getByRole('tablist', { name: 'Range' }).boundingBox();
+    const chart = await chartCard(page).boundingBox();
+    const panel = await page.getByRole('region', { name: 'Price' }).boundingBox();
+    const ticks = await page.getByRole('heading', { name: 'Live ticks' }).boundingBox();
+    expect(cards && chart && panel && ticks).toBeTruthy();
+    if (!cards || !chart || !panel || !ticks) return;
+    expect(cards.y + cards.height).toBeLessThanOrEqual(chart.y);
+    expect(panel.x).toBeGreaterThanOrEqual(chart.x + chart.width);
+    expect(panel.y + panel.height).toBeLessThanOrEqual(ticks.y);
+    expect(Math.abs(panel.y - cards.y)).toBeLessThan(4);
+  });
+
+  test('each card shows its return and range, and the heading matches the selected one', async ({
+    page,
+  }) => {
+    await page.goto('/stocks/AAPL?range=1M');
+    await waitForChart(page);
+    for (const range of ['1D', '1W', '1M', '1Y']) {
+      await expect(tab(page, range).getByTestId('range-change')).toHaveText(/^[+−]?\d+\.\d{2}%$/);
+      await expect(tab(page, range).getByTestId('range-span')).toHaveText(
+        /^\$[\d,]+\.\d{2} – \$[\d,]+\.\d{2}$/,
+      );
+    }
+    await expect(page.locator('#chart-heading')).toHaveText(
+      /^AAPL over the past month [+−]?\d+\.\d{2}%$/,
+    );
+    // The heading and the selected card follow the same price.
+    await expect
+      .poll(async () => {
+        const card = await tab(page, '1M').getByTestId('range-change').innerText();
+        const head = await page.getByTestId('chart-change').innerText();
+        return card === head;
+      })
+      .toBe(true);
+  });
+
+  test('the chart marks its high and low, and the previous close on 1D only', async ({ page }) => {
+    await page.goto('/stocks/AAPL');
+    await waitForChart(page);
+    const host = chartCard(page).locator('[data-trend]');
+    await expect(host).toHaveAttribute('data-high', /^\d+\.\d{2}$/);
+    await expect(host).toHaveAttribute('data-low', /^\d+\.\d{2}$/);
+    await expect(host).toHaveAttribute('data-previous-close', /^\d+\.\d{2}$/);
+    await expect(page.getByTestId('chart-high')).toHaveText(/^High \$[\d,]+\.\d{2}$/);
+    await expect(page.getByTestId('chart-low')).toHaveText(/^Low \$[\d,]+\.\d{2}$/);
+    const high = Number(await host.getAttribute('data-high'));
+    const low = Number(await host.getAttribute('data-low'));
+    expect(high).toBeGreaterThanOrEqual(low);
+    // The chart's previous close is the panel's.
+    const close = await host.getAttribute('data-previous-close');
+    await expect(page.getByTestId('previous-close')).toHaveText(`$${close}`);
+
+    await tab(page, '1W').click();
+    await expect(host).not.toHaveAttribute('data-previous-close', /./);
+    await expect(page.getByTestId('chart-previous-close')).toBeHidden();
+  });
+
+  test('the price panel shows the day range, volumes, previous close and market cap', async ({
+    page,
+  }) => {
+    await page.goto('/stocks/AAPL');
+    await expect(livePrice(page)).toHaveText(PRICE);
+    await expect(page.getByTestId('day-low')).toHaveText(/^\$[\d,]+\.\d{2}$/);
+    await expect(page.getByTestId('day-high')).toHaveText(/^\$[\d,]+\.\d{2}$/);
+    await expect(page.getByTestId('volume')).toHaveText(/^\d[\d.]*[KMB]?$/);
+    await expect(page.getByTestId('average-volume')).toHaveText(/^\d[\d.]*[KMB]?$/);
+    await expect(page.getByTestId('previous-close')).toHaveText(/^\$[\d,]+\.\d{2}$/);
+    await expect(page.getByTestId('market-cap')).toHaveText(/^\$[\d.]+[KMBT]$/);
+  });
+
+  test('live ticks fill in newest first, at most nine, and are not announced', async ({ page }) => {
+    await page.goto('/stocks/AAPL');
+    await expect(livePrice(page)).toHaveText(PRICE);
+    const list = page.getByRole('list', { name: 'Price updates' });
+    const rows = list.getByRole('listitem');
+    await expect(rows.first()).toHaveText(/^\d{2}:\d{2}:\d{2}/, { timeout: 20_000 });
+    await expect.poll(() => rows.count(), { timeout: 30_000 }).toBe(9);
+    await page.waitForTimeout(1500);
+    expect(await rows.count()).toBe(9);
+    const announced = await list.evaluate((el) => {
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        const role = node.getAttribute('role') ?? '';
+        if (node.getAttribute('aria-live') || ['status', 'log', 'alert'].includes(role)) {
+          return true;
+        }
+      }
+      return false;
+    });
+    expect(announced).toBe(false);
   });
 });

@@ -809,7 +809,7 @@ test.describe('The stock count follows the user between screens', () => {
   test('Range and count together', async ({ page }) => {
     await page.goto('/stocks/AAPL?stocks=5000');
     await expect(heading(page)).toHaveText(/Apple/);
-    await page.getByRole('tab', { name: '1W', exact: true }).click();
+    await page.getByRole('tab', { name: /^Past week/ }).click();
     await expect.poll(() => where(page)).toBe('/stocks/AAPL?stocks=5000&range=1W');
   });
 

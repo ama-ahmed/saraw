@@ -97,7 +97,7 @@ test.describe('The apps work on separate origins', () => {
     await page.goto(`${WEB}/stocks/AAPL?range=1W`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Apple Inc.');
     await expect(page.getByText('AAPL', { exact: true }).first()).toBeVisible();
-    await expect(page.getByRole('tab', { name: '1W', exact: true })).toHaveAttribute(
+    await expect(page.getByRole('tab', { name: /^Past week/ })).toHaveAttribute(
       'aria-selected',
       'true',
     );

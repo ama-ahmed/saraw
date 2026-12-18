@@ -981,3 +981,41 @@ order" and the A to Z test ran 30 of 30 over 10 repeats.
 dropped to save height). Restored on `fix/sector-card`; the card first cost 12 px and five list
 e2e tests that compare the visible rows failed, so the rows went from 24 to 22 px with 2 px
 padding: the section is no taller than before. `pnpm check` 968; `pnpm e2e` 290 passed, 1 skipped.
+
+### Session 11: feature 10, the stock desk (2026-12-18)
+
+The user looked at three stock page designs on the design canvas (F overview, G desk, H story)
+and picked G, with the range cards and figures moved above the chart. They asked whether to
+add the full TradingView chart library; the answer was no (decision 0023: Lightweight Charts
+is 56 KB gzipped and loads on demand, the full library is several MB, needs a licence request
+and would take over the page). A web-only change (`stock-detail-desk`), run lighter, in this
+session: no contract, the orchestrator built and tested it.
+
+- Gate 1 (proposal) approved; no contract gate (no protocol change, no packages).
+- Build: `RangeTabs.tsx` became `RangeCards.tsx` (four cards as the "Range" tab list, each its
+  own history query and live leaf); `ChartHeading`, `PricePanel` and `LiveTicks` are new;
+  `PriceChart` colors the line by the range's return, marks the high and low (series markers
+  plus HTML labels kept inside the chart's edges) and draws the previous close on 1D; the page
+  is a one-line header over a two-column grid from 1,024 px.
+- Browser check (1280 x 800, 375 x 812): the volume share "N% of an average day" read "0%" for
+  every stock, because the quote's volume counts since the server started and the stock
+  list's average volume is a real-size day. The panel shows the two volumes side by side
+  instead. The chart's own marker text and price-line title overlapped the edges and the
+  current-price label, so the labels became HTML over the canvas, raised above it.
+- Tests: unit tests for range figures, the tick list, card returns that follow the price,
+  the chart heading, line color, high/low marks, the 1D previous close, the price panel and
+  the live ticks; e2e for the desktop layout, the cards and heading, the chart marks, the
+  panel and the ticks; range tab locators now find the cards by name ("Past week …").
+- Final: `pnpm check` 984 tests; `pnpm e2e` 295 passed, 1 skipped (axe clean at 1280 x 800 and
+  375 x 812); `pnpm e2e:perf` 7 of 7, p95 4.2 to 4.3 ms; first JS 192.09 KB gzipped (was
+  190.10), the chart chunk 59.65 KB (was 55.92: the series markers plugin). The README
+  screenshot of the stock page is new.
+
+**Scenario changes after the proposal gate.** "Price panel" (stock-detail): "Volume 22.1K, 70%
+of an average day" became "Volume 22.1K, Average volume 31.4K", and the no-quote scenario now
+shows the average volume with the market cap. No other requirement of the spec mentions the
+volume. The two unit tests ran 10 of 10, the e2e test 10 of 10.
+
+**Follow-ups.**
+- On 1D the "Previous close" label sits at the chart's left edge and can come close to the
+  high's label when the day's high is early and near the close.

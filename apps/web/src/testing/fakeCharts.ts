@@ -6,10 +6,38 @@ export interface FakePoint {
   value: number;
 }
 
+export class FakePriceLine {
+  constructor(public options: Record<string, unknown>) {}
+  applyOptions(options: Record<string, unknown>): void {
+    this.options = { ...this.options, ...options };
+  }
+}
+
 export class FakeSeries {
   data: FakePoint[] = [];
   setDataCalls: FakePoint[][] = [];
   updates: FakePoint[] = [];
+  options: Record<string, unknown> = {};
+  priceLines: FakePriceLine[] = [];
+  markers: { time: number; text?: string; position: string }[] = [];
+
+  applyOptions(options: Record<string, unknown>): void {
+    this.options = { ...this.options, ...options };
+  }
+
+  createPriceLine(options: Record<string, unknown>): FakePriceLine {
+    const line = new FakePriceLine(options);
+    this.priceLines.push(line);
+    return line;
+  }
+
+  priceToCoordinate(price: number): number {
+    return 100 - price / 10;
+  }
+
+  removePriceLine(line: FakePriceLine): void {
+    this.priceLines = this.priceLines.filter((l) => l !== line);
+  }
 
   setData(points: FakePoint[]): void {
     this.data = [...points];
@@ -33,13 +61,22 @@ export class FakeChart {
     readonly options: Record<string, unknown>,
   ) {}
 
-  addSeries(): FakeSeries {
+  addSeries(_type: unknown, options: Record<string, unknown> = {}): FakeSeries {
     const series = new FakeSeries();
+    series.options = { ...options };
     this.series.push(series);
     return series;
   }
   timeScale() {
-    return { fitContent: () => {} };
+    return {
+      fitContent: () => {},
+      timeToCoordinate: (time: number) => time % 1000,
+      subscribeSizeChange: () => {},
+      subscribeVisibleLogicalRangeChange: () => {},
+    };
+  }
+  priceScale() {
+    return { width: () => 60 };
   }
   subscribeCrosshairMove(callback: (param: unknown) => void): void {
     this.crosshair = callback;
@@ -82,6 +119,14 @@ export const fakeLib = {
     const chart = new FakeChart(host, options);
     fake.charts.push(chart);
     return chart;
+  },
+  createSeriesMarkers(series: FakeSeries, markers: FakeSeries['markers']) {
+    series.markers = [...markers];
+    return {
+      setMarkers(next: FakeSeries['markers']) {
+        series.markers = [...next];
+      },
+    };
   },
   AreaSeries: { type: 'Area' },
   ColorType: { Solid: 'solid' },

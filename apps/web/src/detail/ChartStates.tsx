@@ -4,14 +4,10 @@ import { Button } from '@/components/ui/button.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { CHART_HEIGHT } from './chart/size.ts';
 
-/** The chart card: a surface with a border and 16 px of padding. */
+/** The chart's box inside the chart section's card (the section draws the surface). */
 export function ChartCard({ children, busy }: { children: ReactNode; busy?: boolean }) {
   return (
-    <div
-      aria-busy={busy || undefined}
-      className="rounded-2xl border border-border bg-card p-4"
-      data-testid="chart-card"
-    >
+    <div aria-busy={busy || undefined} data-testid="chart-card">
       {children}
     </div>
   );

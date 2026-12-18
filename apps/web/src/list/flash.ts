@@ -64,3 +64,19 @@ export function usePriceFlash(ref: RefObject<HTMLElement | null>, price: number 
     [],
   );
 }
+
+/**
+ * Tints an element once, as a price flash does, for a new item such as a live tick. Same rules:
+ * nothing under reduced motion or when the connection is not live.
+ */
+export function flashOnce(element: HTMLElement | null, up: boolean, live: boolean): void {
+  if (!element || typeof element.animate !== 'function') return;
+  if (prefersReducedMotion() || !live) return;
+  const tint = readTints()[up ? 'up' : 'down'];
+  element
+    .animate([{ backgroundColor: tint }, { backgroundColor: 'transparent' }], {
+      duration: FLASH_MS,
+      easing: 'ease-out',
+    })
+    .finished?.catch(() => {});
+}
