@@ -8,22 +8,6 @@ Visual rules are in `docs/design.md`.
 
 ## Requirements
 
-### Requirement: Stock facts
-The stock page SHALL show the stock's company name as its main heading, its symbol, its sector
-and its letter avatar, taken from the stock list (`GET /api/stocks`, cached as on Markets).
-While the list is loading and nothing is cached, placeholders SHALL take their place.
-
-#### Scenario: Facts shown
-- **WHEN** the page of `AAPL` opens
-- **THEN** the main heading is "Apple Inc.", and `AAPL` and `Technology` are shown
-
-#### Scenario: Slow stock list
-- **GIVEN** `GET /api/stocks` takes 2 seconds to answer and nothing is cached
-- **WHEN** the page of `AAPL` opens
-- **THEN** placeholders are shown in place of the name and sector
-- **WHEN** the list arrives
-- **THEN** "Apple Inc." and `Technology` are shown
-
 ### Requirement: Live price
 The page SHALL show the stock's latest price, change and change percent from the price socket,
 formatted and colored as on Markets, with the words "since previous close". It SHALL show an em
@@ -58,8 +42,8 @@ row. Prices SHALL NOT be live regions.
 
 ### Requirement: The page subscribes to its own stock
 While the page of a known stock is open it SHALL hold a subscription to that symbol, and
-release it when the page is left. It SHALL NOT subscribe to a symbol that is not in the stock
-list.
+release it when the page is left. A stock is known once its summary or a cached stock list holds
+it. The page SHALL NOT subscribe to a symbol whose summary answered 404.
 
 #### Scenario: Deep link subscribes
 - **GIVEN** a `live` connection with nothing subscribed
@@ -72,7 +56,7 @@ list.
 - **THEN** an `unsubscribe` holding `AAPL` is sent and a `subscribe` holding `MSFT`
 
 #### Scenario: Unknown symbol is not subscribed
-- **WHEN** the page of `NOPE` opens and the stock list has arrived
+- **WHEN** the page of `NOPE` opens and its summary has answered 404
 - **THEN** no `subscribe` holding `NOPE` is sent
 
 ### Requirement: Range tabs
@@ -204,32 +188,6 @@ and the range tabs SHALL keep working.
 - **WHEN** the endpoint answers normally again and the user presses "Try again"
 - **THEN** the chart is drawn
 
-### Requirement: Stock not found
-When the history answers 404, or the stock list fetched from the server does not hold the
-symbol, the page SHALL say that no stock has that symbol, with a link to Markets, and show no
-price, tabs or chart. A cached list without the symbol SHALL NOT decide it alone.
-
-#### Scenario: Unknown symbol
-- **WHEN** the browser opens `/stocks/NOPE`
-- **THEN** a heading "No stock called NOPE" and a link "Go to Markets" are shown
-- **AND** no price, range tabs or chart are shown
-
-#### Scenario: Stock newer than the cache
-- **GIVEN** a cached list of 151 stocks and a server now running with 5,000
-- **WHEN** the browser opens the page of a stock that only the new list holds
-- **THEN** the page of that stock is shown once the list arrives, not "No stock called"
-
-### Requirement: Stock list unavailable
-When the stock list cannot be loaded and nothing is cached, the page SHALL say it couldn't load
-the stock, with a "Try again" button that repeats the request.
-
-#### Scenario: List error, then retry
-- **GIVEN** `GET /api/stocks` answers 500 and nothing is cached
-- **WHEN** the page of `AAPL` opens
-- **THEN** "Couldn't load this stock" and a "Try again" button are shown
-- **WHEN** the endpoint answers normally again and the user presses "Try again"
-- **THEN** the page of `AAPL` is shown
-
 ### Requirement: Chart failures are contained
 If the chart's code cannot be downloaded, or drawing the chart throws, the chart area SHALL say
 "Couldn't load the chart" with a "Try again" button, and the rest of the page SHALL keep
@@ -246,7 +204,8 @@ working.
 ### Requirement: Offline
 While the browser is offline and the history is not loaded, the chart area SHALL say the chart
 needs a connection, and the chart SHALL load when the browser is back online, without a
-reload. Facts from a cached list and the last known price SHALL still show.
+reload. Facts from a cached list and the last known price SHALL still show, and the range cards
+SHALL show `—` until the summary loads.
 
 #### Scenario: Offline deep link
 - **GIVEN** the stock list loaded once in this browser
@@ -254,7 +213,7 @@ reload. Facts from a cached list and the last known price SHALL still show.
 - **THEN** "Apple Inc." is shown from the cache, the offline banner is shown, and the chart area
   says "You're offline. The chart will load when your connection is back."
 - **WHEN** the browser is back online
-- **THEN** the chart is drawn
+- **THEN** the chart is drawn and the cards show their figures
 
 ### Requirement: The chart loads on demand
 The chart's code SHALL be in its own file, downloaded only when a stock page is shown, and not
@@ -345,37 +304,6 @@ chart's code or the history loads, and not in the chart's error states.
 - **WHEN** the page of `AAPL` shows "Couldn't load the price history"
 - **THEN** the credit is not shown
 
-### Requirement: Range returns
-Each range card SHALL show the stock's signed change % over its range, from the first point of
-that range's history to the latest price, and its lowest and highest price over the range as
-"$low – $high", the latest price included. The page SHALL request the four ranges' histories
-when it opens. A card SHALL show `—` for its figures until its history arrives, and SHALL still
-pick its range.
-
-#### Scenario: Returns shown
-- **GIVEN** the page of `AAPL`, a `live` connection and the four histories loaded
-- **THEN** each card shows a signed change % like `+2.35%` and a range like `$219.12 – $238.31`
-- **AND** the "Past year" card's change equals the change from the first point of the 1Y
-  history to the price shown, to two decimals
-
-#### Scenario: Four histories on open
-- **WHEN** the page of `AAPL` opens
-- **THEN** the histories for 1D, 1W, 1M and 1Y are requested
-- **WHEN** the user then picks "Past month"
-- **THEN** no new history request is made and the chart shows the 1M history
-
-#### Scenario: Before its history
-- **GIVEN** the 1W history takes 2 seconds to answer
-- **WHEN** the page of `AAPL` opens
-- **THEN** the "Past week" card shows `—` for its change and range
-- **WHEN** the history arrives
-- **THEN** the card shows its change and range
-
-#### Scenario: Cards follow the price
-- **GIVEN** the page of `AAPL` with the four histories loaded and a `live` connection
-- **WHEN** a new price arrives
-- **THEN** the "Past day" card's change is recomputed from that price
-
 ### Requirement: Chart heading and marks
 Above the chart the page SHALL show "{symbol} over the past {day, week, month or year}"
 followed by the range's signed change %. The line SHALL be drawn in the gain colour when that
@@ -400,21 +328,21 @@ SHALL show a dashed line at the previous close (price minus change) labelled "Pr
 - **THEN** the chart shows no "Previous close" line
 
 ### Requirement: Price panel
-Next to the chart the page SHALL show a price panel: the live price, change and change % since
-previous close (as in "Live price"), the day range (the quote's `low` and `high`) as a bar with
-a marker at the price, the volume (the quote's) and the average volume (the stock list's) side
-by side, the previous close (price minus change) and the market cap. Figures from quotes
-SHALL show `—` until the first quote.
+Next to the chart the page SHALL show a price panel: the live price and change (as in "Live
+price"), the day range (quote `low` to `high`) as a bar marking the price, the volume (the
+quote's) and average volume (the stock's), the previous close (price minus change) and the
+market cap. Quote figures SHALL show `—` until the first quote; the stock's, until the summary
+or a cached list gives them.
 
 #### Scenario: Panel figures
 - **GIVEN** the page of `AAPL` and a quote with price `231.04`, change `-0.62`, low `228.68`,
-  high `232.10` and volume `22100`, and a stock list with average volume `31400` and market cap
+  high `232.10` and volume `22100`, and a summary with average volume `31400` and market cap
   `3480000000000`
 - **THEN** the panel shows "Day range" with `$228.68` and `$232.10`, "Volume" `22.1K`, "Average
   volume" `31.4K`, "Previous close" `$231.66` and "Market cap" `$3.48T`
 
 #### Scenario: Before the first quote
-- **GIVEN** the connection is still `connecting`
+- **GIVEN** the connection is still `connecting` and the summary is loaded
 - **WHEN** the page of `AAPL` opens
 - **THEN** the day range, volume and previous close show `—`, and the average volume and market
   cap are shown
@@ -445,3 +373,98 @@ page opens.
 - **WHEN** the user goes back to Markets and opens `AAPL` again
 - **THEN** the list starts with "Waiting for the first update…" or with updates received after
   the page opened again
+
+### Requirement: Stock facts from the summary
+The stock page SHALL show the stock's company name as its main heading, its symbol, its sector
+and its letter avatar, taken from the stock's summary (`GET /api/stocks/{symbol}`), and SHALL
+NOT request the stock list. While the summary loads, facts from a stock list already cached in
+this browser SHALL show at once; with none, placeholders SHALL take their place.
+
+#### Scenario: Facts shown
+- **WHEN** the page of `AAPL` opens
+- **THEN** the main heading is "Apple Inc.", and `AAPL` and `Technology` are shown
+- **AND** no request is made to `GET /api/stocks`
+
+#### Scenario: Slow summary, nothing cached
+- **GIVEN** `GET /api/stocks/AAPL` takes 2 seconds to answer and no stock list is cached
+- **WHEN** the page of `AAPL` opens
+- **THEN** placeholders are shown in place of the name and sector
+- **WHEN** the summary arrives
+- **THEN** "Apple Inc." and `Technology` are shown
+
+#### Scenario: From Markets
+- **GIVEN** Markets has loaded its list
+- **WHEN** the user opens the page of `AAPL` from the list and the summary is slow
+- **THEN** "Apple Inc." and `Technology` are shown at once, before the summary arrives
+
+### Requirement: Unknown stock
+When the summary or the history answers 404, the page SHALL say that no stock has that symbol,
+with a link to Markets, and show no price, cards, chart or ticks. A cached stock list SHALL NOT
+decide it.
+
+#### Scenario: Unknown symbol
+- **WHEN** the browser opens `/stocks/NOPE`
+- **THEN** a heading "No stock called NOPE" and a link "Go to Markets" are shown
+- **AND** no price, range cards or chart are shown
+
+#### Scenario: Stock missing from the cached list
+- **GIVEN** a cached list of 151 stocks
+- **WHEN** the browser opens the page of a stock that only the 5,000-stock list holds
+- **THEN** the page of that stock is shown, not "No stock called"
+
+### Requirement: Stock unavailable
+When the summary cannot be loaded (a network error, or a status other than 2xx and 404) and no
+cached stock list holds the symbol, the page SHALL say it couldn't load the stock, with a "Try
+again" button that repeats the request. With cached facts the page SHALL stay up, its cards
+showing `—`.
+
+#### Scenario: Summary error, then retry
+- **GIVEN** `GET /api/stocks/AAPL` answers 500 and no stock list is cached
+- **WHEN** the page of `AAPL` opens
+- **THEN** "Couldn't load this stock" and a "Try again" button are shown
+- **WHEN** the endpoint answers normally again and the user presses "Try again"
+- **THEN** the page of `AAPL` is shown
+
+#### Scenario: Summary error with cached facts
+- **GIVEN** a cached stock list holding `AAPL`, and `GET /api/stocks/AAPL` answers 500
+- **WHEN** the page of `AAPL` opens
+- **THEN** "Apple Inc." and the live price are shown and the cards show `—`
+
+### Requirement: Range returns from the summary
+Each range card SHALL show the signed change % from the range's first price to the latest
+price, and "$low – $high" over the range, the latest price included. First price, low and high
+SHALL come from the summary's `ranges`; the selected card SHALL use its loaded history instead,
+so it matches the chart heading. A card SHALL show `—` until its figures arrive, and SHALL
+still pick its range.
+
+#### Scenario: Returns shown
+- **GIVEN** the page of `AAPL`, a `live` connection and the summary loaded
+- **THEN** each card shows a signed change % like `+2.35%` and a range like `$219.12 – $238.31`
+- **AND** the "Past year" card's change equals the change from the summary's `ranges.1Y.first`
+  to the price shown, to two decimals
+
+#### Scenario: Before the summary
+- **GIVEN** the summary takes 2 seconds to answer
+- **WHEN** the page of `AAPL` opens
+- **THEN** the "Past week" card shows `—` for its change and range
+- **WHEN** the summary arrives
+- **THEN** the card shows its change and range
+
+#### Scenario: Cards follow the price
+- **GIVEN** the page of `AAPL` with the summary loaded and a `live` connection
+- **WHEN** a new price arrives
+- **THEN** the "Past week" card's change is recomputed from that price
+
+#### Scenario: Selected card matches the heading
+- **GIVEN** the page of `AAPL` on 1M with the 1M history loaded
+- **THEN** the "Past month" card's change and the chart heading's change are the same
+
+### Requirement: Histories on demand
+On open the page SHALL request the summary and the selected range's history only. Another
+range's history SHALL be requested when its card is picked, and kept in memory as before.
+
+#### Scenario: Two calls on open
+- **WHEN** the page of `AAPL` opens on 1D
+- **THEN** `GET /api/stocks/AAPL` and the 1D history are requested, and no other history
+- **WHEN** the user then picks "Past month"
+- **THEN** the 1M history is requested and the chart shows it

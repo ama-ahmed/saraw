@@ -130,10 +130,10 @@ another address SHALL show that address's screen again. The price connection SHA
 - **THEN** focus is on its heading, and both controls are reachable with the keyboard with a
   visible focus outline
 
-### Requirement: The stock count follows the user between screens
+### Requirement: The stock count carries over between screens
 When Markets shows a stock count other than the default, links from Markets to a stock's page,
 and from that page back to Markets, SHALL carry the same `stocks` parameter. A stock's page SHALL
-look its stock up in the list of that count (151 without the parameter).
+show any stock the server knows, whatever the count in the address.
 
 #### Scenario: Generated stock from a large list
 - **GIVEN** Markets at `/?stocks=20000`
@@ -154,5 +154,4 @@ look its stock up in the list of that count (151 without the parameter).
 
 #### Scenario: Stock outside the count
 - **WHEN** the browser opens the page of a generated stock without `stocks` in the address
-- **THEN** the "not found" state of the stock page is shown, as for any symbol the list does not
-  hold
+- **THEN** the page shows that stock's name, and its "Markets" link goes to `/`
