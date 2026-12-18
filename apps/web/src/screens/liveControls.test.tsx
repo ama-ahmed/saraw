@@ -483,11 +483,24 @@ describe('Stats readout', () => {
 });
 
 describe('A breadth message renders no quote component', () => {
-  it('receiving one records no StockList or StockRow render', async () => {
+  it('receiving one records no render of any probed component', async () => {
     await open('/?stocks=1000');
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     const renders: string[] = [];
     setRenderProbe((component, key) => renders.push(`${component}:${key}`));
+    // Control: a quote does render the cell that shows it, so an empty list below means something.
+    const symbol = q('a[href^="/stocks/"]')?.getAttribute('href')?.split(/[/?]/)[2] ?? '';
+    expect(symbol).not.toBe('');
+    act(() =>
+      FakeSocket.last.receive({
+        type: 'quotes',
+        seq: 1,
+        quotes: [{ symbol, price: 321.5, change: 1, changePercent: 1, ts: 1e12 }],
+      }),
+    );
+    h.frame();
+    expect(renders.some((r) => r.startsWith(`PriceValue:${symbol}`))).toBe(true);
+    renders.length = 0;
     act(() =>
       FakeSocket.last.receive({
         type: 'breadth',
@@ -498,10 +511,9 @@ describe('A breadth message renders no quote component', () => {
         ts: 1,
       }),
     );
+    h.frame();
     expect(q('[data-slot="breadth-pills"]')?.textContent).toContain('520');
-    expect(renders.filter((r) => r.startsWith('StockList') || r.startsWith('StockRow'))).toEqual(
-      [],
-    );
+    expect(renders).toEqual([]);
   });
 });
 
