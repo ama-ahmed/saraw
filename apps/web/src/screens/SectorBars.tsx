@@ -68,7 +68,9 @@ function Row({
     >
       {/* Named by its visible sector name and a spoken sentence (no aria-label), so the name
           holds what the screen shows; the bar and the figures are drawn for the eye only. */}
-      <span className="line-clamp-2 leading-4 font-semibold lg:block lg:truncate lg:leading-[18px]">{sector}</span>
+      <span className="line-clamp-2 leading-4 font-semibold lg:block lg:truncate lg:leading-[18px]">
+        {sector}
+      </span>
       <span aria-hidden="true" className="relative h-2.5" data-slot="sector-bar">
         <span className="absolute -inset-y-1 left-1/2 w-px bg-line-strong" />
         {width > 0 ? (
