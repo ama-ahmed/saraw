@@ -9,6 +9,10 @@ export const SOCKET_PATH = '/ws';
 export const MAX_SUBSCRIBED_SYMBOLS = 1000;
 export const MIN_TICK_RATE = 1;
 export const MAX_TICK_RATE = 60;
+export const MIN_ROWS_PER_TICK = 1;
+export const MAX_ROWS_PER_TICK = 100;
+/** The server's universe: the most stocks `breadth` can count (docs/api/socket.md). */
+export const MAX_BREADTH = 20_000;
 export const CONNECT_TIMEOUT_MS = 10_000;
 export const DEAD_AFTER_HEARTBEATS = 2.5;
 
@@ -58,14 +62,31 @@ export const ErrorMessage = z.object({
 });
 export type ErrorMessage = z.infer<typeof ErrorMessage>;
 
+export const BreadthMessage = z.object({
+  type: z.literal('breadth'),
+  count: z.number().int().min(1).max(MAX_BREADTH),
+  advancing: z.number().int().min(0),
+  declining: z.number().int().min(0),
+  unchanged: z.number().int().min(0),
+  ts: z.number().int(),
+});
+export type BreadthMessage = z.infer<typeof BreadthMessage>;
+
 export type ServerMessage =
-  HelloMessage | SnapshotMessage | QuotesMessage | HeartbeatMessage | ErrorMessage;
+  HelloMessage | SnapshotMessage | QuotesMessage | HeartbeatMessage | ErrorMessage | BreadthMessage;
 
 // Client messages the web app sends (built in code, so types only).
 export type ClientMessage =
   | { type: 'subscribe'; symbols: string[] }
   | { type: 'unsubscribe'; symbols: string[] }
-  | { type: 'config'; tickRate: number };
+  | {
+      type: 'config';
+      /** Required in every `config`, so an older server still accepts it. */
+      tickRate: number;
+      paused?: boolean;
+      rowsPerTick?: number;
+      breadth?: number;
+    };
 
 // REST: docs/api/rest.md
 

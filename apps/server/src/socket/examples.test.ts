@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.ts';
+import { BreadthMessage } from '../protocol/index.ts';
 import { type Json, TestClient } from './test-client.ts';
 
 function example(name: string): unknown {
@@ -18,6 +19,7 @@ const INTEGER_FIELDS: Record<string, readonly string[]> = {
   snapshot: ['.quotes[].ts'],
   quotes: ['.seq', '.quotes[].ts'],
   heartbeat: ['.ts'],
+  breadth: ['.count', '.advancing', '.declining', '.unchanged', '.ts'],
   error: [],
 };
 
@@ -56,8 +58,10 @@ beforeAll(async () => {
   const port = typeof address === 'object' && address ? address.port : 0;
   client = await TestClient.connect(`ws://127.0.0.1:${port}/ws?v=1`);
   await client.waitForType('hello');
+  client.send({ type: 'config', tickRate: 10, breadth: 1000 });
   client.send({ type: 'subscribe', symbols: ['AAPL', 'MSFT', 'NOPE'] });
   await client.waitForType('error');
+  await client.waitForType('breadth');
   await client.waitForType('quotes');
   await client.waitForType('heartbeat');
 });
@@ -67,13 +71,22 @@ afterAll(async () => {
 });
 
 describe('server output matches docs/api/examples/socket/server', () => {
-  for (const type of ['hello', 'snapshot', 'quotes', 'heartbeat', 'error']) {
+  for (const type of ['hello', 'snapshot', 'quotes', 'heartbeat', 'breadth', 'error']) {
     it(`${type} has the same fields and types as its example`, () => {
       const real = client.ofType(type)[0];
       expect(real).toBeDefined();
       expect(shapeFor(type, real)).toEqual(shapeFor(type, example(type)));
     });
   }
+  it('breadth parses with the same schema as its example and adds up to count', () => {
+    const real = BreadthMessage.parse(client.ofType('breadth')[0]);
+    expect(BreadthMessage.safeParse(example('breadth')).success).toBe(true);
+    expect(real.count).toBe(1000);
+    expect(real.advancing + real.declining + real.unchanged).toBe(real.count);
+    expect(Object.keys(client.ofType('breadth')[0] as Json).sort()).toEqual(
+      Object.keys(example('breadth') as Json).sort(),
+    );
+  });
   it('hello has the same fixed values', () => {
     expect(client.ofType('hello')[0]).toEqual({ ...(example('hello') as Json), heartbeatMs: 50 });
   });
@@ -90,7 +103,7 @@ describe('server output matches docs/api/examples/socket/server', () => {
 });
 
 describe('the example checks fail when an example and the code disagree', () => {
-  const types = ['hello', 'snapshot', 'quotes', 'heartbeat', 'error'];
+  const types = ['hello', 'snapshot', 'quotes', 'heartbeat', 'breadth', 'error'];
   const firstField = (value: Json) => Object.keys(value)[0] as string;
 
   for (const type of types) {

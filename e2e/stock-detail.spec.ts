@@ -6,6 +6,7 @@ import {
   fetchStocks,
   historyUrl,
   type SocketSpy,
+  STOCKS_URL,
   spyOnSocket,
 } from './support.ts';
 
@@ -406,7 +407,7 @@ test.describe('Stock facts', () => {
 
   test('a slow list shows placeholders, then the facts', async ({ page }) => {
     const slow = gate();
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await slow.opened;
       await route.continue();
     });
@@ -782,7 +783,7 @@ test.describe('Stock not found', () => {
     }, CACHE_KEY);
 
     const slow = gate();
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await slow.opened;
       await route.continue();
     });
@@ -799,12 +800,12 @@ test.describe('Stock list unavailable', () => {
   test('a 500 shows "Couldn\'t load this stock" and "Try again" brings the page', async ({
     page,
   }) => {
-    await page.route('**/api/stocks', (route) => route.fulfill({ status: 500, body: '{}' }));
+    await page.route(STOCKS_URL, (route) => route.fulfill({ status: 500, body: '{}' }));
     await page.goto('/stocks/AAPL');
     await expect(page.getByText("Couldn't load this stock")).toBeVisible({ timeout: 15_000 });
     await expect(tryAgain(page)).toBeVisible();
 
-    await page.unroute('**/api/stocks');
+    await page.unroute(STOCKS_URL);
     await tryAgain(page).click();
     await expect(heading(page)).toHaveText('Apple Inc.');
     await waitForChart(page);

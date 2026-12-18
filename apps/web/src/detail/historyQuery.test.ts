@@ -5,7 +5,7 @@ import {
   persistQueryClientSave,
 } from '@tanstack/react-query-persist-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPersistOptions, STOCKS_KEY } from '@/stocks/stocksQuery.ts';
+import { createPersistOptions, DEFAULT_STOCKS_KEY } from '@/stocks/stocksQuery.ts';
 import { HISTORY_STALE_MS, historyQuery } from './historyQuery.ts';
 
 const history = { symbol: 'AAPL', range: '1D', intervalMs: 300_000, points: [{ ts: 0, price: 1 }] };
@@ -41,7 +41,9 @@ describe('history query', () => {
       removeItem: (k: string) => void data.delete(k),
     } as unknown as Storage;
     const client = new QueryClient();
-    client.setQueryData(STOCKS_KEY, [{ symbol: 'AAPL', name: 'Apple Inc.', sector: 'Technology' }]);
+    client.setQueryData(DEFAULT_STOCKS_KEY, [
+      { symbol: 'AAPL', name: 'Apple Inc.', sector: 'Technology' },
+    ]);
     await client.fetchQuery(historyQuery('AAPL', '1D'));
     expect(client.getQueryData(['history', 'AAPL', '1D'])).toBeDefined();
     const options = createPersistOptions(storage, 'x');
@@ -50,7 +52,7 @@ describe('history query', () => {
     const restored = new QueryClient();
     await persistQueryClientRestore({ queryClient: restored, ...options });
     expect(restored.getQueryData(['history', 'AAPL', '1D'])).toBeUndefined();
-    expect(restored.getQueryData(STOCKS_KEY)).toBeDefined();
+    expect(restored.getQueryData(DEFAULT_STOCKS_KEY)).toBeDefined();
   });
 
   it('does not retry a 404, and retries other failures once', async () => {

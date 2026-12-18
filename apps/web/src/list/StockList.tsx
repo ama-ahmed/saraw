@@ -5,6 +5,7 @@ import { TableCell, TableRow } from '@/components/ui/table.tsx';
 import { probeRender } from '@/lib/renderProbe.ts';
 import { cn } from '@/lib/utils.ts';
 import type { Stock } from '@/market/protocol/schemas.ts';
+import { stocksSuffix, useStockCount } from '@/stocks/stockCount.ts';
 import { WatchStar } from '@/watchlist/WatchStar.tsx';
 import { Avatar, ChangeValue, PriceValue } from './cells.tsx';
 import { ScrollStateContext } from './flash.ts';
@@ -29,10 +30,12 @@ export interface StockListProps {
 /** The list: a table from 640 px wide, cards below. Only the rows near the screen exist. */
 export function StockList(props: StockListProps) {
   probeRender('StockList');
+  // The stock count travels with the link, so the stock's page looks it up in the same list.
+  const query = stocksSuffix(useStockCount());
   return useIsDesktop() ? (
-    <DesktopTable key="table" {...props} />
+    <DesktopTable key="table" {...props} query={query} />
   ) : (
-    <PhoneCards key="cards" rows={props.rows} symbols={props.symbols} />
+    <PhoneCards key="cards" rows={props.rows} symbols={props.symbols} query={query} />
   );
 }
 
@@ -45,9 +48,17 @@ const SURFACE = 'overflow-clip rounded-2xl border border-border bg-card';
 const ROW_LINK =
   'block min-w-0 outline-none after:absolute after:inset-0 after:content-[""] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring';
 
-function StockLink({ stock, children }: { stock: Stock; children: React.ReactNode }) {
+function StockLink({
+  stock,
+  query,
+  children,
+}: {
+  stock: Stock;
+  query: string;
+  children: React.ReactNode;
+}) {
   return (
-    <Link href={`/stocks/${encodeURIComponent(stock.symbol)}`} className={ROW_LINK}>
+    <Link href={`/stocks/${encodeURIComponent(stock.symbol)}${query}`} className={ROW_LINK}>
       {children}
     </Link>
   );
@@ -119,9 +130,11 @@ const CELL = 'overflow-hidden p-0 px-4 align-middle shadow-[inset_0_-1px_0_var(-
 const TableStockRow = memo(function TableStockRow({
   stock,
   index,
+  query,
 }: {
   stock: Stock;
   index: number;
+  query: string;
 }) {
   probeRender('StockRow', stock.symbol);
   return (
@@ -131,7 +144,7 @@ const TableStockRow = memo(function TableStockRow({
       style={{ height: TABLE_ROW_HEIGHT }}
     >
       <TableCell className={cn(CELL, 'text-ellipsis whitespace-nowrap')}>
-        <StockLink stock={stock}>
+        <StockLink stock={stock} query={query}>
           <span className="flex items-center gap-3">
             <Avatar symbol={stock.symbol} sector={stock.sector} />
             <span className="min-w-0">
@@ -174,7 +187,7 @@ function Spacer({ height }: { height: number }) {
   );
 }
 
-function DesktopTable({ rows, symbols, sort, onSort }: StockListProps) {
+function DesktopTable({ rows, symbols, sort, onSort, query }: StockListProps & { query: string }) {
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const { items, paddingTop, paddingBottom, scrollState, visible } = useListVirtualizer(
     rows,
@@ -217,7 +230,7 @@ function DesktopTable({ rows, symbols, sort, onSort }: StockListProps) {
             {items.map((item) => {
               const stock = rows[item.index];
               return stock ? (
-                <TableStockRow key={stock.symbol} stock={stock} index={item.index} />
+                <TableStockRow key={stock.symbol} stock={stock} index={item.index} query={query} />
               ) : null;
             })}
             <Spacer height={paddingBottom} />
@@ -234,10 +247,12 @@ const CardRow = memo(function CardRow({
   stock,
   index,
   size,
+  query,
 }: {
   stock: Stock;
   index: number;
   size: number;
+  query: string;
 }) {
   probeRender('StockRow', stock.symbol);
   return (
@@ -248,7 +263,7 @@ const CardRow = memo(function CardRow({
       style={{ height: CARD_HEIGHT }}
     >
       <div className="min-w-0 flex-1">
-        <StockLink stock={stock}>
+        <StockLink stock={stock} query={query}>
           <span className="flex items-center gap-3">
             <Avatar symbol={stock.symbol} sector={stock.sector} className="size-10" />
             <span className="min-w-0 flex-1">
@@ -277,7 +292,11 @@ const CardRow = memo(function CardRow({
   );
 });
 
-function PhoneCards({ rows, symbols }: Pick<StockListProps, 'rows' | 'symbols'>) {
+function PhoneCards({
+  rows,
+  symbols,
+  query,
+}: Pick<StockListProps, 'rows' | 'symbols'> & { query: string }) {
   const listRef = useRef<HTMLUListElement>(null);
   const { items, paddingTop, paddingBottom, scrollState, visible } = useListVirtualizer(
     rows,
@@ -298,7 +317,13 @@ function PhoneCards({ rows, symbols }: Pick<StockListProps, 'rows' | 'symbols'>)
           {items.map((item) => {
             const stock = rows[item.index];
             return stock ? (
-              <CardRow key={stock.symbol} stock={stock} index={item.index} size={rows.length} />
+              <CardRow
+                key={stock.symbol}
+                stock={stock}
+                index={item.index}
+                size={rows.length}
+                query={query}
+              />
             ) : null;
           })}
         </ul>

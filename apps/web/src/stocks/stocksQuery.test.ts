@@ -9,6 +9,7 @@ import {
   CACHE_KEY,
   createPersistOptions,
   createQueryClient,
+  DEFAULT_STOCKS_KEY,
   refetchAfterRestore,
   STOCKS_KEY,
   stocksQuery,
@@ -29,7 +30,8 @@ const stocks = [{ symbol: 'AAPL', name: 'Apple Inc.', sector: 'Technology' }];
 
 async function save(storage: MemoryStorage, buster: string) {
   const client = createQueryClient();
-  client.setQueryData(STOCKS_KEY, stocks);
+  client.setQueryData(DEFAULT_STOCKS_KEY, stocks);
+  client.setQueryData([...STOCKS_KEY, 1000], [...stocks, ...stocks]);
   client.setQueryData(['quote', 'AAPL'], { price: 1, change: 1, changePercent: 1 });
   client.setQueryData(['history', 'AAPL'], [1, 2]);
   const options = createPersistOptions(storage as unknown as Storage, buster);
@@ -38,22 +40,30 @@ async function save(storage: MemoryStorage, buster: string) {
 
 describe('stocks query', () => {
   it('has the documented cache settings', () => {
-    expect(stocksQuery.queryKey).toEqual(['stocks']);
-    expect(stocksQuery.staleTime).toBe(3_600_000);
-    expect(stocksQuery.gcTime).toBe(86_400_000);
-    expect(stocksQuery.refetchOnWindowFocus).toBe(false);
-    expect(stocksQuery.retry).toBe(1);
-    expect(stocksQuery.networkMode).toBe('always');
+    const query = stocksQuery(151);
+    expect(query.queryKey).toEqual(['stocks', 151]);
+    expect(query.staleTime).toBe(3_600_000);
+    expect(query.gcTime).toBe(86_400_000);
+    expect(query.refetchOnWindowFocus).toBe(false);
+    expect(query.retry).toBe(1);
+    expect(query.networkMode).toBe('always');
   });
 
-  it('persists only the stocks query, with no prices', async () => {
+  it('keeps one query per list size, in memory until picked again and fetched again', () => {
+    expect(stocksQuery().queryKey).toEqual(['stocks', 151]);
+    expect(stocksQuery(20000).queryKey).toEqual(['stocks', 20000]);
+    expect(stocksQuery(20000).staleTime).toBe(0);
+    expect(stocksQuery(1000).queryKey).not.toEqual(stocksQuery(5000).queryKey);
+  });
+
+  it('persists only the default list, with no prices (a 20,000-stock list is 1.5 MB)', async () => {
     const storage = new MemoryStorage();
     await save(storage, '0.2.0');
     const text = storage.getItem(CACHE_KEY) as string;
     const persisted = JSON.parse(text) as {
       clientState: { queries: Array<{ queryKey: unknown[] }> };
     };
-    expect(persisted.clientState.queries.map((q) => q.queryKey)).toEqual([['stocks']]);
+    expect(persisted.clientState.queries.map((q) => q.queryKey)).toEqual([['stocks', 151]]);
     for (const field of ['price', 'change', 'changePercent']) expect(text).not.toContain(field);
   });
 
@@ -66,21 +76,21 @@ describe('stocks query', () => {
       queryClient: same,
       ...createPersistOptions(storage as unknown as Storage, '0.2.0'),
     });
-    expect(same.getQueryData(STOCKS_KEY)).toEqual(stocks);
+    expect(same.getQueryData(DEFAULT_STOCKS_KEY)).toEqual(stocks);
 
     const other = createQueryClient();
     await persistQueryClientRestore({
       queryClient: other,
       ...createPersistOptions(storage as unknown as Storage, '0.3.0'),
     });
-    expect(other.getQueryData(STOCKS_KEY)).toBeUndefined();
+    expect(other.getQueryData(DEFAULT_STOCKS_KEY)).toBeUndefined();
   });
 
   it('fetches a restored list once more', async () => {
     const client = createQueryClient();
-    client.setQueryData(STOCKS_KEY, stocks);
+    client.setQueryData(DEFAULT_STOCKS_KEY, stocks);
     const queryFn = vi.fn(async () => stocks);
-    const observer = new QueryObserver(client, { ...stocksQuery, queryFn });
+    const observer = new QueryObserver(client, { ...stocksQuery(151), queryFn });
     const unsubscribe = observer.subscribe(() => {});
     expect(queryFn).not.toHaveBeenCalled(); // fresh: nothing to fetch yet
     await refetchAfterRestore(client);
@@ -101,7 +111,7 @@ describe('restored cache is checked', () => {
       queryClient: client,
       ...createPersistOptions(storage as unknown as Storage, '0.2.0'),
     });
-    return client.getQueryData(STOCKS_KEY);
+    return client.getQueryData(DEFAULT_STOCKS_KEY);
   }
 
   it('Damaged cache entry: drops the null entry and keeps the rest', async () => {

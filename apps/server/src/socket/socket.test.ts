@@ -202,7 +202,12 @@ describe('client examples over a real connection', () => {
   const dir = new URL('../../../../docs/api/examples/socket/client/', import.meta.url);
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
   it('finds every client example', () => {
-    expect(files.sort()).toEqual(['config.json', 'subscribe.json', 'unsubscribe.json']);
+    expect(files.sort()).toEqual([
+      'config-stream.json',
+      'config.json',
+      'subscribe.json',
+      'unsubscribe.json',
+    ]);
   });
   for (const file of files) {
     it(`${file} is not answered with an error`, async () => {
@@ -269,5 +274,72 @@ describe('snapshot content over a real connection', () => {
       const quotes = snap.quotes as Array<{ symbol: string }>;
       expect(quotes.map((q) => q.symbol)).toEqual(['AAPL']);
     }
+  });
+});
+
+describe('stream settings over a real connection', () => {
+  const symbols = Array.from({ length: 20 }, (_, i) => `ZAAA${String.fromCharCode(65 + i)}`);
+  // Messages are handled in order: when the sentinel is answered, the earlier ones were handled.
+  async function handled(c: TestClient) {
+    const errors = c.ofType('error').length;
+    c.send('sentinel, not json');
+    await c.waitFor(() => c.ofType('error').length > errors);
+  }
+
+  it('pause: no quotes and no breadth until the resume, then seq continues', async () => {
+    const c = await connect();
+    await c.waitForType('hello');
+    c.send({ type: 'config', tickRate: 60, breadth: 100 });
+    c.send({ type: 'subscribe', symbols });
+    await c.waitForType('quotes', 2);
+    await c.waitForType('breadth');
+    c.send({ type: 'config', tickRate: 60, paused: true, breadth: 100 });
+    await handled(c);
+    // A message already on its way may still arrive: count from a moment after the sentinel.
+    await sleep(100);
+    const quotes = c.ofType('quotes').length;
+    const breadth = c.ofType('breadth').length;
+    const lastSeq = c.ofType('quotes').at(-1)?.seq as number;
+    await sleep(1300);
+    expect(c.ofType('quotes')).toHaveLength(quotes);
+    expect(c.ofType('breadth')).toHaveLength(breadth);
+    expect(c.ofType('heartbeat').length).toBeGreaterThan(0);
+    c.send({ type: 'subscribe', symbols: ['AAPL'] });
+    await c.waitForType('snapshot', 2);
+    c.send({ type: 'config', tickRate: 60, paused: false, breadth: 100 });
+    await c.waitFor(() => c.ofType('quotes').length > quotes);
+    expect(c.ofType('quotes')[quotes]?.seq).toBe(lastSeq + 1);
+    await c.waitFor(() => c.ofType('breadth').length > breadth);
+  });
+
+  it('breadth: the first message within a second, none after it is turned off', async () => {
+    const c = await connect();
+    await c.waitForType('hello');
+    const sentAt = Date.now();
+    c.send({ type: 'config', tickRate: 10, breadth: 1000 });
+    await c.waitForType('breadth');
+    expect(Date.now() - sentAt).toBeLessThan(1000);
+    expect(c.ofType('breadth')[0]).toMatchObject({ count: 1000 });
+    c.send({ type: 'config', tickRate: 10, breadth: 0 });
+    await handled(c);
+    await sleep(50);
+    const count = c.ofType('breadth').length;
+    await sleep(1300);
+    expect(c.ofType('breadth')).toHaveLength(count);
+  });
+
+  it('a new connection starts from the defaults and gets no breadth', async () => {
+    const first = await connect();
+    await first.waitForType('hello');
+    first.send({ type: 'config', tickRate: 60, paused: true, rowsPerTick: 5, breadth: 1000 });
+    await handled(first);
+    first.close();
+    const c = await connect();
+    await c.waitForType('hello');
+    c.send({ type: 'subscribe', symbols });
+    await c.waitForType('quotes', 2);
+    expect(c.ofType('breadth')).toHaveLength(0);
+    const most = Math.max(...c.ofType('quotes').map((m) => (m.quotes as unknown[]).length));
+    expect(most).toBeGreaterThan(1);
   });
 });

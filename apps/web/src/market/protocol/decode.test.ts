@@ -16,6 +16,7 @@ describe('contract examples', () => {
 
   it('covers every server message type', () => {
     expect(files.sort()).toEqual([
+      'breadth.json',
       'error.json',
       'heartbeat.json',
       'hello.json',

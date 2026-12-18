@@ -10,10 +10,13 @@ export interface Stock {
 }
 
 export const MIN_STOCK_COUNT = 1;
-export const MAX_STOCK_COUNT = 5_000;
+export const MAX_STOCK_COUNT = 20_000;
+/** The server always simulates this many stocks, whatever `STOCK_COUNT` says. */
+export const UNIVERSE_SIZE = MAX_STOCK_COUNT;
+/** Size of the default list when `STOCK_COUNT` is not set: the real stocks. */
 export const DEFAULT_STOCK_COUNT = REAL_STOCKS.length;
 
-/** Reads STOCK_COUNT. Unset gives the default universe; anything else must be an integer 1 to 5,000. */
+/** Reads STOCK_COUNT. Unset gives the default universe; anything else must be an integer 1 to 20,000. */
 export function parseStockCount(raw: string | undefined): number {
   if (raw === undefined) return DEFAULT_STOCK_COUNT;
   const count = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
@@ -37,7 +40,7 @@ function seeded(seed: number): () => number {
   };
 }
 
-const GENERATOR_SEED = 5_000;
+const GENERATOR_SEED = 5_000; // kept from the 5,000 universe, so its stocks stay the same
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 // 'Z' + four base-26 letters: five characters, so never `NOPE` (four) and never one of the
@@ -52,10 +55,13 @@ function generatedSymbol(n: number): string {
   return `Z${letters}`;
 }
 
-/** Builds the universe: the real stocks first, then generated ones, up to `count`. */
+/**
+ * Builds the first `count` stocks of the universe: the real stocks, then generated ones. The
+ * server's own universe is `buildUniverse(UNIVERSE_SIZE)`; any smaller list is a prefix of it.
+ */
 export function buildUniverse(count: number = DEFAULT_STOCK_COUNT): Stock[] {
   if (!Number.isInteger(count) || count < MIN_STOCK_COUNT || count > MAX_STOCK_COUNT) {
-    throw new Error(`Invalid stock count ${count}: use 1 to 5,000`);
+    throw new Error(`Invalid stock count ${count}: use 1 to 20,000`);
   }
   const stocks: Stock[] = REAL_STOCKS.slice(0, count).map(
     ([symbol, name, sector, referencePrice]) => ({ symbol, name, sector, referencePrice }),

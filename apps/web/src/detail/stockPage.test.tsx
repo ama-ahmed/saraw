@@ -519,7 +519,7 @@ describe('Stock not found', () => {
     listDelay = new Promise<void>((r) => {
       release = r;
     });
-    h.queryClient.setQueryData(['stocks'], stocks.slice(1), { updatedAt: 1 });
+    h.queryClient.setQueryData(['stocks', 151], stocks.slice(1), { updatedAt: 1 });
     await open('/stocks/AAPL');
     await waitFor(() => expect(tab('1D')).toBeDefined());
     expect(text()).not.toContain('No stock called');
@@ -594,7 +594,7 @@ describe('Chart retry', () => {
 
 describe('Offline', () => {
   it('shows the cached facts and says the chart needs a connection, then draws it', async () => {
-    h.queryClient.setQueryData(['stocks'], stocks, { updatedAt: 1 });
+    h.queryClient.setQueryData(['stocks', 151], stocks, { updatedAt: 1 });
     onlineManager.setOnline(false);
     h.setOnline(false);
     listStatus = () => 500;

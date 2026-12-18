@@ -47,6 +47,7 @@ beforeEach(() => {
     createSocket: (url) => new FakeSocket(url),
     onQuotes: (q, source) => store.apply(q, source),
     network: { isOnline: () => true, subscribe: () => () => {} },
+    rowsPerTick: 100,
   });
   market = { socket, store };
   socket.start();

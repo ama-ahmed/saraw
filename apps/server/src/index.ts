@@ -7,9 +7,9 @@ if (!result.ok) {
   console.error(['Invalid server settings:', ...result.problems.map((p) => `  ${p}`)].join('\n'));
   process.exit(1);
 }
-const { port, host, corsOrigin, universe } = result.settings;
+const { port, host, corsOrigin, universe, stockCount } = result.settings;
 
-const app = buildApp({ universe, corsOrigin });
+const app = buildApp({ universe, stockCount, corsOrigin });
 
 const shutdown = createShutdown({
   close: () => app.close(),
@@ -21,7 +21,10 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 app.listen({ port, host }).then(
-  (address) => console.log(`server listening on ${address} with ${universe.length} stocks`),
+  (address) =>
+    console.log(
+      `server listening on ${address} with ${universe.length} stocks (default list ${stockCount})`,
+    ),
   (error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error);
     console.error(`Cannot listen on ${host}:${port}: ${reason}`);

@@ -7,7 +7,12 @@ const dir = new URL('../../../../docs/api/examples/socket/client/', import.meta.
 describe('client examples from docs/api', () => {
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
   it('has an example for every client message', () => {
-    expect(files.sort()).toEqual(['config.json', 'subscribe.json', 'unsubscribe.json']);
+    expect(files.sort()).toEqual([
+      'config-stream.json',
+      'config.json',
+      'subscribe.json',
+      'unsubscribe.json',
+    ]);
   });
   for (const file of files) {
     it(`${file} passes validation`, () => {
@@ -42,6 +47,40 @@ describe('parseClientFrame', () => {
     expect(code('{"type":"config","tickRate":60}')).toBe('ok');
     expect(code('{"type":"config","tickRate":1}')).toBe('ok');
     expect(code('{"type":"config","tickRate":10}', true)).toBe('invalid_message');
+  });
+  it('accepts the stream settings next to the tick rate, and ignores unknown fields', () => {
+    const r = parseClientFrame(
+      '{"type":"config","tickRate":30,"paused":true,"rowsPerTick":5,"breadth":20000,"extra":1}',
+      false,
+    );
+    expect(r).toEqual({
+      ok: true,
+      message: { type: 'config', tickRate: 30, paused: true, rowsPerTick: 5, breadth: 20_000 },
+    });
+    expect(code('{"type":"config","tickRate":30,"breadth":0,"rowsPerTick":1}')).toBe('ok');
+  });
+  it('refuses a config with any unusable setting', () => {
+    for (const bad of [
+      '"paused":"yes"',
+      '"paused":1',
+      '"paused":null',
+      '"rowsPerTick":0',
+      '"rowsPerTick":101',
+      '"rowsPerTick":2.5',
+      '"rowsPerTick":"20"',
+      '"rowsPerTick":null',
+      '"breadth":-1',
+      '"breadth":20001',
+      '"breadth":1.5',
+      '"breadth":"1000"',
+      '"breadth":null',
+    ]) {
+      expect(code(`{"type":"config","tickRate":60,${bad}}`), bad).toBe('invalid_message');
+    }
+  });
+  it('requires tickRate in every config', () => {
+    expect(code('{"type":"config","paused":true}')).toBe('invalid_message');
+    expect(code('{"type":"config","tickRate":null,"paused":true}')).toBe('invalid_message');
   });
   it('limits symbols per message to 1000', () => {
     const many = (n: number) =>

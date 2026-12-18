@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SYMBOL_PATTERN } from '../protocol/index.ts';
-import { buildUniverse, parseStockCount } from './universe.ts';
+import { buildUniverse, parseStockCount, UNIVERSE_SIZE } from './universe.ts';
 
 describe('default universe', () => {
   const stocks = buildUniverse();
@@ -48,13 +48,38 @@ describe('stress universe', () => {
   });
 });
 
+describe('the 20,000-stock universe', () => {
+  const universe = buildUniverse(UNIVERSE_SIZE);
+  it('holds exactly 20,000 unique, well-formed stocks, the real ones first', () => {
+    expect(universe).toHaveLength(20_000);
+    expect(new Set(universe.map((s) => s.symbol)).size).toBe(20_000);
+    expect(universe.some((s) => s.symbol === 'NOPE')).toBe(false);
+    for (const s of universe) {
+      expect(s.symbol).toMatch(SYMBOL_PATTERN);
+      expect(s.name.length).toBeGreaterThan(0);
+      expect(s.sector.length).toBeGreaterThan(0);
+      expect(s.referencePrice).toBeGreaterThan(0);
+    }
+    expect(universe.slice(0, 151)).toEqual(buildUniverse());
+    expect(universe.slice(0, 5000)).toEqual(buildUniverse(5000));
+  });
+  it('is identical on every build', () => {
+    expect(buildUniverse(UNIVERSE_SIZE)).toEqual(universe);
+  });
+  it('refuses a size above 20,000', () => {
+    expect(() => buildUniverse(20_001)).toThrow(/1 to 20,000/);
+  });
+});
+
 describe('STOCK_COUNT', () => {
   it('defaults and accepts the range', () => {
     expect(parseStockCount(undefined)).toBe(buildUniverse().length);
     expect(parseStockCount('1')).toBe(1);
     expect(parseStockCount('5000')).toBe(5000);
+    expect(parseStockCount('20000')).toBe(20_000);
+    expect(parseStockCount('20')).toBe(20);
   });
-  it.each(['0', '5001', 'abc', '', '2.5', '-3'])('rejects %j naming the range', (raw) => {
-    expect(() => parseStockCount(raw)).toThrow(/1 to 5,000/);
+  it.each(['0', '20001', 'abc', '', '2.5', '-3'])('rejects %j naming the range', (raw) => {
+    expect(() => parseStockCount(raw)).toThrow(/1 to 20,000/);
   });
 });

@@ -10,6 +10,11 @@ export const LIMITS = {
   defaultTickRate: 10,
   minTickRate: 1,
   maxTickRate: 60,
+  minRowsPerTick: 1,
+  maxRowsPerTick: 100,
+  defaultRowsPerTick: 100,
+  maxBreadth: 20_000,
+  breadthIntervalMs: 1_000,
   heartbeatMs: 5_000,
   maxSymbolsPerMessage: 1_000,
   maxSymbolsPerConnection: 1_000,
@@ -38,6 +43,11 @@ export const UnsubscribeMessage = z.object({ type: z.literal('unsubscribe'), sym
 export const ConfigMessage = z.object({
   type: z.literal('config'),
   tickRate: z.number().int().min(LIMITS.minTickRate).max(LIMITS.maxTickRate),
+  // Optional stream settings. A field present with a wrong type (null included) refuses the
+  // whole message; zod checks every field before the connection applies any.
+  paused: z.boolean().optional(),
+  rowsPerTick: z.number().int().min(LIMITS.minRowsPerTick).max(LIMITS.maxRowsPerTick).optional(),
+  breadth: z.number().int().min(0).max(LIMITS.maxBreadth).optional(),
 });
 
 export const ClientMessage = z.discriminatedUnion('type', [
@@ -52,6 +62,16 @@ export type ClientMessage = z.infer<typeof ClientMessage>;
 
 export const CLIENT_MESSAGE_TYPES: readonly string[] = ['subscribe', 'unsubscribe', 'config'];
 
+/** The `breadth` message (docs/api/socket.md). The server builds it; tests parse it with this. */
+export const BreadthMessage = z.object({
+  type: z.literal('breadth'),
+  count: z.number().int().min(1).max(LIMITS.maxBreadth),
+  advancing: z.number().int().min(0),
+  declining: z.number().int().min(0),
+  unchanged: z.number().int().min(0),
+  ts: z.number().int(),
+});
+
 export interface Quote {
   symbol: string;
   price: number;
@@ -65,6 +85,14 @@ export type ServerMessage =
   | { type: 'snapshot'; quotes: Quote[] }
   | { type: 'quotes'; seq: number; quotes: Quote[] }
   | { type: 'heartbeat'; ts: number }
+  | {
+      type: 'breadth';
+      count: number;
+      advancing: number;
+      declining: number;
+      unchanged: number;
+      ts: number;
+    }
   | { type: 'error'; code: ErrorCode; message: string; symbols?: string[] };
 
 export type ParsedClientMessage =

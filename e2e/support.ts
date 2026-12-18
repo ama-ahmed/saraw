@@ -49,7 +49,27 @@ export interface SentFrame {
   at: number;
   /** Which socket connection of the page sent it, from 1. */
   connection: number;
-  message: { type: string; symbols?: string[]; tickRate?: number };
+  message: {
+    type: string;
+    symbols?: string[];
+    tickRate?: number;
+    paused?: boolean;
+    rowsPerTick?: number;
+    breadth?: number;
+  };
+}
+
+export interface ReceivedFrame {
+  /** `Date.now()` in the test process when the frame reached the page. */
+  at: number;
+  connection: number;
+  type: string;
+  /** `count` of a `breadth` message. */
+  count?: number;
+  advancing?: number;
+  declining?: number;
+  /** Symbols of a `quotes` or `snapshot` message. */
+  symbols?: string[];
 }
 
 type Mode = 'proxy' | 'hold' | 'refuse-version';
@@ -61,12 +81,16 @@ type Mode = 'proxy' | 'hold' | 'refuse-version';
  */
 export class SocketSpy {
   readonly sent: SentFrame[] = [];
+  /** What reached the page, by type. */
+  readonly received: ReceivedFrame[] = [];
   readonly lastQuote = new Map<string, Quote>();
   connections = 0;
   receivedFrames = 0;
   mode: Mode = 'proxy';
   /** While true, `snapshot` and `quotes` messages reach the spy's server side but not the page. */
   holdPrices = false;
+  /** While true, `breadth` messages never reach the page (a server that does not send them). */
+  holdBreadth = false;
   private live: WebSocketRoute[] = [];
   private held: WebSocketRoute[] = [];
 
@@ -82,6 +106,13 @@ export class SocketSpy {
       }
     }
     return [...symbols];
+  }
+
+  /** Frames of one type that reached the page, optionally only those after `since`. */
+  receivedOfType(type: string, since = 0, connection = this.connections): ReceivedFrame[] {
+    return this.received.filter(
+      (f) => f.connection === connection && f.type === type && f.at >= since,
+    );
   }
 
   framesOfType(type: string, connection = this.connections): SentFrame[] {
@@ -136,7 +167,13 @@ export class SocketSpy {
         this.receivedFrames++;
         // Only what reaches the page counts as received by it.
         if (!this.live.includes(route)) return;
-        let message: { type?: string; quotes?: Quote[] } = {};
+        let message: {
+          type?: string;
+          quotes?: Quote[];
+          count?: number;
+          advancing?: number;
+          declining?: number;
+        } = {};
         try {
           message = JSON.parse(String(raw));
         } catch {
@@ -144,6 +181,16 @@ export class SocketSpy {
         }
         const isPrices = message.type === 'quotes' || message.type === 'snapshot';
         if (isPrices && this.holdPrices) return;
+        if (message.type === 'breadth' && this.holdBreadth) return;
+        this.received.push({
+          at: Date.now(),
+          connection,
+          type: message.type ?? '',
+          count: message.count,
+          advancing: message.advancing,
+          declining: message.declining,
+          symbols: message.quotes?.map((q) => q.symbol),
+        });
         for (const quote of message.quotes ?? []) this.lastQuote.set(quote.symbol, quote);
         route.send(raw);
       });
@@ -166,12 +213,12 @@ export async function spyOnSocket(page: Page, mode: Mode = 'proxy'): Promise<Soc
   return spy;
 }
 
-/** Answers `GET /api/stocks` with this body, optionally after `until` settles. */
+/** Answers `GET /api/stocks` (any size) with this body, optionally after `until` settles. */
 export async function stubStocks(
   page: Page,
   respond: (route: import('@playwright/test').Route) => Promise<void> | void,
 ): Promise<void> {
-  await page.route('**/api/stocks', respond);
+  await page.route(STOCKS_URL, respond);
 }
 
 export const CACHE_KEY = 'mini-trading-app:stocks';
@@ -207,3 +254,22 @@ export const connectionChip = (page: Page) => page.locator('[role="status"]:not(
 
 /** The one polite live region that announces watchlist changes. */
 export const announcer = (page: Page) => page.locator('[role="status"][data-announcer]');
+
+/** `GET /api/stocks` with or without a query (the page asks `?count=N`), never a stock's history. */
+export const STOCKS_URL = /\/api\/stocks(\?|$)/;
+
+/** One value of the toolbar's stats readout: `fps`, `p95`, `cells/s` or `msg/s`. */
+export const readout = (page: Page, label: 'fps' | 'p95' | 'cells/s' | 'msg/s') =>
+  page
+    .locator('dl > div')
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .locator('dd');
+
+/** The number in a readout value (`1,234` or `3.2 ms`), or NaN while it shows `—`. */
+export async function readoutNumber(
+  page: Page,
+  label: 'fps' | 'p95' | 'cells/s' | 'msg/s',
+): Promise<number> {
+  const text = (await readout(page, label).innerText()).replace(/,/g, '');
+  return Number.parseFloat(text);
+}

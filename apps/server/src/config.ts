@@ -1,11 +1,14 @@
-import { buildUniverse, parseStockCount, type Stock } from './market/universe.ts';
+import { buildUniverse, parseStockCount, type Stock, UNIVERSE_SIZE } from './market/universe.ts';
 import { parseCorsOrigin } from './rest/cors.ts';
 
 export interface Settings {
   port: number;
   host: string;
   corsOrigin: string | undefined;
+  /** The 20,000 stocks the server simulates. */
   universe: readonly Stock[];
+  /** Size of the default list (`STOCK_COUNT`). */
+  stockCount: number;
 }
 
 export type SettingsResult = { ok: true; settings: Settings } | { ok: false; problems: string[] };
@@ -50,5 +53,8 @@ export function readSettings(env: Record<string, string | undefined>): SettingsR
   if (problems.length > 0 || port === undefined || host === undefined || count === undefined) {
     return { ok: false, problems };
   }
-  return { ok: true, settings: { port, host, corsOrigin, universe: buildUniverse(count) } };
+  return {
+    ok: true,
+    settings: { port, host, corsOrigin, universe: buildUniverse(UNIVERSE_SIZE), stockCount: count },
+  };
 }

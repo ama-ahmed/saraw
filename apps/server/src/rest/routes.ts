@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { history, RANGES } from '../market/history.ts';
 import type { Stock } from '../market/universe.ts';
@@ -11,8 +12,10 @@ import {
 } from '../protocol/index.ts';
 
 export interface RestOptions {
-  /** The stocks the list reflects. Called once, on the first request, and the result is kept. */
+  /** The universe: the stocks every list is a prefix of. Called on the first request of each size. */
   catalog: () => readonly Pick<Stock, 'symbol' | 'name' | 'sector'>[];
+  /** Size of the list `GET /api/stocks` answers without `count` (`STOCK_COUNT`). */
+  defaultCount: number;
   /** The one origin allowed to read `/api` responses, already checked. Unset: no CORS headers. */
   corsOrigin?: string;
   /** Current prices and the clock, for the history. Unset: no history endpoint. */
@@ -20,6 +23,35 @@ export interface RestOptions {
 }
 
 const JSON_TYPE = 'application/json; charset=utf-8';
+
+/** Largest `count` a client can ask for: the size of the universe. */
+export const MAX_LIST_COUNT = 20_000;
+/** Sizes whose body, tag and gzip are kept (the web asks for four). */
+const LIST_CACHE_SIZE = 8;
+
+/** `count` in its documented form: decimal digits, no sign, spaces or leading zeros, 1 to 20,000. */
+export function parseListCount(raw: unknown): number | undefined {
+  if (typeof raw !== 'string' || !/^[1-9][0-9]*$/.test(raw)) return undefined;
+  const count = Number(raw);
+  return count <= MAX_LIST_COUNT ? count : undefined;
+}
+
+/** Does `Accept-Encoding` name `gzip` with a weight other than 0? (`*` and `x-gzip` do not count.) */
+export function acceptsGzip(header: string | undefined): boolean {
+  if (header === undefined) return false;
+  return header.split(',').some((entry) => {
+    const [coding, ...params] = entry.split(';').map((part) => part.trim());
+    if (coding?.toLowerCase() !== 'gzip') return false;
+    const weight = params.map((p) => /^q\s*=\s*(.*)$/i.exec(p)?.[1]).find((w) => w !== undefined);
+    return weight === undefined || Number(weight) !== 0;
+  });
+}
+
+interface ListEntry {
+  body: string;
+  etag: string;
+  gzip?: { body: Buffer; etag: string };
+}
 
 function pathOf(url: string): string {
   const end = url.search(/[?#]/);
@@ -123,27 +155,56 @@ export function registerRest(app: FastifyInstance, options: RestOptions): void {
     }
   });
 
-  let cached: { body: string; etag: string } | undefined;
-  function stockList(): { body: string; etag: string } {
-    if (cached) return cached;
-    const stocks: StockEntry[] = options.catalog().map(({ symbol, name, sector }) => ({
-      symbol,
-      name,
-      sector,
-    }));
+  // Body, tag and gzip of the last sizes asked for, each computed once (oldest dropped first).
+  const lists = new Map<number, ListEntry>();
+  function listFor(count: number): ListEntry {
+    const known = lists.get(count);
+    if (known) {
+      lists.delete(count);
+      lists.set(count, known);
+      return known;
+    }
+    const stocks: StockEntry[] = options
+      .catalog()
+      .slice(0, count)
+      .map(({ symbol, name, sector }) => ({ symbol, name, sector }));
     const body = JSON.stringify({ stocks } satisfies StockListResponse);
     const etag = `"${createHash('sha256').update(body).digest('hex').slice(0, 16)}"`;
-    cached = { body, etag };
-    return cached;
+    const entry: ListEntry = { body, etag };
+    lists.set(count, entry);
+    if (lists.size > LIST_CACHE_SIZE) lists.delete(lists.keys().next().value as number);
+    return entry;
   }
 
   app.get('/api/stocks', async (request: FastifyRequest, reply: FastifyReply) => {
-    const { body, etag } = stockList();
-    reply.header('etag', etag).header('cache-control', 'no-cache');
+    const raw = (request.query as Record<string, unknown>).count;
+    let count = options.defaultCount;
+    if (raw !== undefined) {
+      const parsed = parseListCount(raw);
+      if (parsed === undefined) {
+        return sendError(reply, 400, {
+          code: 'bad_request',
+          message: `The query parameter count must be given once, as a whole number from 1 to ${MAX_LIST_COUNT.toLocaleString('en-US')} without sign or leading zeros`,
+        });
+      }
+      count = parsed;
+    }
+    const entry = listFor(count);
+    const gzip = acceptsGzip(request.headers['accept-encoding']);
+    if (gzip && !entry.gzip) {
+      entry.gzip = { body: gzipSync(entry.body), etag: `${entry.etag.slice(0, -1)}-gzip"` };
+    }
+    const etag = gzip && entry.gzip ? entry.gzip.etag : entry.etag;
+    reply
+      .header('etag', etag)
+      .header('cache-control', 'no-cache')
+      .header('vary', corsOrigin === undefined ? 'Accept-Encoding' : 'Origin, Accept-Encoding');
     if (matchesEtag(request.headers['if-none-match'], etag)) {
       return reply.code(304).send();
     }
-    return reply.code(200).header('content-type', JSON_TYPE).send(body);
+    reply.code(200).header('content-type', JSON_TYPE);
+    if (gzip && entry.gzip) return reply.header('content-encoding', 'gzip').send(entry.gzip.body);
+    return reply.send(entry.body);
   });
 
   const { prices } = options;

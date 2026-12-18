@@ -50,9 +50,10 @@ function setViewport(width: number, height = 800) {
 beforeEach(() => {
   setViewport(1280);
   sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
-  h = createHarness();
+  h = createHarness({ rowsPerTick: 20 }); // the app's default
 });
 
 afterEach(() => {
@@ -297,15 +298,21 @@ describe('Sort', () => {
 
 describe('Updates per second control', () => {
   const option = (value: string) => button(value) as HTMLButtonElement;
-  const pressed = () => all('button').filter((b) => b.getAttribute('aria-pressed') === 'true');
+  const pressed = () =>
+    all('[aria-labelledby="tick-rate-label"] button').filter(
+      (b) => b.getAttribute('aria-pressed') === 'true',
+    );
+  const configs = () => FakeSocket.last.sent.filter((m) => m.type === 'config');
 
   it('selects the server default, applies a pick, keeps it after a reconnect', async () => {
     await open();
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     expect(pressed().map((b) => b.textContent)).toEqual(['10']);
+    const before = configs().length;
     click(option('60'));
-    expect(FakeSocket.last.sent.filter((m) => m.type === 'config')).toEqual([
-      { type: 'config', tickRate: 60 },
+    await Promise.resolve();
+    expect(configs().slice(before)).toEqual([
+      { type: 'config', tickRate: 60, paused: false, rowsPerTick: 20, breadth: 151 },
     ]);
     expect(pressed().map((b) => b.textContent)).toEqual(['60']);
 
@@ -316,16 +323,20 @@ describe('Updates per second control', () => {
     });
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     vi.useRealTimers();
-    expect(FakeSocket.last.sent).toContainEqual({ type: 'config', tickRate: 60 });
+    expect(FakeSocket.last.sent).toContainEqual(
+      expect.objectContaining({ type: 'config', tickRate: 60 }),
+    );
     expect(pressed().map((b) => b.textContent)).toEqual(['60']);
   });
 
   it('ignores a click on the selected option (deselect)', async () => {
     await open();
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
+    const before = configs().length;
     click(option('10'));
+    await Promise.resolve();
     expect(pressed().map((b) => b.textContent)).toEqual(['10']);
-    expect(FakeSocket.last.sent.filter((m) => m.type === 'config')).toEqual([]);
+    expect(configs()).toHaveLength(before);
   });
 
   it('moves focus with the arrow keys', async () => {
@@ -338,43 +349,5 @@ describe('Updates per second control', () => {
       );
     });
     await waitFor(() => expect(document.activeElement).toBe(option('30')));
-  });
-});
-
-describe('Stats panel', () => {
-  it('is hidden by default and toggles', async () => {
-    await open();
-    expect(q('section[aria-label="Live statistics"]')).toBeNull();
-    expect(button('Stats')?.getAttribute('aria-pressed')).toBe('false');
-    click(button('Stats'));
-    expect(q('section[aria-label="Live statistics"]')).not.toBeNull();
-    expect(sessionStorage.getItem('mini-trading-app:stats-panel')).toBe('1');
-  });
-
-  it('is shown after a reload in the same session', async () => {
-    sessionStorage.setItem('mini-trading-app:stats-panel', '1');
-    await open();
-    expect(q('section[aria-label="Live statistics"]')).not.toBeNull();
-    expect(button('Stats')?.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('shows whole numbers refreshed once a second', async () => {
-    await open();
-    act(() => FakeSocket.last.hello());
-    vi.useFakeTimers();
-    click(button('Stats'));
-    const panel = () => q('section[aria-label="Live statistics"]')?.textContent ?? '';
-    expect(panel()).toContain('frames/s');
-    expect(panel()).toContain('messages/s');
-    expect(panel()).toContain('rows updated/s');
-    act(() => {
-      for (let i = 0; i < 7; i++) FakeSocket.last.receive({ type: 'heartbeat', ts: i });
-      vi.advanceTimersByTime(1000);
-    });
-    const values = all('section[aria-label="Live statistics"] dd').map((e) => e.textContent);
-    expect(values).toHaveLength(3);
-    expect(values[1]).toBe('7');
-    for (const value of values) expect(value).toMatch(/^\d[\d,]*$/);
-    vi.useRealTimers();
   });
 });

@@ -70,6 +70,7 @@ beforeEach(() => {
     return () => {};
   });
   const socket = new MarketSocket({
+    rowsPerTick: 100,
     url: 'ws://test/ws?v=1',
     createSocket: (url) => new FakeSocket(url),
     onQuotes: (q, source) => store.apply(q, source),
@@ -205,7 +206,9 @@ describe('Tick rate in effect', () => {
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     vi.useRealTimers();
     expect(container.textContent).toBe('60|null');
-    expect(FakeSocket.last.sent).toContainEqual({ type: 'config', tickRate: 60 });
+    expect(FakeSocket.last.sent).toContainEqual(
+      expect.objectContaining({ type: 'config', tickRate: 60 }),
+    );
   });
 
   it('refuses an invalid value and notifies nobody', async () => {

@@ -4,13 +4,18 @@ import type { Stock } from './universe.ts';
 export const PRICE_FLOOR = 0.01;
 /** One step moves an unrounded price of $1.00 or more by at most this share of its value (the spec says 0.1 %). */
 export const MAX_STEP = 0.001;
-/** Random push per move: uniform in [-PUSH, +PUSH]. */
-export const PUSH = 0.0005;
+/**
+ * Random push per move: uniform in [-PUSH, +PUSH]. Every stock moves at each of the 60 steps
+ * per second, so the push is 0.05 % / sqrt(10): the volatility per second stays what it was
+ * when a random tenth of the stocks moved with a push of 0.05 %.
+ */
+export const PUSH = 0.0005 / Math.sqrt(10);
 /**
  * Share of the relative distance to the reference price that one move pulls back. Far below
- * the push, so prices wander freely and come back over many minutes (about 14 at 6 moves/s).
+ * the push, so prices wander freely and come back over many minutes (about 14 at 60 moves/s).
+ * Ten times the moves, so a tenth of the former 0.0002 per move.
  */
-export const PULL_RATE = 0.0002;
+export const PULL_RATE = 0.00002;
 
 export interface SimulatorOptions {
   /** Returns a number in [0, 1). Injectable for tests. */
@@ -18,7 +23,7 @@ export interface SimulatorOptions {
   now?: () => number;
   /** Time between steps; about 60 steps per second by default. */
   stepMs?: number;
-  /** Share of the symbols that move in one step. */
+  /** Share of the symbols that move in one step. Default 1: every stock moves. For tests. */
   moveShare?: number;
 }
 
@@ -50,7 +55,7 @@ export class Simulator {
     this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
     this.stepMs = options.stepMs ?? 1000 / 60;
-    this.moveShare = options.moveShare ?? 0.1;
+    this.moveShare = options.moveShare ?? 1;
     this.raw = new Float64Array(this.count);
     this.cents = new Float64Array(this.count);
     this.refCents = new Float64Array(this.count);
@@ -95,11 +100,11 @@ export class Simulator {
     };
   }
 
-  /** One step: a random share of the symbols moves by a small relative amount. */
+  /** One step: every stock moves by a small relative amount. */
   step(): void {
     const now = this.now();
     for (let i = 0; i < this.count; i++) {
-      if (this.random() >= this.moveShare) continue;
+      if (this.moveShare < 1 && this.random() >= this.moveShare) continue;
       const price = this.raw[i] ?? PRICE_FLOOR;
       const ref = this.stocks[i]?.referencePrice ?? price;
       // Random push in [-0.05 %, +0.05 %] plus a slight pull toward the reference price.
@@ -117,6 +122,22 @@ export class Simulator {
         this.times[i] = Math.max(this.times[i] ?? 0, now);
       }
     }
+  }
+
+  /**
+   * Market breadth: of the first `n` stocks, how many are above, below and at their reference
+   * price, by the `change` a quote would carry (cents against reference cents).
+   */
+  breadth(n: number): { advancing: number; declining: number; unchanged: number } {
+    const end = Math.min(n, this.count);
+    let advancing = 0;
+    let declining = 0;
+    for (let i = 0; i < end; i++) {
+      const diff = (this.cents[i] ?? 0) - (this.refCents[i] ?? 0);
+      if (diff > 0) advancing++;
+      else if (diff < 0) declining++;
+    }
+    return { advancing, declining, unchanged: end - advancing - declining };
   }
 
   start(): void {
