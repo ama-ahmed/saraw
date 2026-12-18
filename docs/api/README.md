@@ -125,15 +125,21 @@ examples/socket/client/<type>-<what>.json another example of the same message, w
                                           optional fields need one of their own:
                                           config-stream.json (a config with every
                                           stream setting), config-rank.json (the
-                                          stream settings and the rank settings)
+                                          stream settings and the rank settings),
+                                          config-summary.json (every setting, the
+                                          summary included)
 ```
 
 Every example of a client message must pass the server's validation, and what the web app
 sends must have the fields and types of one of the examples of that message type: a `config`
 with only `tickRate` matches `config.json`, one with the stream settings `config-stream.json`,
-one that also carries the rank settings `config-rank.json`.
+one that also carries the rank settings `config-rank.json`, one that also carries `summary`
+(what the web app sends today) `config-summary.json`.
 
 Examples may be shortened: a list in an example can hold fewer items than a real message or
-response (`get-api-stocks-symbol-history.json` has 6 points where a real `1D` answer has 288).
+response (`get-api-stocks-symbol-history.json` has 6 points where a real `1D` answer has 288,
+`summary.json` 20 stocks in 3 sectors, with made-up but consistent figures: the sectors'
+counts add up to its `count`). A list whose length the document fixes
+keeps it: every `spark` in `snapshot.json` has its 32 prices.
 Counts, limits and order come from the documents, never from an example. The fields and their
 types in an example are complete, so tests compare fields and types, not counts.

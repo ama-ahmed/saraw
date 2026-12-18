@@ -48,6 +48,11 @@ control subscribes the whole list, unlike tablecn's rapid demo, which updates ev
 memory. Rows per tick thins the batches on the server side; it does not change what the list
 subscribes.
 
+Revisited 2026-12-18 (0022, change `markets-dashboard`): on desktop the table now scrolls in its
+own box, so "the visible rows" and "one screen" are the table box's rows and height, read from
+the element virtualizer, not the viewport's; on a phone they stay the viewport's. The rule is
+unchanged; the Evidence below was measured with page scroll.
+
 ## Evidence
 - First view at 1280 x 800: 10 rows on screen, one `subscribe` with rows 0 to 19
   (`e2e/stock-list.spec.ts`, exact check). The first build subscribed 0 to 27, because it

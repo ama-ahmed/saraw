@@ -3,27 +3,37 @@
     {
       "symbol": "AAPL",
       "name": "Apple Inc.",
-      "sector": "Technology"
+      "sector": "Technology",
+      "marketCap": 3480000000000,
+      "averageVolume": 52000000
     },
     {
       "symbol": "MCD",
       "name": "McDonald's Corporation",
-      "sector": "Consumer Discretionary"
+      "sector": "Consumer Discretionary",
+      "marketCap": 212000000000,
+      "averageVolume": 3200000
     },
     {
       "symbol": "JPM",
       "name": "JPMorgan Chase & Co.",
-      "sector": "Financials"
+      "sector": "Financials",
+      "marketCap": 675000000000,
+      "averageVolume": 9100000
     },
     {
       "symbol": "BRK.B",
       "name": "Berkshire Hathaway Inc. Class B",
-      "sector": "Financials"
+      "sector": "Financials",
+      "marketCap": 1010000000000,
+      "averageVolume": 3800000
     },
     {
       "symbol": "XOM",
       "name": "Exxon Mobil Corporation",
-      "sector": "Energy"
+      "sector": "Energy",
+      "marketCap": 470000000000,
+      "averageVolume": 15600000
     }
   ]
 }

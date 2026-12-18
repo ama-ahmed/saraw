@@ -25,3 +25,4 @@ One note per real choice, with what we gave up. Template: `.claude/skills/decisi
 | [0019](0019-server-build-shutdown-and-smoke-test.md) | Build the server with tsc, shut down with 1001, smoke-test two origins |
 | [0020](0020-live-controls-universe-and-visible-rows.md) | Live controls: one 20,000-stock universe, gzip by hand, sampled batches, visible rows only |
 | [0021](0021-price-sort-ranked-by-the-server.md) | Price sorting: the server ranks the stocks and sends the order once a second |
+| [0022](0022-table-scrolls-on-desktop-and-dashboard-data.md) | Markets dashboard: only the table scrolls on desktop; each new datum travels with its rhythm |

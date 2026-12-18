@@ -40,6 +40,10 @@ Added with the watchlist (2026-12-17): Markets reads `?view=watchlist` the way t
 reads `?range=`: a setting inside the screen, written with `replace`, an unusable value removed.
 The watchlist is a view of Markets, not a third screen (0018).
 
+Revisited 2026-12-18 (0022, change `markets-dashboard`): the scroll position kept for Back is
+the table box's `scrollTop` on desktop, where only the table scrolls, and still `scrollY` on a
+phone. The sector filter is kept with search and sort, outside the address.
+
 ## When to revisit
 More screens with nested layouts, loaders or many search parameters: TanStack Router. Server
 rendering (see 0001): React Router's framework mode.

@@ -24,7 +24,7 @@ Every REST address is built the same way, path and query included: for the price
 | Method and path | Purpose | Example |
 |---|---|---|
 | [`GET /health`](#get-health) | Is the server up? Not called by the web app | [`rest/get-health.json`](examples/rest/get-health.json) |
-| [`GET /api/stocks`](#get-apistocks) | The server's default stock list: symbol, company name, sector | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
+| [`GET /api/stocks`](#get-apistocks) | The server's default stock list: symbol, company name, sector, market cap, average volume | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
 | [`GET /api/stocks?count={count}`](#list-size-count) | The first `count` stocks of the universe (1 to 20,000), same shape | [`rest/get-api-stocks.json`](examples/rest/get-api-stocks.json) |
 | `GET /api/stocks` with `count` unusable or repeated, for example `count=0` or `count=01` | A query parameter the server cannot use: an [error](#errors) | [`rest/error-bad-request.json`](examples/rest/error-bad-request.json) |
 | [`GET /api/stocks/{symbol}/history?range={range}`](#get-apistockssymbolhistory) | One stock's simulated price history over a range, ending at its live price | [`rest/get-api-stocks-symbol-history.json`](examples/rest/get-api-stocks-symbol-history.json) |
@@ -81,14 +81,28 @@ Not a response: the shape of one entry in `stocks`.
 | `symbol` | string | The stock's symbol, matching the [symbol format](socket.md#limits-and-defaults) (`AAPL`, `BRK.B`). The key of the stock: the same string the price socket uses |
 | `name` | string | The company name, for display, not empty (`Apple Inc.`). Can hold spaces, dots, `&` and `'` |
 | `sector` | string | The sector, for display and sorting, not empty (`Technology`). Today one of `Technology`, `Communication Services`, `Consumer Discretionary`, `Consumer Staples`, `Financials`, `Health Care`, `Industrials`, `Energy`, `Utilities`, `Real Estate`, `Materials`. Not a closed list: within version 1 the server may send other sectors, and clients must accept them |
+| `marketCap` | integer | The company's market capitalisation in US dollars, a whole number above 0 (`3480000000000` for $3.48 trillion). **Simulated:** approximate real figures for the 151 real stocks, generated ones for the others. Fixed for the server run: it does not follow the live price. Optional for readers: a server from before this addition does not send it (see [below](#market-cap-and-average-volume)) |
+| `averageVolume` | integer | The stock's average daily trading volume in shares, a whole number above 0 (`52000000`). **Simulated** like `marketCap` and fixed for the server run. It is the scale for the live `volume` of [quotes](socket.md#quote) (a stock's volume over a whole simulated 6.5 hour session is about this number). Optional for readers, like `marketCap` |
+
+#### Market cap and average volume
+
+- **Simulated, not real.** The figures for the 151 real stocks are rounded approximations of
+  real ones, for a realistic look only; the generated stocks get figures from a seeded spread
+  (market caps from about 500 million to 50 billion dollars). Nothing here is market data.
+- **The same in every list.** A stock has the same `marketCap` and `averageVolume` in every list
+  size (`count=151`, `count=20000`, the default list) and for the whole server run, like its
+  name and sector. Both are part of the body, so they count in its [`ETag`](#entity-tags) and
+  [compression](#compression).
+- **Older servers.** A server from before this addition sends neither field. Clients accept a
+  stock without them and show `—` where they would be used (the web app's Market cap column).
 
 ### Which stocks
 
 - **The universe.** The server always simulates a universe of exactly 20,000 stocks, in a fixed
   order that is the same on every start: the 151 real stocks first, then generated ones (`Z`
   and four letters, for example `ZABCD`). Stock *k* of the universe is the same stock whatever
-  list a client asks for, so every list is a prefix of the universe: the symbols, names and
-  sectors of `count=1000` are all in `count=5000`, unchanged.
+  list a client asks for, so every list is a prefix of the universe: the symbols, names,
+  sectors, market caps and average volumes of `count=1000` are all in `count=5000`, unchanged.
 - **The default list.** Without `count` the answer is the first `STOCK_COUNT` stocks of the
   universe (see [README.md](README.md#running-each-app-on-its-own)): 1 to 20,000, default 151,
   the real stocks.
@@ -163,7 +177,8 @@ One tag per list and per encoding:
 So a tag depends only on the list and the encoding: the same list gives the same tag on every
 server start, a different list a different tag. The default list and `count` equal to
 `STOCK_COUNT` have the same tag. Without `count` and without `Accept-Encoding`, the body and the
-`ETag` are byte for byte what this endpoint sent before `count` and compression were added. The
+`ETag` are byte for byte what this endpoint sent before `count` and compression were added,
+apart from the `marketCap` and `averageVolume` of each stock, added later. The
 form is fixed so the server can be tested exactly; clients still treat tags as opaque.
 
 The web app does not set `If-None-Match` itself. It fetches with the browser's default cache

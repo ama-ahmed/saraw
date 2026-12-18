@@ -8,17 +8,17 @@ design if they differ.
 
 ## 1. Contract
 
-- [ ] 1.1 `docs/api/rest.md`: Stock gains `marketCap` and `averageVolume` (types, meaning,
+- [x] 1.1 `docs/api/rest.md`: Stock gains `marketCap` and `averageVolume` (types, meaning,
   "simulated"). Update `examples/rest/get-api-stocks.json`.
-- [ ] 1.2 `docs/api/socket.md`: Quote gains optional `low`, `high`, `volume`, and `spark` (snapshot
+- [x] 1.2 `docs/api/socket.md`: Quote gains optional `low`, `high`, `volume`, and `spark` (snapshot
   only, 32 prices, last = `price`); `config` gains `summary` (0 to 20,000) in the all-or-nothing
   rules, defaults, limits and "After a disconnect"; the `summary` message (fields, ordering,
   timing like `breadth`, paused, slow client, late messages); `rankBy` gains `"volume"`. New
   examples `client/config-summary.json`, `server/summary.json`; update `server/snapshot.json`
   and `server/quotes.json` with the new fields. Verify: additions only.
-- [ ] 1.3 Decision 0022 (scroll container on desktop, page scroll on a phone; where each new
+- [x] 1.3 Decision 0022 (scroll container on desktop, page scroll on a phone; where each new
   datum travels), with the `decision-record` skill; index updated.
-- [ ] 1.4 `docs/design.md`: the Markets layout of option D (header, stream settings panel, summary
+- [x] 1.4 `docs/design.md`: the Markets layout of option D (header, stream settings panel, summary
   strip, sector row, filter bar, table columns, Hide summary, desktop and phone), replacing the
   toolbar layout and the breadth pills.
 
