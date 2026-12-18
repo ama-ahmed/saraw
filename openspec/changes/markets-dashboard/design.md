@@ -122,5 +122,5 @@ None.
   the table growing with the window.
 - **Quote size grows by about 30 bytes** (low, high, volume): at 60 updates/s and 40 symbols,
   about 70 KB/s more. Measured in the perf run.
-- **Invented figures.** Market caps and volumes are simulated; the README and the UI's
-  "Simulated prices" label already say so.
+- **Invented figures.** Market caps and volumes are simulated; the README says so (the
+  "Simulated prices" label is removed at the user's request).

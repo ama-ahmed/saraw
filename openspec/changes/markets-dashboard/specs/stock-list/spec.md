@@ -161,6 +161,22 @@ SHALL show `—`. Volume and Market cap SHALL be sortable, high to low first.
 
 ## MODIFIED Requirements
 
+### Requirement: Connection state is always visible
+The header SHALL show the connection state as a word with a dot (Connecting, Live, Reconnecting,
+Offline) in an element that assistive technology announces politely. It SHALL NOT show a
+"Simulated prices" label: the user asked to remove it; the README says the prices are
+simulated.
+
+#### Scenario: Live
+- **WHEN** the server's `hello` arrives
+- **THEN** the header shows `Live`
+
+#### Scenario: Simulated prices described
+- **WHEN** Markets or a stock's page is shown, in any connection state
+- **THEN** no element named "Simulated prices" exists; the README says the prices come from a
+  simulator
+
+
 ### Requirement: Desktop table and phone cards
 At 640 px wide and above the screen SHALL show a table with a sticky header and the columns
 Symbol (with company), Sector, Price, Change, Change %, Day range, 1D, Volume and Market cap,
@@ -187,8 +203,7 @@ its box scrolls sideways inside the box.
 - **GIVEN** a 375 x 812 viewport
 - **WHEN** the list is shown
 - **THEN** the search box, the sort select, the Sector dropdown, "Stream settings", "Pause",
-  "Hide summary", each sector tile,
-  the "Simulated prices" label, both view options and each card's star take taps over an area
+  "Hide summary", each sector tile, both view options and each card's star take taps over an area
   at least 40 px high
 
 #### Scenario: Long company name

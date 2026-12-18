@@ -32,8 +32,7 @@ said directly. In this app:
 - Sentence case everywhere. No all-caps labels, no exclamation marks.
 - Say what happened and what to do: "Couldn't load the stock list. The server didn't answer.
   Check that it's running, then try again." Errors do not apologize.
-- Name things the way an investor would: "Updates per second", not "tick rate";
-  "Simulated prices", not "mock data".
+- Name things the way an investor would: "Updates per second", not "tick rate".
 
 ## Principles
 
@@ -172,7 +171,7 @@ scrolls as a whole, so the address bar can collapse.
 
 ```
 Markets                         fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 60  (●) Live
-151 stocks · (i) Simulated prices    [≡ Stream settings  151 stocks · 10/s · 20%] [Pause] [⌃ Hide summary]
+151 stocks    [≡ Stream settings  151 stocks · 10/s · 20%] [Pause] [⌃ Hide summary]
 
 ┌─ Breadth ──────────────┬─ Top movers ───────────────────┬─ Most active ─────────────────┐
 │  ◠  54% up             │ Gainer  NVDA  NVIDIA Corp…  (▲ +1.85%) │ NVDA  ━━━━━━━━━━━━━  41.3M │
@@ -241,7 +240,7 @@ Sectors today                      Average change of each sector's stocks. Pick 
 
 ```
 Markets                                (●) Live
-151 stocks · (i) Simulated prices
+151 stocks
 [ ≡ Stream settings · 151 stocks · 10/s · 20% ]   full width
 [ Pause              ] [ ⌃ Hide summary       ]
   fps       p95        cells/s     msg/s
@@ -292,10 +291,7 @@ Sectors today
 
 - **Title and count.** "Markets" (the `<h1>`), then the number of stocks: `151 stocks`, or
   `12 of 151 stocks` while a search or a sector filter is active; in the Watchlist view the
-  watchlist forms (see [below](#watchlist-feature-4)). On the same line, after a `·`, the
-  Simulated prices chip.
-- **Simulated prices.** A quiet outlined chip with an info icon. Its tooltip and accessible
-  description: "Prices come from a simulator, not a real market feed."
+  watchlist forms (see [below](#watchlist-feature-4)).
 - **On the right, left to right:** the stats readout, the connection chip, "Stream settings",
   Pause and Hide summary, 8 px apart, buttons 32 px high, bottom-aligned with the count line.
   On narrower windows the group wraps under the title, right-aligned, never scrolling sideways.
@@ -528,7 +524,7 @@ from the connection chip, never from the list.
   a screen reader. Neither are the stats readout, the summary and the sector tiles, which
   change every second. The connection chip is the only visible live region (polite); the watchlist
   adds one visually hidden region that speaks only after the user presses a star (see below).
-- Keyboard: Tab reaches the Simulated prices chip, "Stream settings", Pause, Hide summary, the
+- Keyboard: Tab reaches "Stream settings", Pause, Hide summary, the
   sector tiles, the view switch, search, the sort select (phone), Sector, the chip, the table box
   (desktop), the sort headers (desktop), then per row the row's link, its sector chip (desktop)
   and its star, and the retry buttons, in that order. In the stream settings panel: Stocks, Rows
@@ -540,7 +536,7 @@ from the connection chip, never from the list.
   "Stocks", "Rows per tick" and "Updates per second" (the groups), "Close", each tile, chip and
   option its text (see their sections), and the table box "Stock list".
 - Touch targets at least 40 px high on phone: search, sort select, Sector, Stream settings,
-  Pause, Hide summary, each sector tile, the sector chip, the "Simulated prices" chip, both view
+  Pause, Hide summary, each sector tile, the sector chip, both view
   options, every star, and in the panel every control, option and the close button.
 - Zero serious or critical axe violations at 1280 x 800 and 375 x 812, in the live, loading,
   empty and error states, with the summary shown and hidden, and with the panel open.
@@ -567,8 +563,8 @@ Extra variables for this app: `--gain`, `--gain-tint`, `--loss`, `--loss-tint`, 
 `Input`, `Button` (Stream settings, Pause / Resume, Hide summary, the tiles and chips),
 `Sheet` (the stream settings panel, added with the pinned shadcn CLI), `ToggleGroup` (updates
 per second, rows per tick), `NativeSelect` (phone sort, Stocks and Sector: the OS picker),
-`Badge` (chips, the Change % pill), `Skeleton`, `Alert` (banners), `Tooltip` (simulated
-prices), `Table`. The gauge, the range bar and the 1D line are small inline SVGs, no chart
+`Badge` (chips, the Change % pill), `Skeleton`, `Alert` (banners),
+`Table`. The gauge, the range bar and the 1D line are small inline SVGs, no chart
 library.
 
 ## Stock page (feature 3)
@@ -583,7 +579,7 @@ Content width at most 1,120 px, centered, 32 px side padding (16 px on phone); M
 
 ```
 Desktop (640 px and wider)
-< Markets                                      (i) Simulated prices   (●) Live
+< Markets                                      (●) Live
 
 (A)  Apple Inc.                                                      [ slot ]
      AAPL   Technology
@@ -604,7 +600,7 @@ $231.04
 ```
 Phone (below 640 px)
 < Markets
-(i) Simulated prices                    (●) Live
+(●) Live
 (A)  Apple Inc.                       [ slot ]
      AAPL   Technology
 $231.04
@@ -693,7 +689,7 @@ new screen: the same list, header and controls, showing only the stocks you star
 ```
 Desktop (640 px and wider)
 Markets                         fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 60  (●) Live
-3 stocks in your watchlist · (i) Simulated prices   [≡ Stream settings  151 stocks · 10/s · 20%] [Pause] [⌃ Hide summary]
+3 stocks in your watchlist   [≡ Stream settings  151 stocks · 10/s · 20%] [Pause] [⌃ Hide summary]
   … the summary and Sectors today, as on All …
 [ All | Watchlist  3 ]  [ Search by name or symbol         ]  Sector [ All sectors  v ]
 ┌────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -707,7 +703,7 @@ Markets                         fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 
 ```
 Phone (below 640 px)
 Markets                                (●) Live
-3 stocks in your watchlist · (i) Simulated prices
+3 stocks in your watchlist
   … stream settings, Pause, Hide summary, readout, summary and tiles, as on All …
 [      All      |     Watchlist  3     ]       full width
 [ Search by name or symbol                     ]
