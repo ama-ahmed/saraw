@@ -132,45 +132,16 @@ re-render the list or its rows.
 - **WHEN** the readout refreshes 3 times
 - **THEN** the list component and its rows did not re-render because of it
 
-### Requirement: Market breadth pills
-The toolbar SHALL show how many stocks of the chosen list are advancing and declining, from the
-server's `breadth` messages, refreshed when one arrives. Before the first one they SHALL show
-`—`. When the connection is lost or paused they SHALL keep their last values.
-
-#### Scenario: First values
-- **GIVEN** Markets with 1,000 stocks
-- **WHEN** the connection becomes live
-- **THEN** the client sends a `config` with `breadth` 1000
-- **AND** within 2 seconds the pills show two whole numbers whose sum is at most 1,000
-
-#### Scenario: Size follows the list
-- **GIVEN** Markets with 151 stocks and the pills showing values
-- **WHEN** the user picks `20,000`
-- **THEN** a `config` with `breadth` 20000 is sent and within 2 seconds the pills show a sum
-  above 151
-
-#### Scenario: Not on Markets
-- **GIVEN** Markets with breadth on
-- **WHEN** the user opens a stock's page
-- **THEN** a `config` with `breadth` 0 is sent
-- **AND** after the server has handled it, no `breadth` message arrives, and the pills are not
-  shown
-
-#### Scenario: Older server
-- **GIVEN** a server that never sends `breadth`
-- **WHEN** Markets is shown for 5 seconds
-- **THEN** the pills show `—` and nothing else on the screen is affected
-
 ### Requirement: Toolbar on a phone
-At 375 x 812 every toolbar control and the readout SHALL be visible without horizontal
+At 375 x 812 every header and filter control and the readout SHALL be visible without horizontal
 scrolling, each control SHALL have a touch target of at least 40 px in height, and the Markets
 screen SHALL have no serious or critical axe violation.
 
 #### Scenario: Phone toolbar
 - **GIVEN** a 375 x 812 viewport
 - **WHEN** Markets is shown
-- **THEN** search, sort, Stocks, Pause, Rows per tick, Updates per second, the readout and the
-  pills are visible, and the page does not scroll horizontally
+- **THEN** search, sort, Sector, Stream settings, Pause, the readout and the breadth gauge are
+  visible, and the page does not scroll horizontally
 - **AND** axe reports no serious or critical violation
 
 #### Scenario: Desktop toolbar
@@ -186,3 +157,34 @@ stock count; no control SHALL subscribe the whole list.
 - **GIVEN** Markets with 20,000 stocks at a 1280 x 800 viewport
 - **WHEN** the list is shown and the user scrolls for 2 seconds
 - **THEN** at no time are more than three screens of rows subscribed for the list
+
+### Requirement: Stream settings panel
+The Stocks, Rows per tick and Updates per second controls SHALL be in a panel that slides in
+from the right, opened by a "Stream settings" button in the Markets header whose label shows the
+current values. Pause and the stats readout SHALL stay in the header. Each change in the panel
+SHALL apply at once, as the controls did in the toolbar. The panel SHALL be modal, close with
+Escape, its close button or a click outside, and return focus to the button.
+
+#### Scenario: Open and change
+- **GIVEN** Markets with 151 stocks at 10 updates per second and 20 % rows per tick
+- **WHEN** the user presses "Stream settings"
+- **THEN** a panel named "Stream settings" opens with focus inside it, showing Stocks 151,
+  Rows per tick 20 % and Updates per second 10
+- **WHEN** the user picks 60 updates per second
+- **THEN** a `config` with tick rate 60 is sent at once and the button's label shows `60/s`
+
+#### Scenario: Close
+- **GIVEN** the panel is open
+- **WHEN** the user presses Escape
+- **THEN** the panel closes and focus is on "Stream settings"
+
+#### Scenario: Prices keep moving
+- **GIVEN** the panel is open and the connection is `live`
+- **WHEN** 2 seconds pass
+- **THEN** the stats readout shows messages/s above 0
+
+#### Scenario: Phone
+- **GIVEN** a 375 x 812 viewport
+- **WHEN** the user opens the panel
+- **THEN** it covers the screen's width, every option has a touch target at least 40 px high,
+  and nothing scrolls sideways

@@ -61,4 +61,4 @@ design if they differ.
 
 ## 5. Wrap-up
 
-- [ ] 5.1 README (Markets section, screenshot, decisions table), Session 9 log, archive.
+- [x] 5.1 README (Markets section, screenshot, decisions table), Session 9 log, archive.
