@@ -8,8 +8,8 @@
 - **Layout.** A `group` named "Sectors today" holding a grid filled column by column, so A to
   Z reads down the first column: three columns (4 + 4 + 3 rows) from 1,280 px, two (6 + 5)
   from 1,024 px, one below. Two columns of 32 px rows were tried first: they took 120 px more
-  than the tiles and squeezed the table under 220 px at 1280 x 800, so the rows are 28 px and
-  there are three columns. Row grid from 1,024 px: name 158 px (fits "Communication
+  than the tiles and left the table one row short at 1280 x 800, so there are three columns
+  of 24 px rows straight on the page (no card): 100 px, a little less than the tiles. Row grid from 1,024 px: name 158 px (fits "Communication
   Services"), bar (the rest), change % 58 px, counts 56 px. On a phone: name (the rest, up to
   two lines), bar 48 px, change % 60 px, counts 56 px, rows 40 px (touch targets).
 - **Bar.** A centre line; the bar grows right (gain colour) for a positive average, left (loss

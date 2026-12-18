@@ -19,7 +19,7 @@ diverging bars, with one change: the sectors stay in name order and never move.
   the app re-sorts it. No contract change.
 - **Pressing a row** filters the table to that sector and marks the row pressed; pressing it
   again clears the filter, as the tiles did.
-- All 11 sectors fit with no sideways scroll (about 130 px high at 1,280 px, as tall as the tiles were).
+- All 11 sectors fit with no sideways scroll (about 100 px high at 1,280 px, a little less than the tiles).
 
 ## Capabilities
 

@@ -417,21 +417,22 @@ never re-render the list.
 
 Under the summary, 16 px below it: a heading row, "Sectors today" (`<h2>`, 15/20, 700) and on the
 right "Average change of each sector's stocks, A to Z. Pick one to filter the table." (13/18,
-`ink-muted`; on phone under the heading), then the rows 8 px below (change `sector-bars`).
+`ink-muted`; on phone under the heading), then the rows 4 px below (change `sector-bars`).
 
-- **Diverging bars** in a group named "Sectors today": a `surface` card (1 px `line` border,
-  12 px radius, 6 px padding) holding one `<button>` row per sector with `aria-pressed`.
+- **Diverging bars** in a group named "Sectors today", straight on the page background (no
+  card, so the section stays short): one `<button>` row per sector with `aria-pressed`; the
+  rows reach 10 px past the heading on each side so their text lines up with it.
 - **Order:** sector name A to Z, never re-ordered by the figures; only the bars, numbers and
   counts change. The server's `summary` (best first) is re-sorted by name. Before the first
   summary, the loaded list's sectors with `—`, still pressable.
 - **Columns:** the grid fills column by column (A to Z down the first column): three columns
   (4 + 4 + 3) from 1,280 px, two (6 + 5) from 1,024 px, one below; 24 px between columns. At
-  1280 x 800 the section is about as tall as one row of tiles was, so the table keeps its
-  height.
+  1280 x 800 the section (4 rows of 24 px) is a little shorter than the row of tiles it
+  replaced, so the table keeps its height.
 - **Inside a row** (13/18): the full sector name (600, `ink`; 158 px from 1,024 px, on a phone
   the rest of the row and up to two lines), the bar track, the average change % (700, `gain`,
   `loss` or `ink-muted`, sign, tabular figures, right-aligned) and the counts `▲12 ▼8` (12/16,
-  `ink-muted`, tabular figures). Rows 28 px from 1,024 px, 40 px on a phone; 10 px between
+  `ink-muted`, tabular figures). Rows 24 px from 1,024 px, 40 px on a phone; 10 px between
   parts, 10 px side padding, 6 px radius.
 - **Bar:** a 10 px track with a 1 px `line-strong` centre line running 4 px above and below it.
   A rise draws a `gain` bar right of the line, a fall a `loss` bar left of it, 3 px radius. Its
