@@ -19,7 +19,10 @@ export interface AppOptions {
   /** The one origin allowed to read `/api` responses (already checked). Default: none. */
   corsOrigin?: string;
   /** Where `GET /api/stocks` reads the universe it slices lists from. Default: the universe. For tests. */
-  catalog?: () => readonly Pick<Stock, 'symbol' | 'name' | 'sector'>[];
+  catalog?: () => readonly Pick<
+    Stock,
+    'symbol' | 'name' | 'sector' | 'marketCap' | 'averageVolume'
+  >[];
 }
 
 export function buildApp(options: AppOptions = {}): FastifyInstance {

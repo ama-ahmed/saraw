@@ -1,0 +1,10 @@
+{
+  "type": "config",
+  "tickRate": 30,
+  "paused": false,
+  "rowsPerTick": 20,
+  "breadth": 151,
+  "rankBy": "volume",
+  "rankCount": 151,
+  "summary": 151
+}

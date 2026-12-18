@@ -119,3 +119,53 @@ describe('Sort by a live value', () => {
     expect(ranked(rank, 'desc', 'corporation')).toEqual(['MSFT', 'XOM']);
   });
 });
+
+describe('Sector filter and market cap order', () => {
+  const capped = [
+    { ...stock('MSFT', 'Microsoft Corporation', 'Technology'), marketCap: 3.2e12 },
+    { ...stock('AAPL', 'Apple Inc.', 'Technology'), marketCap: 3.48e12 },
+    { ...stock('JPM', 'JPMorgan Chase & Co.', 'Financials'), marketCap: 675e9 },
+    stock('XOM', 'Exxon Mobil Corporation', 'Energy'),
+  ];
+  const withCaps = buildIndex(capped);
+  const names = (order: readonly number[]) =>
+    selectInOrder(withCaps, order, '').map((s) => s.symbol);
+
+  it('lists the sectors A to Z', () => {
+    expect(withCaps.sectors).toEqual(['Energy', 'Financials', 'Technology']);
+  });
+
+  it('market cap sorts high to low first, a stock without one last either way', () => {
+    expect(firstDirection('marketCap')).toBe('desc');
+    expect(names(staticOrder(withCaps, { key: 'marketCap', direction: 'desc' }) ?? [])).toEqual([
+      'AAPL',
+      'MSFT',
+      'JPM',
+      'XOM',
+    ]);
+    expect(names(staticOrder(withCaps, { key: 'marketCap', direction: 'asc' }) ?? [])).toEqual([
+      'JPM',
+      'MSFT',
+      'AAPL',
+      'XOM',
+    ]);
+  });
+
+  it('volume is a ranked key (the server orders it)', () => {
+    expect(isRankKey('volume')).toBe(true);
+    expect(firstDirection('volume')).toBe('desc');
+    expect(staticOrder(withCaps, { key: 'volume', direction: 'desc' })).toBeNull();
+  });
+
+  it('filters by sector after the order, together with the search', () => {
+    const order = staticOrder(withCaps, { key: 'marketCap', direction: 'desc' }) ?? [];
+    expect(selectInOrder(withCaps, order, '', 'Technology').map((s) => s.symbol)).toEqual([
+      'AAPL',
+      'MSFT',
+    ]);
+    expect(selectInOrder(withCaps, order, 'micro', 'Technology').map((s) => s.symbol)).toEqual([
+      'MSFT',
+    ]);
+    expect(selectInOrder(withCaps, order, 'micro', 'Energy')).toEqual([]);
+  });
+});

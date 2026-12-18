@@ -10,6 +10,7 @@ describe('client examples from docs/api', () => {
     expect(files.sort()).toEqual([
       'config-rank.json',
       'config-stream.json',
+      'config-summary.json',
       'config.json',
       'subscribe.json',
       'unsubscribe.json',
@@ -61,7 +62,7 @@ describe('parseClientFrame', () => {
     expect(code('{"type":"config","tickRate":30,"breadth":0,"rowsPerTick":1}')).toBe('ok');
   });
   it('accepts the rank settings at their limits', () => {
-    for (const by of ['price', 'change', 'changePercent']) {
+    for (const by of ['price', 'change', 'changePercent', 'volume']) {
       const r = parseClientFrame(
         `{"type":"config","tickRate":10,"rankBy":"${by}","rankCount":20000}`,
         false,
@@ -73,6 +74,10 @@ describe('parseClientFrame', () => {
     }
     expect(code('{"type":"config","tickRate":10,"rankCount":0}')).toBe('ok');
     expect(code('{"type":"config","tickRate":10,"rankBy":"change"}')).toBe('ok');
+    expect(code('{"type":"config","tickRate":10,"rankBy":"volume"}')).toBe('ok');
+    for (const summary of [0, 1, 20_000]) {
+      expect(code(`{"type":"config","tickRate":10,"summary":${summary}}`)).toBe('ok');
+    }
   });
   it('refuses a config with any unusable setting', () => {
     for (const bad of [
@@ -89,7 +94,12 @@ describe('parseClientFrame', () => {
       '"breadth":1.5',
       '"breadth":"1000"',
       '"breadth":null',
-      '"rankBy":"volume"',
+      '"summary":-1',
+      '"summary":20001',
+      '"summary":1.5',
+      '"summary":"151"',
+      '"summary":null',
+      '"rankBy":"Volume"',
       '"rankBy":"Price"',
       '"rankBy":1',
       '"rankBy":null',

@@ -205,6 +205,7 @@ describe('client examples over a real connection', () => {
     expect(files.sort()).toEqual([
       'config-rank.json',
       'config-stream.json',
+      'config-summary.json',
       'config.json',
       'subscribe.json',
       'unsubscribe.json',

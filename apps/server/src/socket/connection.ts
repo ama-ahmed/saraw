@@ -42,6 +42,7 @@ export class Connection {
   private breadth = 0;
   private rankBy: RankBy = 'price';
   private rankCount = 0;
+  private summary = 0;
   private seq = 0;
   /** Reused by every sampled batch, so a batch allocates no array of its own. */
   private readonly scratch: number[] = [];
@@ -50,6 +51,7 @@ export class Connection {
   private liveTimer: ReturnType<typeof setInterval> | undefined;
   private breadthTimer: ReturnType<typeof setInterval> | undefined;
   private rankTimer: ReturnType<typeof setInterval> | undefined;
+  private summaryTimer: ReturnType<typeof setInterval> | undefined;
   private disposed = false;
   private readonly now: () => number;
   private readonly threshold: number;
@@ -93,12 +95,17 @@ export class Connection {
     return this.rankCount;
   }
 
+  get currentSummary(): number {
+    return this.summary;
+  }
+
   get hasTimers(): boolean {
     return (
       this.flushTimer !== undefined ||
       this.liveTimer !== undefined ||
       this.breadthTimer !== undefined ||
-      this.rankTimer !== undefined
+      this.rankTimer !== undefined ||
+      this.summaryTimer !== undefined
     );
   }
 
@@ -158,6 +165,7 @@ export class Connection {
     if (this.liveTimer) clearInterval(this.liveTimer);
     this.stopBreadth();
     this.stopRank();
+    this.stopSummary();
     this.flushTimer = undefined;
     this.liveTimer = undefined;
     this.subscriptions.clear();
@@ -169,6 +177,7 @@ export class Connection {
     const wasBreadth = this.breadth;
     const wasRankBy = this.rankBy;
     const wasRankCount = this.rankCount;
+    const wasSummary = this.summary;
     const tickRateChanged = message.tickRate !== this.tickRate;
     this.tickRate = message.tickRate;
     this.paused = message.paused ?? this.paused;
@@ -176,6 +185,7 @@ export class Connection {
     this.breadth = message.breadth ?? this.breadth;
     this.rankBy = message.rankBy ?? this.rankBy;
     this.rankCount = message.rankCount ?? this.rankCount;
+    this.summary = message.summary ?? this.summary;
     // The same rate leaves the batch schedule where it is.
     if (tickRateChanged) this.restartFlushTimer();
     // A new size or a resume restarts the schedule; the same values leave it running.
@@ -186,6 +196,36 @@ export class Connection {
     else if (this.rankBy !== wasRankBy || this.rankCount !== wasRankCount || wasPaused) {
       this.startRank();
     }
+    this.syncSummary(wasSummary, wasPaused);
+  }
+
+  // Summary: the same rule as breadth, restarted when the size changes or after a resume.
+  private syncSummary(wasSummary: number, wasPaused: boolean): void {
+    if (this.summary === 0 || this.paused) this.stopSummary();
+    else if (this.summary !== wasSummary || wasPaused) this.startSummary();
+  }
+
+  private startSummary(): void {
+    this.stopSummary();
+    this.sendSummary();
+    this.summaryTimer = setInterval(() => this.sendSummary(), LIMITS.summaryIntervalMs);
+  }
+
+  private stopSummary(): void {
+    if (this.summaryTimer) clearInterval(this.summaryTimer);
+    this.summaryTimer = undefined;
+  }
+
+  private sendSummary(): void {
+    if (this.paused || this.summary === 0 || this.socket.readyState !== OPEN) return;
+    // Slow client: skip it, the next one carries the figures of its own moment.
+    if (this.socket.bufferedAmount > this.threshold) return;
+    this.send({
+      type: 'summary',
+      ...this.options.simulator.summary(this.summary),
+      count: this.summary,
+      ts: this.now(),
+    });
   }
 
   private startRank(): void {
@@ -257,7 +297,7 @@ export class Connection {
     const quotes = [];
     for (const index of known) {
       this.subscriptions.set(index, sim.version(index));
-      quotes.push(sim.quote(index));
+      quotes.push({ ...sim.quote(index), spark: sim.spark(index) });
     }
     this.send({ type: 'snapshot', quotes });
     if (unknown.size > 0) {

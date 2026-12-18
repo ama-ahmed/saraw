@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { connectionChip, historyUrl, spyOnSocket } from './support.ts';
+import { connectionChip, historyUrl, spyOnSocket, startWithSummaryHidden } from './support.ts';
 
 // Browser scenarios of openspec/changes/hardening/specs (stock-list and stock-detail). Each test
 // names the requirement it covers. Everything runs against the real server on 8180 and the dev
@@ -42,6 +42,7 @@ test.describe('A card keeps its layout when prices arrive', () => {
   }) => {
     const spy = await spyOnSocket(page);
     spy.holdPrices = true;
+    await startWithSummaryHidden(page);
     await page.goto('/');
     await expect(connectionChip(page)).toHaveText('Live');
     await search(page).fill('BRK.B');

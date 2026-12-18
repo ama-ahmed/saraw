@@ -1,4 +1,13 @@
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { formatCount } from '@/lib/format.ts';
 import { ListBoundary } from '@/list/ListBoundary.tsx';
@@ -17,19 +26,28 @@ import {
   staticOrder,
 } from '@/list/order.ts';
 import { StockList } from '@/list/StockList.tsx';
+import { useIsDesktop } from '@/list/useIsDesktop.ts';
 import { useMarket, useRank } from '@/market/market.tsx';
-import { getCurrentKey, savedEntry, setViewProvider } from '@/routing/entries.ts';
+import {
+  getCurrentKey,
+  savedEntry,
+  setScrollProvider,
+  setViewProvider,
+} from '@/routing/entries.ts';
 import { pageTitle } from '@/routing/titles.ts';
 import { DEFAULT_STOCK_COUNT, readStocks, type StockCount } from '@/stocks/stockCount.ts';
 import { useStocks } from '@/stocks/useStocks.ts';
 import { StorageNote } from '@/watchlist/StorageNote.tsx';
 import { RemovalRequestContext, useWatchlistSymbols } from '@/watchlist/watchlist.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
-import { Header } from './Header.tsx';
-import { Toolbar } from './Toolbar.tsx';
-import { type MarketsViewName, readView, ViewSwitch } from './ViewSwitch.tsx';
+import { FilterBar } from './FilterBar.tsx';
+import { MarketsHeader } from './MarketsHeader.tsx';
+import { SectorTiles } from './SectorTiles.tsx';
+import { SummaryStrip } from './SummaryStrip.tsx';
+import { type MarketsViewName, readView } from './ViewSwitch.tsx';
 
 const NO_ROWS: never[] = [];
+const NO_SECTORS: readonly string[] = [];
 
 function subtitleFor(
   loading: boolean,
@@ -53,9 +71,37 @@ function subtitleFor(
 interface MarketsView {
   search: string;
   sort: Sort;
+  sector: string | null;
+  summaryHidden: boolean;
 }
 
-const SORT_KEYS: readonly unknown[] = ['symbol', 'sector', 'price', 'change', 'changePercent'];
+const SORT_KEYS: readonly unknown[] = [
+  'symbol',
+  'sector',
+  'price',
+  'change',
+  'changePercent',
+  'volume',
+  'marketCap',
+];
+
+const SUMMARY_HIDDEN_KEY = 'markets.summaryHidden';
+
+function readSummaryHidden(): boolean {
+  try {
+    return window.localStorage.getItem(SUMMARY_HIDDEN_KEY) === '1';
+  } catch {
+    return false; // storage blocked: the choice lasts for this visit only
+  }
+}
+
+function writeSummaryHidden(hidden: boolean): void {
+  try {
+    window.localStorage.setItem(SUMMARY_HIDDEN_KEY, hidden ? '1' : '0');
+  } catch {
+    // not kept
+  }
+}
 
 function isSort(value: unknown): value is Sort {
   if (!value || typeof value !== 'object') return false;
@@ -77,6 +123,8 @@ function readSavedView(): { view: Partial<MarketsView>; scrollY: number } {
     view: {
       search: typeof view.search === 'string' ? view.search : undefined,
       sort: isSort(view.sort) ? view.sort : undefined,
+      sector: typeof view.sector === 'string' ? view.sector : undefined,
+      summaryHidden: typeof view.summaryHidden === 'boolean' ? view.summaryHidden : undefined,
     },
     scrollY: entry?.scrollY ?? 0,
   };
@@ -98,13 +146,25 @@ export function Markets() {
   const [search, setSearch] = useState(restored.view.search ?? '');
   const deferredSearch = useDeferredValue(search);
   const [sort, setSort] = useState<Sort>(restored.view.sort ?? DEFAULT_SORT);
-  const viewRef = useRef<MarketsView>({ search, sort });
-  viewRef.current = { search, sort };
+  const [sector, setSector] = useState<string | null>(restored.view.sector ?? null);
+  const [summaryHidden, setSummaryHidden] = useState(
+    () => restored.view.summaryHidden ?? readSummaryHidden(),
+  );
+  const summaryId = useId();
+  const desktop = useIsDesktop();
+  const scrollerRef = useRef<HTMLElement>(null);
+  const viewRef = useRef<MarketsView>({ search, sort, sector, summaryHidden });
+  viewRef.current = { search, sort, sector, summaryHidden };
   const scrollToRestore = useRef(restored.scrollY);
   useEffect(() => {
     setViewProvider(() => viewRef.current);
     return () => setViewProvider(null);
   }, []);
+  // On desktop the table box scrolls, not the page.
+  useEffect(() => {
+    setScrollProvider(desktop ? () => scrollerRef.current?.scrollTop ?? 0 : null);
+    return () => setScrollProvider(null);
+  }, [desktop]);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const index = useMemo(() => (stocks.data ? buildIndex(stocks.data) : null), [stocks.data]);
@@ -135,11 +195,13 @@ export function Markets() {
   const order = index
     ? (wanted ?? (lastOrder?.index === index ? lastOrder.order : index.orders.symbolAsc))
     : null;
+  // A sector the loaded list does not have (a restored filter, another list size) is not applied.
+  const activeSector = index && sector !== null && index.sectors.includes(sector) ? sector : null;
   const rows = useMemo(() => {
     if (!index || !order) return NO_ROWS;
-    const found = selectInOrder(index, order, deferredSearch);
+    const found = selectInOrder(index, order, deferredSearch, activeSector);
     return inWatchlist ? found.filter((s) => savedSet.has(s.symbol)) : found;
-  }, [index, order, deferredSearch, inWatchlist, savedSet]);
+  }, [index, order, deferredSearch, activeSector, inWatchlist, savedSet]);
   const symbols = useMemo(() => rows.map((stock) => stock.symbol), [rows]);
 
   // Back and Forward: scroll to where the list was left, once its rows exist.
@@ -147,7 +209,13 @@ export function Markets() {
   useLayoutEffect(() => {
     const target = scrollToRestore.current;
     if (!hasRows || target <= 0) return;
-    window.scrollTo(0, target);
+    const getTop = () => (desktop ? (scrollerRef.current?.scrollTop ?? 0) : window.scrollY);
+    const setTop = (top: number) => {
+      const box = scrollerRef.current;
+      if (desktop && box) box.scrollTop = top;
+      else if (!desktop) window.scrollTo(0, top);
+    };
+    setTop(target);
     // The virtualizer measures the list after this and may move the page to the top once:
     // hold the position for a few frames, and stop at the first input from the user.
     let frame = 0;
@@ -165,7 +233,7 @@ export function Markets() {
       }
     };
     const hold = () => {
-      if (Math.abs(window.scrollY - target) > 2) window.scrollTo(0, target);
+      if (Math.abs(getTop() - target) > 2) setTop(target);
       frames += 1;
       if (frames < 30) frame = requestAnimationFrame(hold);
       else stop();
@@ -175,15 +243,16 @@ export function Markets() {
     }
     frame = requestAnimationFrame(hold);
     return stop;
-  }, [hasRows]);
+  }, [hasRows, desktop]);
 
   // The list is as long as the stock count says; the server counts breadth over the same stocks.
   // A stock's page needs no breadth and must never be frozen, so leaving Markets turns it off
   // and resumes.
-  const { setBreadth, setPaused, setRankBy, setRankCount } = useMarket();
+  const { setBreadth, setPaused, setRankBy, setRankCount, setSummary } = useMarket();
   useEffect(() => {
     setBreadth(stockCount);
-  }, [stockCount, setBreadth]);
+    setSummary(stockCount);
+  }, [stockCount, setBreadth, setSummary]);
   // The server ranks the same stocks while a live-value sort is on, and nothing otherwise.
   useEffect(() => {
     if (rankKey === null) {
@@ -196,10 +265,11 @@ export function Markets() {
   useEffect(
     () => () => {
       setBreadth(0);
+      setSummary(0);
       setRankCount(0);
       setPaused(false);
     },
-    [setBreadth, setRankCount, setPaused],
+    [setBreadth, setSummary, setRankCount, setPaused],
   );
 
   // An unusable `view` or `stocks` is removed from the address (replacing the entry).
@@ -251,7 +321,7 @@ export function Markets() {
   }, [symbols, inWatchlist]);
 
   const total = inWatchlist ? held : (stocks.data?.length ?? 0);
-  const searching = normalizeQuery(deferredSearch) !== '';
+  const searching = normalizeQuery(deferredSearch) !== '' || activeSector !== null;
   const loading = !stocks.data && !stocks.isError;
   const failed = !stocks.data && stocks.isError;
 
@@ -264,8 +334,22 @@ export function Markets() {
 
   const clearSearch = () => {
     setSearch('');
+    setSector(null);
     searchRef.current?.focus();
   };
+  const toggleSummary = () =>
+    setSummaryHidden((hidden) => {
+      writeSummaryHidden(!hidden);
+      return !hidden;
+    });
+  const nameOf = useCallback(
+    (symbol: string) => {
+      const at = index?.positionOf.get(symbol);
+      return at === undefined ? undefined : index?.stocks[at]?.name;
+    },
+    [index],
+  );
+  const sectors = index?.sectors ?? NO_SECTORS;
 
   let content: React.ReactNode;
   if (loading) content = <ListSkeleton />;
@@ -275,34 +359,71 @@ export function Markets() {
     content = <EmptyWatchlist onShowAll={() => setView('all')} buttonRef={showAllRef} />;
   } else if (rows.length === 0) {
     content = searching ? (
-      <NoMatch query={deferredSearch} onClear={clearSearch} buttonRef={clearRef} />
+      <NoMatch
+        query={deferredSearch}
+        sector={activeSector}
+        onClear={clearSearch}
+        buttonRef={clearRef}
+      />
     ) : (
       <NoStocks />
     );
   } else {
-    content = <StockList rows={rows} symbols={symbols} sort={sort} onSort={onSort} />;
+    content = (
+      <StockList
+        rows={rows}
+        symbols={symbols}
+        sort={sort}
+        onSort={onSort}
+        onSector={setSector}
+        scrollerRef={scrollerRef}
+      />
+    );
   }
 
   return (
     <>
       <title>{pageTitle('Markets')}</title>
-      <main className="mx-auto min-h-screen w-full max-w-[1120px] px-4 py-6 sm:px-8 sm:py-8">
-        <Header
+      <main className="mx-auto flex w-full max-w-[1360px] flex-col gap-4 px-4 py-6 sm:h-dvh sm:px-6">
+        <MarketsHeader
           subtitle={subtitleFor(loading, failed, rows.length, total, searching, inWatchlist)}
+          stockCount={stockCount}
+          onStockCountChange={setStockCount}
+          summaryHidden={summaryHidden}
+          onToggleSummary={toggleSummary}
+          summaryId={summaryId}
         />
         <ConnectionBanner />
-        <ViewSwitch view={view} onChange={setView} />
-        {inWatchlist ? <StorageNote /> : null}
-        <Toolbar
+        <div id={summaryId} hidden={summaryHidden} className="flex flex-none flex-col gap-4">
+          {summaryHidden ? null : (
+            <>
+              <SummaryStrip stockCount={stockCount} nameOf={nameOf} />
+              <SectorTiles
+                stockCount={stockCount}
+                sectors={sectors}
+                selected={activeSector}
+                onSelect={setSector}
+              />
+            </>
+          )}
+        </div>
+        <FilterBar
+          view={view}
+          onViewChange={setView}
           search={search}
           onSearch={setSearch}
           searchRef={searchRef}
           sort={sort}
           onSortChange={setSort}
-          stockCount={stockCount}
-          onStockCountChange={setStockCount}
+          sectors={sectors}
+          sector={activeSector}
+          onSectorChange={setSector}
         />
-        <div aria-busy={loading}>
+        {inWatchlist ? <StorageNote /> : null}
+        <div
+          aria-busy={loading}
+          className="sm:flex sm:min-h-[220px] sm:flex-1 sm:flex-col sm:overflow-y-auto"
+        >
           <RemovalRequestContext.Provider value={inWatchlist ? removal : null}>
             <ListBoundary onReset={() => void stocks.refetch()}>{content}</ListBoundary>
           </RemovalRequestContext.Provider>

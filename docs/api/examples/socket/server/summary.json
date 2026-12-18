@@ -1,0 +1,83 @@
+{
+  "type": "summary",
+  "count": 20,
+  "sectors": [
+    {
+      "sector": "Technology",
+      "count": 9,
+      "advancing": 6,
+      "declining": 3,
+      "changePercent": 0.42
+    },
+    {
+      "sector": "Financials",
+      "count": 6,
+      "advancing": 2,
+      "declining": 4,
+      "changePercent": -0.18
+    },
+    {
+      "sector": "Energy",
+      "count": 5,
+      "advancing": 1,
+      "declining": 3,
+      "changePercent": -0.61
+    }
+  ],
+  "gainers": [
+    {
+      "symbol": "NVDA",
+      "changePercent": 1.85
+    },
+    {
+      "symbol": "AAPL",
+      "changePercent": 0.75
+    },
+    {
+      "symbol": "AVGO",
+      "changePercent": 0.52
+    }
+  ],
+  "losers": [
+    {
+      "symbol": "XOM",
+      "changePercent": -1.34
+    },
+    {
+      "symbol": "JPM",
+      "changePercent": -0.88
+    },
+    {
+      "symbol": "CVX",
+      "changePercent": -0.71
+    }
+  ],
+  "mostActive": [
+    {
+      "symbol": "NVDA",
+      "volume": 41250000,
+      "averageVolume": 240000000
+    },
+    {
+      "symbol": "AAPL",
+      "volume": 12431500,
+      "averageVolume": 52000000
+    },
+    {
+      "symbol": "MSFT",
+      "volume": 5810000,
+      "averageVolume": 21000000
+    },
+    {
+      "symbol": "XOM",
+      "volume": 4120000,
+      "averageVolume": 15600000
+    },
+    {
+      "symbol": "JPM",
+      "volume": 2390000,
+      "averageVolume": 9100000
+    }
+  ],
+  "ts": 1797517805000
+}

@@ -894,3 +894,53 @@ ascending order once a second, timed like `breadth` (decision 0021). Measured: 1
 - Hold the order while the pointer is over the list, so a click never lands on a moving row.
 - The stock-list fast-scroll test failed once under the full suite's load; watch it.
 - FPS by hand on the 120 Hz Mac (still open).
+
+### Session 9: feature 8, the Markets dashboard (2026-12-18)
+
+**Asked.** A better design for the stock list. The user compared designs on a design canvas
+(options A to E over several rounds: widgets above the table, a sector dropdown and column, a
+row of sector tiles, a table that scrolls on its own) and chose option D. Built in the main
+session with agents, as in Session 8.
+
+**Decided with the user.** Keep the stress controls, in a "Stream settings" panel that slides in
+from the right (the user left the choice to us). One change for layout and data together, so
+the summary is never empty. During the build the user asked to remove the "Simulated prices"
+label everywhere.
+
+**Design.** Whole-list figures come from the server, like breadth and rank: a `summary` message
+once a second (sectors, movers, most active), `rankBy: "volume"`, quote `low`, `high` and
+`volume`, a 32-point `spark` with a row's first quote, `marketCap` and `averageVolume` in the
+stock list. On desktop the table scrolls in its own box with TanStack Virtual's element
+virtualizer; phones keep the window virtualizer (decision 0022).
+
+**Run.**
+- Gate 1 (proposal) and gate 2 (contract) approved. The contract left 16 tests failing (example
+  lists and the new fields) until the build.
+- Builders in parallel: backend 415 server tests (summary over 20,000 stocks 0.61 ms, server CPU
+  7.8 % of a core with no client); frontend 551 web tests, first JS 189.8 KB gzipped. The
+  project's agent types were not loaded in this session, so general agents ran with each
+  agent file as their brief.
+- The orchestrator checked the page in a browser and fixed the sector tiles' scrollbar covering
+  them, and an unhandled rejection from a cancelled flash animation in happy-dom.
+- test-engineer: e2e for every new scenario, `@ui` screenshots and axe with the summary shown
+  and hidden and the panel open, desktop and phone. It reported 34 app failures: axe
+  `label-content-name-mismatch` on the sector tiles and the settings button, the phone panel
+  measured mid-slide, and the row sector chip breaking the watchlist's tab order.
+- Fixes: names from visible text (tiles add a screen-reader sentence), the e2e waits for the
+  slide-in, the row sector chip leaves the tab order. Then 19 failures: the tiles' hidden
+  sentence, absolutely placed outside the tile scroller, widened the page; fixed.
+- Review: 1 blocking (tile focus ring invisible), 2 should-fix (breadth of an old list size
+  shown while paused; empty state for a sector filter read `No stocks match ""`), 4 nits. Fixed
+  all but one nit (the summary keeps streaming while hidden; listed in the README).
+- Final: `pnpm check` 966 tests; `pnpm e2e` 288 passed, 1 failed then fixed (the modal panel
+  test read focus before the dialog library handed it back; 10 of 10 after waiting for it);
+  `pnpm e2e:perf` 7 of 7, p95 5.1 ms at 20,000 stocks, no long frame, 62 messages a second.
+
+**Scenario changes after the proposal gate.** "Connection state is always visible" (stock-list):
+no "Simulated prices" label, at the user's request. Its two e2e tests ran 20 of 20 over 10
+repeats. The "Desktop toolbar"/"Touch targets" lists dropped the label too.
+
+**Follow-ups.**
+- `stockPage.test.tsx` "Live price older than the history" failed once under the full unit
+  suite; 5 of 5 alone. Watch it.
+- FPS by hand on the 120 Hz Mac (still open).

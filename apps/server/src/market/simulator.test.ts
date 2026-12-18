@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { history } from './history.ts';
 import { MAX_STEP, mulberry32, Simulator } from './simulator.ts';
 import { buildUniverse, type Stock, UNIVERSE_SIZE } from './universe.ts';
 
@@ -169,7 +170,14 @@ describe('one minute', () => {
 
 describe('price floor', () => {
   it('never goes below $0.01 under constant downward pressure', () => {
-    const stock: Stock = { symbol: 'LOW', name: 'Low', sector: 'X', referencePrice: 0.02 };
+    const stock: Stock = {
+      symbol: 'LOW',
+      name: 'Low',
+      sector: 'X',
+      referencePrice: 0.02,
+      marketCap: 1,
+      averageVolume: 1,
+    };
     const sim = new Simulator([stock], { random: () => 0, moveShare: 1 });
     for (let n = 0; n < 3000; n++) {
       sim.step();
@@ -182,7 +190,14 @@ describe('price floor', () => {
 
 describe('change against the reference price', () => {
   function simAt(ref: number, price: number): Simulator {
-    const stock: Stock = { symbol: 'REF', name: 'Ref', sector: 'X', referencePrice: ref };
+    const stock: Stock = {
+      symbol: 'REF',
+      name: 'Ref',
+      sector: 'X',
+      referencePrice: ref,
+      marketCap: 1,
+      averageVolume: 1,
+    };
     const sim = new Simulator([stock], { moveShare: 1 });
     // Walk the private state through the public step with a rigged random source.
     (sim as unknown as { raw: Float64Array }).raw[0] = price;
@@ -251,6 +266,8 @@ describe('rank', () => {
     name: symbol,
     sector: 'X',
     referencePrice,
+    marketCap: 1,
+    averageVolume: 1_000_000,
   });
   // Plain JS string order (UTF-16 code units), as the contract says.
   const bySymbol = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -328,5 +345,256 @@ describe('rank', () => {
     const second = sim.rank('changePercent', 1000);
     expect(second).not.toBe(first);
     expect(sim.rank('changePercent', 1000)).toBe(second);
+  });
+});
+
+describe('volume', () => {
+  const stock = (symbol: string, averageVolume: number): Stock => ({
+    symbol,
+    name: symbol,
+    sector: 'X',
+    referencePrice: 100,
+    marketCap: 1,
+    averageVolume,
+  });
+
+  it('starts at 0 and only grows through 600 seeded steps', () => {
+    const sim = new Simulator(buildUniverse(), { random: seeded(41) });
+    const last = new Float64Array(sim.count);
+    for (let i = 0; i < sim.count; i++) expect(sim.quote(i).volume).toBe(0);
+    for (let step = 0; step < 600; step++) {
+      sim.step();
+      for (let i = 0; i < sim.count; i++) {
+        const volume = sim.quote(i).volume;
+        expect(Number.isInteger(volume)).toBe(true);
+        expect(volume).toBeGreaterThanOrEqual(last[i] as number);
+        last[i] = volume;
+      }
+    }
+    for (let i = 0; i < sim.count; i++) expect(last[i]).toBeGreaterThan(0);
+  });
+
+  it('one simulated minute trades about the average volume / 390 (0.5 to 5 times)', () => {
+    const stocks = buildUniverse();
+    const sim = new Simulator(stocks, { random: seeded(42) });
+    for (let step = 0; step < 3600; step++) sim.step(); // 60 steps/s for 60 s
+    let traded = 0;
+    let expected = 0;
+    for (let i = 0; i < stocks.length; i++) {
+      traded += sim.quote(i).volume;
+      expected += (stocks[i] as Stock).averageVolume / 390;
+    }
+    expect(traded).toBeGreaterThan(0.5 * expected);
+    expect(traded).toBeLessThan(5 * expected);
+  });
+
+  it('a stock that moves more trades more than one with the same average volume', () => {
+    // Even draws (stock A) sit at the middle of the push, odd draws (stock B) at its end.
+    let calls = 0;
+    const random = () => (calls++ % 2 === 0 ? 0.5 : 0.999999);
+    const sim = new Simulator([stock('A', 50_000_000), stock('B', 50_000_000)], { random });
+    for (let step = 0; step < 600; step++) sim.step();
+    expect(sim.quote(1).volume).toBeGreaterThan(sim.quote(0).volume);
+  });
+});
+
+describe('session low and high', () => {
+  it('start at the reference price and bound the price and the reference after 600 steps', () => {
+    const sim = new Simulator(buildUniverse(), { random: seeded(43) });
+    for (let i = 0; i < sim.count; i++) {
+      const q = sim.quote(i);
+      const ref = (sim.stocks[i] as Stock).referencePrice;
+      expect(q.low).toBe(ref);
+      expect(q.high).toBe(ref);
+    }
+    const lows = new Float64Array(sim.count).fill(Number.POSITIVE_INFINITY);
+    const highs = new Float64Array(sim.count);
+    for (let step = 0; step < 600; step++) {
+      sim.step();
+      for (let i = 0; i < sim.count; i++) {
+        const price = sim.quote(i).price;
+        lows[i] = Math.min(lows[i] as number, price);
+        highs[i] = Math.max(highs[i] as number, price);
+      }
+    }
+    for (let i = 0; i < sim.count; i++) {
+      const q = sim.quote(i);
+      const ref = (sim.stocks[i] as Stock).referencePrice;
+      expect(q.low).toBeLessThanOrEqual(q.price);
+      expect(q.price).toBeLessThanOrEqual(q.high);
+      expect(q.low).toBeLessThanOrEqual(ref);
+      expect(ref).toBeLessThanOrEqual(q.high);
+      // exactly the extremes seen (the reference counts too)
+      expect(q.low).toBe(Math.min(lows[i] as number, ref));
+      expect(q.high).toBe(Math.max(highs[i] as number, ref));
+      expect(decimals(q.low) && decimals(q.high)).toBe(true);
+    }
+  });
+});
+
+describe('spark', () => {
+  it('has 32 prices of the 1D history, the last equal to the live price', () => {
+    const now = 1_797_517_800_000;
+    const sim = new Simulator(buildUniverse(), { random: seeded(44), now: () => now });
+    for (let i = 0; i < 50; i++) sim.step();
+    for (const index of [0, 1, 150]) {
+      const spark = sim.spark(index);
+      const price = sim.quote(index).price;
+      expect(spark).toHaveLength(32);
+      expect(spark.at(-1)).toBe(price);
+      const full = history((sim.stocks[index] as Stock).symbol, '1D', price, now).points;
+      expect(spark).toEqual(
+        Array.from(
+          { length: 32 },
+          (_, i) => (full[Math.floor((i * 287) / 31)] as { price: number }).price,
+        ),
+      );
+      for (const p of spark) expect(p).toBeGreaterThanOrEqual(0.01);
+    }
+  });
+});
+
+describe('summary', () => {
+  const bySymbol = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+  function reference(sim: Simulator, n: number) {
+    const quotes = Array.from({ length: n }, (_, i) => sim.quote(i));
+    const sectors = new Map<
+      string,
+      { count: number; adv: number; dec: number; hundredths: number }
+    >();
+    for (const [i, q] of quotes.entries()) {
+      const sector = (sim.stocks[i] as Stock).sector;
+      const e = sectors.get(sector) ?? { count: 0, adv: 0, dec: 0, hundredths: 0 };
+      e.count++;
+      if (q.change > 0) e.adv++;
+      else if (q.change < 0) e.dec++;
+      e.hundredths += Math.round(q.changePercent * 100);
+      sectors.set(sector, e);
+    }
+    const sortedSectors = [...sectors].map(([sector, e]) => ({
+      sector,
+      count: e.count,
+      advancing: e.adv,
+      declining: e.dec,
+      changePercent: Math.round(e.hundredths / e.count) / 100,
+    }));
+    sortedSectors.sort((a, b) => b.changePercent - a.changePercent || bySymbol(a.sector, b.sector));
+    const gainers = quotes
+      .filter((q) => q.changePercent > 0)
+      .sort((a, b) => b.changePercent - a.changePercent || bySymbol(a.symbol, b.symbol))
+      .slice(0, 3)
+      .map((q) => ({ symbol: q.symbol, changePercent: q.changePercent }));
+    const losers = quotes
+      .filter((q) => q.changePercent < 0)
+      .sort((a, b) => a.changePercent - b.changePercent || bySymbol(a.symbol, b.symbol))
+      .slice(0, 3)
+      .map((q) => ({ symbol: q.symbol, changePercent: q.changePercent }));
+    const mostActive = quotes
+      .map((q, i) => ({
+        symbol: q.symbol,
+        volume: q.volume,
+        averageVolume: (sim.stocks[i] as Stock).averageVolume,
+      }))
+      .sort((a, b) => b.volume - a.volume || bySymbol(a.symbol, b.symbol))
+      .slice(0, 5);
+    return { sectors: sortedSectors, gainers, losers, mostActive };
+  }
+
+  it('matches the quotes for several sizes: sectors, gainers, losers, most active', () => {
+    const sim = new Simulator(buildUniverse(UNIVERSE_SIZE), { random: seeded(51) });
+    for (let i = 0; i < 400; i++) sim.step();
+    for (const n of [1, 3, 151, 1000, 20_000]) {
+      const summary = sim.summary(n);
+      expect(summary.count).toBe(n);
+      const { sectors, gainers, losers, mostActive } = reference(sim, n);
+      expect(summary.sectors).toEqual(sectors);
+      expect(summary.gainers).toEqual(gainers);
+      expect(summary.losers).toEqual(losers);
+      expect(summary.mostActive).toEqual(mostActive);
+      expect(summary.sectors.reduce((sum, s) => sum + s.count, 0)).toBe(n);
+    }
+  });
+
+  it('agrees with breadth on advancing and declining', () => {
+    const sim = new Simulator(buildUniverse(), { random: seeded(52) });
+    for (let i = 0; i < 100; i++) sim.step();
+    const summary = sim.summary(151);
+    const breadth = sim.breadth(151);
+    expect(summary.sectors.reduce((s, e) => s + e.advancing, 0)).toBe(breadth.advancing);
+    expect(summary.sectors.reduce((s, e) => s + e.declining, 0)).toBe(breadth.declining);
+  });
+
+  it('has empty gainers and losers when nothing moved, and fewer than 5 active under 5 stocks', () => {
+    const sim = new Simulator(buildUniverse(), { random: seeded(53) });
+    const flat = sim.summary(151);
+    expect(flat.gainers).toEqual([]);
+    expect(flat.losers).toEqual([]);
+    expect(flat.mostActive).toHaveLength(5);
+    // all volumes are 0: the 5 first in symbol order
+    const symbols = Array.from({ length: 151 }, (_, i) => sim.quote(i).symbol).sort(bySymbol);
+    expect(flat.mostActive.map((a) => a.symbol)).toEqual(symbols.slice(0, 5));
+    expect(sim.summary(3).mostActive).toHaveLength(3);
+  });
+
+  it('breaks ties in symbol order and sorts sectors by name on equal averages', () => {
+    const make = (symbol: string, sector: string): Stock => ({
+      symbol,
+      name: symbol,
+      sector,
+      referencePrice: 100,
+      marketCap: 1,
+      averageVolume: 1000,
+    });
+    const sim = new Simulator([make('ZZ', 'Beta'), make('B', 'Beta'), make('A', 'Alpha')], {
+      random: () => 0.999999, // every stock moves up by the same share
+    });
+    for (let i = 0; i < 300; i++) sim.step();
+    const summary = sim.summary(3);
+    expect(summary.gainers.map((m) => m.symbol)).toEqual(['A', 'B', 'ZZ']);
+    expect(summary.mostActive.map((m) => m.symbol)).toEqual(['A', 'B', 'ZZ']);
+    expect(summary.sectors.map((s) => s.sector)).toEqual(['Alpha', 'Beta']);
+    // Same averages for both sectors: name order decides.
+    expect(summary.sectors[0]?.changePercent).toBe(summary.sectors[1]?.changePercent);
+  });
+
+  it('is computed once per n and step, and again after the next step', () => {
+    const sim = new Simulator(buildUniverse(1000), { random: seeded(54) });
+    const first = sim.summary(500);
+    expect(sim.summary(500)).toBe(first);
+    expect(sim.summary(400)).not.toBe(first);
+    sim.step();
+    expect(sim.summary(500)).not.toBe(first);
+  });
+
+  it('computes a summary over 20,000 stocks in under 10 ms on average (20 runs)', () => {
+    const sim = new Simulator(buildUniverse(UNIVERSE_SIZE), { random: seeded(55) });
+    for (let i = 0; i < 100; i++) sim.step();
+    sim.summary(20_000); // warm up
+    let total = 0;
+    for (let run = 0; run < 20; run++) {
+      sim.step(); // a new step empties the memo, so every run does the whole pass
+      const started = performance.now();
+      sim.summary(20_000);
+      total += performance.now() - started;
+    }
+    const average = total / 20;
+    console.log(`summary over 20,000 stocks: ${average.toFixed(2)} ms on average (20 runs)`);
+    expect(average).toBeLessThan(10);
+  });
+});
+
+describe('rank by volume', () => {
+  it('orders the first n stocks by volume, ties in symbol order', () => {
+    const sim = new Simulator(buildUniverse(UNIVERSE_SIZE), { random: seeded(61) });
+    for (let i = 0; i < 300; i++) sim.step();
+    for (const n of [1, 151, 1000, 20_000]) {
+      const expected = Array.from({ length: n }, (_, i) => sim.quote(i))
+        .sort(
+          (a, b) => a.volume - b.volume || (a.symbol < b.symbol ? -1 : a.symbol > b.symbol ? 1 : 0),
+        )
+        .map((q) => q.symbol);
+      expect(sim.rank('volume', n)).toEqual(expected);
+    }
   });
 });

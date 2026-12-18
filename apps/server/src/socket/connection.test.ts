@@ -56,6 +56,12 @@ function open(heartbeatMs = 5000, universeSize = 150) {
   conn.start();
 }
 
+// What a snapshot holds for a symbol: its quote and the day line.
+const snapQuote = (symbol: string) => {
+  const index = sim.indexOf(symbol) as number;
+  return { ...sim.quote(index), spark: sim.spark(index) };
+};
+
 const sub = (...symbols: string[]) =>
   conn.handleFrame(JSON.stringify({ type: 'subscribe', symbols }), false);
 
@@ -79,10 +85,7 @@ describe('subscribe', () => {
     sub('AAPL', 'MSFT', 'AAPL');
     const snaps = socket.ofType('snapshot');
     expect(snaps).toHaveLength(1);
-    expect(snaps[0]?.quotes).toEqual([
-      sim.quote(sim.indexOf('AAPL') as number),
-      sim.quote(sim.indexOf('MSFT') as number),
-    ]);
+    expect(snaps[0]?.quotes).toEqual([snapQuote('AAPL'), snapQuote('MSFT')]);
   });
   it('sends unknown_symbol right after the snapshot and keeps the known ones', () => {
     sub('AAPL', 'NOPE');
@@ -325,7 +328,7 @@ describe('scenario details', () => {
     sub('AAPL');
     const snaps = socket.ofType('snapshot');
     expect(snaps).toHaveLength(2);
-    expect(snaps[1]?.quotes).toEqual([sim.quote(sim.indexOf('AAPL') as number)]);
+    expect(snaps[1]?.quotes).toEqual([snapQuote('AAPL')]);
   });
   it('a subscribe over the limit adds none of its symbols and sends no snapshot', () => {
     open(5000, 1500);
@@ -507,7 +510,7 @@ describe('stream settings', () => {
       cfg({ tickRate: 10, paused: true });
       sub('AAPL', 'NOPE');
       expect(socket.ofType('snapshot')).toEqual([
-        { type: 'snapshot', quotes: [sim.quote(sim.indexOf('AAPL') as number)] },
+        { type: 'snapshot', quotes: [snapQuote('AAPL')] },
       ]);
       expect(socket.sent.at(-1)).toMatchObject({ code: 'unknown_symbol' });
       conn.handleFrame('not json', false);
@@ -733,6 +736,178 @@ describe('stream settings', () => {
     });
   });
 
+  // docs/api/socket.md "summary"; openspec price-stream "Market summary".
+  describe('summary', () => {
+    type Summary = {
+      type: string;
+      count: number;
+      sectors: Array<{ sector: string; count: number; advancing: number; declining: number }>;
+      gainers: Array<{ symbol: string; changePercent: number }>;
+      losers: unknown[];
+      mostActive: unknown[];
+      ts: number;
+    };
+    const summaryOf = () => socket.ofType('summary') as Summary[];
+
+    it('starts at 0 and sends none to a client that did not ask', () => {
+      openFull();
+      expect(conn.currentSummary).toBe(0);
+      sub('AAPL');
+      cfg({ tickRate: 30 });
+      vi.advanceTimersByTime(5000);
+      expect(summaryOf()).toHaveLength(0);
+    });
+    it('on: the first at once with count 151 covering 151 stocks, then 2 to 4 in 3 seconds', () => {
+      openFull({ universeSize: 1500 });
+      cfg({ tickRate: 10, summary: 151 });
+      expect(summaryOf()).toHaveLength(1);
+      const first = summaryOf()[0] as Summary;
+      expect(first.count).toBe(151);
+      expect(first.ts).toBe(Date.now());
+      expect(first.sectors.reduce((sum, s) => sum + s.count, 0)).toBe(151);
+      vi.advanceTimersByTime(3000);
+      expect(summaryOf().length - 1).toBeGreaterThanOrEqual(2);
+      expect(summaryOf().length - 1).toBeLessThanOrEqual(4);
+    });
+    it('matches the snapshot of the same simulator step', () => {
+      openFull();
+      for (let i = 0; i < 400; i++) sim.step();
+      sub(...buildUniverse(150).map((s) => s.symbol));
+      cfg({ tickRate: 10, summary: 150 });
+      const quotes = (socket.ofType('snapshot')[0]?.quotes ?? []) as Array<{
+        symbol: string;
+        change: number;
+        changePercent: number;
+      }>;
+      const message = summaryOf()[0] as Summary;
+      const universe = buildUniverse(150);
+      for (const sector of message.sectors) {
+        const members = quotes.filter(
+          (_q, i) => (universe[i] as { sector: string }).sector === sector.sector,
+        );
+        expect(sector.count).toBe(members.length);
+        expect(sector.advancing).toBe(members.filter((q) => q.change > 0).length);
+        expect(sector.declining).toBe(members.filter((q) => q.change < 0).length);
+      }
+      const best = Math.max(...quotes.map((q) => q.changePercent));
+      expect(message.gainers[0]?.changePercent).toBe(best);
+    });
+    it('off: none after a config with summary 0, and the timer is gone', () => {
+      openFull();
+      cfg({ tickRate: 10, summary: 150 });
+      vi.advanceTimersByTime(2000);
+      const before = summaryOf().length;
+      cfg({ tickRate: 10, summary: 0 });
+      vi.advanceTimersByTime(5000);
+      expect(summaryOf()).toHaveLength(before);
+      expect(conn.currentSummary).toBe(0);
+    });
+    it('paused: none while paused, the next within a second after the resume', () => {
+      openFull();
+      cfg({ tickRate: 10, summary: 100 });
+      cfg({ tickRate: 10, paused: true });
+      vi.advanceTimersByTime(5000);
+      expect(summaryOf()).toHaveLength(1);
+      cfg({ tickRate: 10, paused: false });
+      expect(summaryOf()).toHaveLength(2);
+      vi.advanceTimersByTime(2000);
+      expect(summaryOf()).toHaveLength(4);
+    });
+    it('a size set while paused starts at the resume', () => {
+      openFull();
+      cfg({ tickRate: 10, paused: true, summary: 100 });
+      expect(summaryOf()).toHaveLength(0);
+      cfg({ tickRate: 10, paused: false });
+      expect(summaryOf()).toHaveLength(1);
+    });
+    it('leaves the schedule alone for the same value or none, restarts for a new size', () => {
+      openFull({ universeSize: 1500 });
+      cfg({ tickRate: 10, summary: 100 });
+      vi.advanceTimersByTime(600);
+      cfg({ tickRate: 20, summary: 100 });
+      cfg({ tickRate: 20 });
+      expect(summaryOf()).toHaveLength(1);
+      vi.advanceTimersByTime(400);
+      expect(summaryOf()).toHaveLength(2);
+      cfg({ tickRate: 20, summary: 1000 });
+      expect(summaryOf().map((m) => m.count)).toEqual([100, 100, 1000]);
+    });
+    it('skips a message while the client is behind and sends the next one fresh', () => {
+      openFull();
+      cfg({ tickRate: 10, summary: 100 });
+      socket.bufferedAmount = 2 * 1024 * 1024;
+      vi.advanceTimersByTime(3000);
+      expect(summaryOf()).toHaveLength(1);
+      socket.bufferedAmount = 0;
+      vi.advanceTimersByTime(1000);
+      expect(summaryOf()).toHaveLength(2);
+    });
+    it.each([
+      { summary: 20_001 },
+      { summary: -1 },
+      { summary: 1.5 },
+      { summary: '151' },
+      { summary: null },
+    ])('refuses %j with invalid_message and changes nothing, the tick rate included', (bad) => {
+      cfg({ tickRate: 30, rankCount: 50, ...bad });
+      expect(socket.sent.at(-1)).toMatchObject({ type: 'error', code: 'invalid_message' });
+      expect([conn.currentTickRate, conn.currentRankCount, conn.currentSummary]).toEqual([
+        10, 0, 0,
+      ]);
+      expect(summaryOf()).toHaveLength(0);
+    });
+    it('dispose stops the timer, and the summary is shared by connections of one step', () => {
+      openFull();
+      cfg({ tickRate: 10, summary: 100 });
+      expect(conn.hasTimers).toBe(true);
+      conn.dispose();
+      expect(conn.hasTimers).toBe(false);
+    });
+  });
+
+  describe('day fields in quotes', () => {
+    it('a snapshot quote has low <= price <= high, a whole volume and a spark ending at the price', () => {
+      openFull();
+      run(1000);
+      sub('AAPL', 'NVDA');
+      for (const q of (socket.ofType('snapshot')[0]?.quotes ?? []) as Array<{
+        price: number;
+        low: number;
+        high: number;
+        volume: number;
+        spark: number[];
+      }>) {
+        expect(q.low).toBeLessThanOrEqual(q.price);
+        expect(q.price).toBeLessThanOrEqual(q.high);
+        expect(Number.isInteger(q.volume) && q.volume >= 0).toBe(true);
+        expect(q.spark).toHaveLength(32);
+        expect(q.spark.at(-1)).toBe(q.price);
+      }
+    });
+    it('live quotes carry the day fields but no spark, volume never goes down, low and high follow', () => {
+      openFull();
+      sub('NVDA');
+      cfg({ tickRate: 60 });
+      run(5000);
+      const quotes = socket
+        .ofType('quotes')
+        .flatMap((m) => m.quotes as Array<Record<string, number>>);
+      expect(quotes.length).toBeGreaterThan(10);
+      let volume = 0;
+      let low = Number.POSITIVE_INFINITY;
+      let high = 0;
+      for (const q of quotes) {
+        expect(q.spark).toBeUndefined();
+        expect(q.volume).toBeGreaterThanOrEqual(volume);
+        volume = q.volume as number;
+        low = Math.min(low, q.price as number);
+        high = Math.max(high, q.price as number);
+        expect(q.low).toBeLessThanOrEqual(low);
+        expect(q.high).toBeGreaterThanOrEqual(high);
+      }
+    });
+  });
+
   // docs/api/socket.md "rank"; openspec price-stream "Rank of the stocks".
   describe('rank', () => {
     type Rank = { type: string; by: string; count: number; symbols: string[]; ts: number };
@@ -756,6 +931,15 @@ describe('stream settings', () => {
       expect(rankOf().length - 1).toBeGreaterThanOrEqual(2);
       expect(rankOf().length - 1).toBeLessThanOrEqual(4);
       expect(rankOf().every((m) => m.by === 'price' && m.count === 151)).toBe(true);
+    });
+    it('rank by volume: symbols in non-decreasing volume of the same step', () => {
+      openFull();
+      run(2000);
+      cfg({ tickRate: 10, rankBy: 'volume', rankCount: 150 });
+      const message = rankOf().at(-1) as Rank;
+      expect(message.by).toBe('volume');
+      const volumes = message.symbols.map((s) => sim.quote(sim.indexOf(s) as number).volume);
+      expect(volumes).toEqual([...volumes].sort((a, b) => a - b));
     });
     it('rankBy defaults to price when only rankCount is sent', () => {
       openFull();
@@ -863,7 +1047,7 @@ describe('stream settings', () => {
       expect(rankOf()[0]).toMatchObject({ by: 'changePercent', count: 100 });
     });
     it.each([
-      { rankBy: 'volume' },
+      { rankBy: 'Volume' },
       { rankBy: 'Price' },
       { rankBy: 1 },
       { rankBy: null },

@@ -246,6 +246,7 @@ describe('resubscribe after reconnect', () => {
         breadth: 0,
         rankBy: 'price',
         rankCount: 0,
+        summary: 0,
       },
       { type: 'subscribe', symbols: ['AAPL', 'MSFT'] },
     ]);
@@ -315,6 +316,7 @@ describe('tick rate setting', () => {
         breadth: 0,
         rankBy: 'price',
         rankCount: 0,
+        summary: 0,
       },
     ]);
   });
@@ -548,6 +550,7 @@ describe('stream settings', () => {
         breadth: 0,
         rankBy: 'price',
         rankCount: 0,
+        summary: 0,
       },
     ]);
   });
@@ -573,6 +576,7 @@ describe('stream settings', () => {
         breadth: 0,
         rankBy: 'price',
         rankCount: 0,
+        summary: 0,
       },
     ]);
   });
@@ -596,6 +600,7 @@ describe('stream settings', () => {
         breadth: 0,
         rankBy: 'price',
         rankCount: 0,
+        summary: 0,
       },
     ]);
   });
@@ -626,6 +631,7 @@ describe('stream settings', () => {
         breadth: 0,
         rankBy: 'price',
         rankCount: 0,
+        summary: 0,
       },
     ]);
   });
@@ -652,6 +658,7 @@ describe('stream settings', () => {
         breadth: 5000,
         rankBy: 'price',
         rankCount: 0,
+        summary: 0,
       },
       { type: 'subscribe', symbols: ['AAPL'] },
     ]);
@@ -678,6 +685,7 @@ describe('stream settings', () => {
         breadth: 0,
         rankBy: 'price',
         rankCount: 0,
+        summary: 0,
       },
     ]);
     socket.dispose();
@@ -787,6 +795,7 @@ describe('rank settings', () => {
         breadth: 0,
         rankBy: 'change',
         rankCount: 1000,
+        summary: 0,
       },
     ]);
   });
@@ -796,7 +805,7 @@ describe('rank settings', () => {
     socket.start();
     FakeSocket.last.hello();
     for (const bad of [-1, 20_001, 1.5, Number.NaN]) expect(socket.setRankCount(bad)).toBe(false);
-    for (const bad of ['volume', 'Price', 1, null]) {
+    for (const bad of ['name', 'Price', 1, null]) {
       expect(socket.setRankBy(bad as unknown as 'price')).toBe(false);
     }
     await flush();
@@ -840,6 +849,7 @@ describe('rank settings', () => {
         breadth: 0,
         rankBy: 'price',
         rankCount: 151,
+        summary: 0,
       },
     ]);
   });

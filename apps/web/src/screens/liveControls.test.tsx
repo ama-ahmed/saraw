@@ -15,11 +15,13 @@ import {
   typeInto,
   waitFor,
 } from '@/testing/harness.tsx';
+import { stubBoxSize } from '@/testing/layout.ts';
 import { memoryStorage } from '@/testing/memoryStorage.ts';
+import { openSettings } from '@/testing/settings.ts';
 import { WATCHLIST_KEY } from '@/watchlist/store.ts';
-import { BreadthPills } from './BreadthPills.tsx';
 import { Markets } from './Markets.tsx';
 import { StatsReadout } from './StatsReadout.tsx';
+import { SummaryStrip } from './SummaryStrip.tsx';
 
 vi.mock('lightweight-charts', async () => (await import('@/testing/fakeCharts.ts')).fakeLib);
 
@@ -27,8 +29,9 @@ let h: Harness;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 const text = () => h.container.textContent ?? '';
-const q = <T extends Element>(selector: string) => h.container.querySelector<T>(selector);
-const all = (selector: string) => [...h.container.querySelectorAll(selector)];
+// The Stream settings panel renders in a portal, so queries look at the whole document.
+const q = <T extends Element>(selector: string) => document.querySelector<T>(selector);
+const all = (selector: string) => [...document.querySelectorAll(selector)];
 const click = (el: Element | undefined | null) => act(() => (el as HTMLElement).click());
 const button = (name: string) =>
   all('button').find((b) => b.textContent?.trim() === name) as HTMLButtonElement;
@@ -69,6 +72,7 @@ async function open(path = '/', ui: React.ReactNode = <Markets />) {
 
 beforeEach(() => {
   setViewport(1280);
+  stubBoxSize();
   resetRouting();
   fake.reset();
   sessionStorage.clear();
@@ -80,6 +84,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setRenderProbe(null);
   vi.useRealTimers();
   h.cleanup();
@@ -101,9 +106,10 @@ function Reader({ symbol }: { symbol: string }) {
   return null;
 }
 
-describe('Stocks setting in the toolbar', () => {
+describe('Stocks setting in the Stream settings panel', () => {
   it('Default: 151, asked with count=151', async () => {
     await open();
+    await openSettings(h.container);
     expect(select().value).toBe('151');
     expect([...select().options].map((o) => o.textContent)).toEqual([
       '151',
@@ -118,6 +124,7 @@ describe('Stocks setting in the toolbar', () => {
 
   it('Pick 20,000: the address is replaced, the header follows, search and sort stay', async () => {
     await open();
+    await openSettings(h.container);
     const entries = window.history.length;
     typeInto(q<HTMLInputElement>('#stock-search') as HTMLInputElement, 'Company');
     click(
@@ -141,6 +148,7 @@ describe('Stocks setting in the toolbar', () => {
 
   it('Back to the default removes only stocks from the address', async () => {
     await open('/?view=watchlist&stocks=5000');
+    await openSettings(h.container);
     expect(select().value).toBe('5000');
     pick(select(), '151');
     expect(address()).toBe('/?view=watchlist');
@@ -148,6 +156,7 @@ describe('Stocks setting in the toolbar', () => {
 
   it('shows the loading state only the first time a size is picked', async () => {
     await open();
+    await openSettings(h.container);
     let release: (r: Response) => void = () => {};
     fetchMock.mockImplementation(
       (input: unknown) =>
@@ -173,6 +182,7 @@ describe('Stocks setting in the toolbar', () => {
 
   it('Server cannot be reached for the new size: the error, and the control shows it', async () => {
     await open();
+    await openSettings(h.container);
     serveLists((count) =>
       count === 1000 ? jsonResponse({ code: 'internal_error', message: 'x' }, 500) : undefined,
     );
@@ -184,6 +194,7 @@ describe('Stocks setting in the toolbar', () => {
 
   it('shows the stocks it receives when the server answers fewer than asked', async () => {
     await open();
+    await openSettings(h.container);
     serveLists((count) =>
       count === 20000 ? jsonResponse({ stocks: makeStocks(5000) }) : undefined,
     );
@@ -195,6 +206,7 @@ describe('Stocks setting in the toolbar', () => {
 describe('Stocks setting in the address', () => {
   it('Shared link', async () => {
     await open('/?stocks=5000');
+    await openSettings(h.container);
     expect(select().value).toBe('5000');
     expect(text()).toContain('5,000 stocks');
     expect(urls()[0]).toMatch(/count=5000$/);
@@ -207,6 +219,7 @@ describe('Stocks setting in the address', () => {
   ] as const) {
     it(`Unusable value ${path} is removed, the rest kept`, async () => {
       await open(path, <Markets />);
+      await openSettings(h.container);
       await waitFor(() => expect(address()).toBe(expected));
       expect(select().value).toBe('151');
       expect(urls().every((u) => u.endsWith('count=151'))).toBe(true);
@@ -234,6 +247,7 @@ describe('Pause and resume', () => {
         breadth: 151,
         rankBy: 'price',
         rankCount: 0,
+        summary: 151,
       },
     ]);
     expect(button('Resume')).toBeDefined();
@@ -298,6 +312,7 @@ describe('Rows per tick', () => {
 
   it('Default 20: its first config has rowsPerTick 20', async () => {
     await open();
+    await openSettings(h.container);
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     expect(group().map((b) => b.textContent)).toEqual(['5%', '20%', '50%']);
     expect(pressed().map((b) => b.textContent)).toEqual(['20%']);
@@ -306,6 +321,7 @@ describe('Rows per tick', () => {
 
   it('Pick 50 %: one config', async () => {
     await open();
+    await openSettings(h.container);
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     const before = configs().length;
     click(button('50%'));
@@ -319,6 +335,7 @@ describe('Rows per tick', () => {
         breadth: 151,
         rankBy: 'price',
         rankCount: 0,
+        summary: 151,
       },
     ]);
     expect(pressed().map((b) => b.textContent)).toEqual(['50%']);
@@ -326,14 +343,17 @@ describe('Rows per tick', () => {
 
   it('is kept across screens', async () => {
     await open();
+    await openSettings(h.container);
     click(button('5%'));
     act(() => h.root.render(<div />));
     await h.render(<Markets />);
+    await openSettings(h.container);
     expect(pressed().map((b) => b.textContent)).toEqual(['5%']);
   });
 
   it('Keyboard: the right arrow moves focus to 50 %, which then selects', async () => {
     await open();
+    await openSettings(h.container);
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     act(() => button('20%').focus());
     act(() => {
@@ -347,7 +367,7 @@ describe('Rows per tick', () => {
   });
 });
 
-describe('Breadth pills', () => {
+describe('Breadth gauge', () => {
   const breadth = (extra: Record<string, unknown> = {}) => ({
     type: 'breadth',
     count: 1000,
@@ -357,9 +377,12 @@ describe('Breadth pills', () => {
     ts: 1,
     ...extra,
   });
+  const strip = () => q('section[aria-label="Market summary"]');
+  const breadthText = () => strip()?.querySelector('section')?.textContent;
 
   it('asks for the list size when live, and for the new size when it changes', async () => {
     await open('/?stocks=1000');
+    await openSettings(h.container);
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     expect(configs()[0]).toMatchObject({ breadth: 1000 });
     pick(select(), '20000');
@@ -367,13 +390,15 @@ describe('Breadth pills', () => {
     expect(configs().at(-1)).toMatchObject({ breadth: 20000 });
   });
 
-  it('shows the dash before the first one, then the counts with a separator', async () => {
+  it('shows dashes before the first one, then the share and the counts', async () => {
     await open('/?stocks=1000');
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
-    const pills = () => q('[data-slot="breadth-pills"]')?.textContent;
-    expect(pills()).toBe('— advancing— declining');
-    act(() => FakeSocket.last.receive(breadth({ advancing: 1120, declining: 3 })));
-    expect(pills()).toBe('1,120 advancing3 declining');
+    expect(breadthText()).toBe('Breadth— up▲ — · ▼ — · — flat');
+    act(() => FakeSocket.last.receive(breadth({ advancing: 1120, declining: 3, count: 1200 })));
+    // a breadth of another size than the setting is ignored
+    expect(breadthText()).toBe('Breadth— up▲ — · ▼ — · — flat');
+    act(() => FakeSocket.last.receive(breadth()));
+    expect(breadthText()).toBe('Breadth52% up▲ 520 · ▼ 410 · 70 flat');
   });
 
   it('keeps the last counts when the connection drops', async () => {
@@ -381,36 +406,34 @@ describe('Breadth pills', () => {
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     act(() => FakeSocket.last.receive(breadth()));
     act(() => FakeSocket.last.serverClose());
-    expect(q('[data-slot="breadth-pills"]')?.textContent).toBe('520 advancing410 declining');
+    expect(breadthText()).toBe('Breadth52% up▲ 520 · ▼ 410 · 70 flat');
   });
 
   it('shows dashes against a server that never sends breadth', async () => {
     await open();
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
-    expect(q('[data-slot="breadth-pills"]')?.textContent).toBe('— advancing— declining');
+    expect(breadthText()).toBe('Breadth— up▲ — · ▼ — · — flat');
     expect(text()).toContain('151 stocks');
   });
 
-  it('is off when Markets is left: a config with breadth 0, no pills', async () => {
+  it('is off when Markets is left: a config with breadth 0, no strip', async () => {
     await open('/?stocks=1000');
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     act(() => h.root.render(<div />));
     await Promise.resolve();
-    expect(configs().at(-1)).toMatchObject({ breadth: 0 });
+    expect(configs().at(-1)).toMatchObject({ breadth: 0, summary: 0 });
+    expect(strip()).toBeNull();
+  });
+
+  it('is not a live region, and the pills are gone', async () => {
+    await open();
+    expect(strip()?.querySelector('[aria-live], [role="status"]')).toBeNull();
     expect(q('[data-slot="breadth-pills"]')).toBeNull();
   });
 
-  it('is not a live region, and the pill needs no update of the list', async () => {
-    await open();
-    expect(
-      q('[data-slot="breadth-pills"] [aria-live], [data-slot="breadth-pills"][aria-live]'),
-    ).toBeNull();
-    expect(q('[data-slot="breadth-pills"] [role="status"]')).toBeNull();
-  });
-
   it('renders alone from the latest breadth', async () => {
-    await h.render(<BreadthPills />);
-    expect(text()).toContain('— advancing');
+    await h.render(<SummaryStrip stockCount={151} nameOf={() => undefined} />);
+    expect(text()).toContain('— up');
   });
 });
 
@@ -539,7 +562,7 @@ describe('A breadth message renders no quote component', () => {
       }),
     );
     h.frame();
-    expect(q('[data-slot="breadth-pills"]')?.textContent).toContain('520');
+    expect(q('section[aria-label="Market summary"]')?.textContent).toContain('520');
     expect(renders).toEqual([]);
   });
 });
@@ -547,12 +570,15 @@ describe('A breadth message renders no quote component', () => {
 describe('The stock count follows the user between screens', () => {
   it('rows link with stocks for a non-default count, and without it for the default', async () => {
     await open('/?stocks=5000');
+    await openSettings(h.container);
     expect(q('a[href^="/stocks/"]')?.getAttribute('href')).toMatch(
       /^\/stocks\/[A-Z0-9]+\?stocks=5000$/,
     );
     pick(select(), '151');
     await waitFor(() => expect(text()).toContain('151 stocks'));
-    expect(q('a[href^="/stocks/"]')?.getAttribute('href')).toBe('/stocks/AAPL');
+    await waitFor(() =>
+      expect(q('a[href^="/stocks/"]')?.getAttribute('href')).toBe('/stocks/AAPL'),
+    );
   });
 
   it('phone cards carry it too', async () => {
@@ -615,6 +641,7 @@ describe('Saved stocks outside the chosen stock count', () => {
     h.cleanup();
     h = createHarness({ storage, rowsPerTick: 20 });
     await open('/?view=watchlist&stocks=1000');
+    await openSettings(h.container);
     const tab = () =>
       all('[role="tab"]').find((t) => t.textContent?.startsWith('Watchlist'))?.textContent;
     expect(tab()).toBe('Watchlist 1');

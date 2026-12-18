@@ -5,8 +5,10 @@ import {
   fetchHistory,
   fetchStocks,
   historyUrl,
+  listScrollTop,
   type SocketSpy,
   STOCKS_URL,
+  scrollListTo,
   spyOnSocket,
 } from './support.ts';
 
@@ -33,7 +35,8 @@ const backLink = (page: Page) => page.getByRole('link', { name: 'Markets', exact
 const rowLink = (page: Page, symbol: string) =>
   page.getByRole('link', { name: new RegExp(`^${symbol.replace('.', '\\.')}\\b`) });
 
-const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+/** Where the list is scrolled to (the table box on desktop), or the page on a stock's screen. */
+const scrollY = listScrollTop;
 
 async function openMarkets(page: Page) {
   await page.goto('/');
@@ -221,7 +224,7 @@ test.describe('Focus, scroll and title follow the screen', () => {
     request,
   }) => {
     await openMarkets(page);
-    await page.evaluate(() => window.scrollTo(0, 2000));
+    await scrollListTo(page, 2000);
     await expect.poll(() => scrollY(page)).toBeGreaterThan(1900);
     await clickMiddleRow(page);
     await expect(page).toHaveURL(/\/stocks\/[A-Z.]+$/);
@@ -259,17 +262,19 @@ test.describe('Focus, scroll and title follow the screen', () => {
 // --- the list --------------------------------------------------------------------------------
 
 test.describe("Rows open the stock's page", () => {
-  test('a click on the Sector cell of the MSFT row opens /stocks/MSFT', async ({
+  test('a click on the Change % cell of the MSFT row opens /stocks/MSFT', async ({
     page,
     request,
   }) => {
     const msft = (await fetchStocks(request)).find((s) => s.symbol === 'MSFT');
     await openMarkets(page);
     await findRow(page, 'MSFT');
-    // A real pointer: the row's stretched link sits over the cell and takes the click.
+    // A real pointer: the row's stretched link sits over the cell and takes the click. (The
+    // Sector cell holds a button that sets the sector filter instead; see stock-list.)
     const cell = await page
       .getByRole('row', { name: /MSFT/ })
-      .getByRole('cell', { name: msft?.sector })
+      .getByRole('cell')
+      .nth(4)
       .boundingBox();
     expect(cell).not.toBeNull();
     await page.mouse.click(
@@ -338,7 +343,7 @@ test.describe('The list keeps its place', () => {
     await sector.getByRole('button').click();
     await expect(sector).toHaveAttribute('aria-sort', 'descending');
     const rowHeight = (await rows(page).first().boundingBox())?.height ?? 56;
-    await page.evaluate(() => window.scrollTo(0, 1000));
+    await scrollListTo(page, 1000);
     await expect.poll(() => scrollY(page)).toBe(1000);
 
     await clickMiddleRow(page);
@@ -360,7 +365,7 @@ test.describe('The list keeps its place', () => {
   }) => {
     await openMarkets(page);
     const rowHeight = (await rows(page).first().boundingBox())?.height ?? 56;
-    await page.evaluate(() => window.scrollTo(0, 1000));
+    await scrollListTo(page, 1000);
     await expect.poll(() => scrollY(page)).toBe(1000);
     await clickMiddleRow(page);
     await expect(page).toHaveURL(/\/stocks\/[A-Z.]+$/);

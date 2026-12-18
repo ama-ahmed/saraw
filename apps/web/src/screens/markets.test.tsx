@@ -10,6 +10,8 @@ import {
   typeInto,
   waitFor,
 } from '@/testing/harness.tsx';
+import { stubBoxSize } from '@/testing/layout.ts';
+import { openSettings, panel } from '@/testing/settings.ts';
 import { Markets } from './Markets.tsx';
 
 let h: Harness;
@@ -49,6 +51,7 @@ function setViewport(width: number, height = 800) {
 
 beforeEach(() => {
   setViewport(1280);
+  stubBoxSize();
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
   fetchMock = vi.fn();
@@ -57,6 +60,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setRenderProbe(null);
   h.cleanup();
   vi.unstubAllGlobals();
@@ -126,21 +130,12 @@ describe('List failed to load', () => {
 });
 
 describe('Connection state is always visible', () => {
-  it('shows the state word in a status element and the simulated prices label', async () => {
+  it('shows the state word in a status element, and no simulated prices label', async () => {
     await open();
     expect(q('[role="status"]')?.textContent).toContain('Connecting');
     act(() => FakeSocket.last.hello());
     expect(q('[role="status"]')?.textContent).toContain('Live');
-    expect(text()).toContain('Simulated prices');
-  });
-
-  it('describes the simulated prices label', async () => {
-    await open();
-    const trigger = all('button').find((b) => b.textContent?.includes('Simulated prices'));
-    const id = trigger?.getAttribute('aria-describedby') ?? '';
-    expect(document.getElementById(id)?.textContent).toBe(
-      'Prices come from a simulator, not a real market feed.',
-    );
+    expect(text()).not.toContain('Simulated prices');
   });
 });
 
@@ -294,6 +289,10 @@ describe('Sort', () => {
       'Change, low to high',
       'Change %, high to low',
       'Change %, low to high',
+      'Volume, high to low',
+      'Volume, low to high',
+      'Market cap, high to low',
+      'Market cap, low to high',
     ]);
     act(() => {
       select.value = 'symbol-desc';
@@ -304,15 +303,19 @@ describe('Sort', () => {
 });
 
 describe('Updates per second control', () => {
-  const option = (value: string) => button(value) as HTMLButtonElement;
+  const option = (value: string) =>
+    [...(panel()?.querySelectorAll('button') ?? [])].find(
+      (b) => b.textContent?.trim() === value,
+    ) as HTMLButtonElement;
   const pressed = () =>
-    all('[aria-labelledby="tick-rate-label"] button').filter(
+    [...document.querySelectorAll('[aria-labelledby="tick-rate-label"] button')].filter(
       (b) => b.getAttribute('aria-pressed') === 'true',
     );
   const configs = () => FakeSocket.last.sent.filter((m) => m.type === 'config');
 
   it('selects the server default, applies a pick, keeps it after a reconnect', async () => {
     await open();
+    await openSettings(h.container);
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     expect(pressed().map((b) => b.textContent)).toEqual(['10']);
     const before = configs().length;
@@ -327,6 +330,7 @@ describe('Updates per second control', () => {
         breadth: 151,
         rankBy: 'price',
         rankCount: 0,
+        summary: 151,
       },
     ]);
     expect(pressed().map((b) => b.textContent)).toEqual(['60']);
@@ -346,6 +350,7 @@ describe('Updates per second control', () => {
 
   it('ignores a click on the selected option (deselect)', async () => {
     await open();
+    await openSettings(h.container);
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     const before = configs().length;
     click(option('10'));
@@ -356,6 +361,7 @@ describe('Updates per second control', () => {
 
   it('moves focus with the arrow keys', async () => {
     await open();
+    await openSettings(h.container);
     act(() => FakeSocket.last.hello({ tickRate: 10 }));
     act(() => option('10').focus());
     act(() => {

@@ -94,6 +94,23 @@ export function history(
   now: number,
 ): HistoryResponse {
   const spec = RANGES[range];
+  const at = priceAt(symbol, range, currentPrice, now);
+  const last = Math.floor(now / spec.intervalMs);
+  const points = [];
+  for (let n = 0; n < spec.points; n++) {
+    points.push({ ts: (last - (spec.points - 1) + n) * spec.intervalMs, price: at(n) });
+  }
+  return { symbol, range, intervalMs: spec.intervalMs, points };
+}
+
+/** Returns the price of point `n` (0 = oldest) of a history, computing only that point. */
+function priceAt(
+  symbol: string,
+  range: HistoryRange,
+  currentPrice: number,
+  now: number,
+): (n: number) => number {
+  const spec = RANGES[range];
   const amps = AMPLITUDES[range];
   const seeds = OCTAVES.map((_, i) => fnv1a(`${symbol}|${range}|${i}`));
   const level = (k: number) => {
@@ -105,14 +122,26 @@ export function history(
   };
   const last = Math.floor(now / spec.intervalMs);
   const lastLevel = level(last);
-  const points = [];
-  for (let n = 0; n < spec.points; n++) {
+  return (n) => {
     const k = last - (spec.points - 1) + n;
-    const price =
-      k === last
-        ? currentPrice
-        : Math.max(PRICE_FLOOR, round2(currentPrice * Math.exp(level(k) - lastLevel)));
-    points.push({ ts: k * spec.intervalMs, price });
+    return k === last
+      ? currentPrice
+      : Math.max(PRICE_FLOOR, round2(currentPrice * Math.exp(level(k) - lastLevel)));
+  };
+}
+
+export const SPARK_POINTS = 32;
+
+/**
+ * The `spark` of a snapshot quote: 32 points of the `1D` history, the ones at indices
+ * floor(i * 287 / 31), so the last is the live price. Computes only those 32 points.
+ */
+export function spark(symbol: string, currentPrice: number, now: number): number[] {
+  const at = priceAt(symbol, '1D', currentPrice, now);
+  const top = RANGES['1D'].points - 1;
+  const out: number[] = [];
+  for (let i = 0; i < SPARK_POINTS; i++) {
+    out.push(at(Math.floor((i * top) / (SPARK_POINTS - 1))));
   }
-  return { symbol, range, intervalMs: spec.intervalMs, points };
+  return out;
 }

@@ -83,3 +83,35 @@ describe('STOCK_COUNT', () => {
     expect(() => parseStockCount(raw)).toThrow(/1 to 20,000/);
   });
 });
+
+describe('market cap and average volume', () => {
+  const stocks = buildUniverse(UNIVERSE_SIZE);
+  const whole = (n: number) => Number.isInteger(n) && n > 0;
+
+  it('every stock has whole figures above 0', () => {
+    for (const s of stocks) {
+      expect(whole(s.marketCap)).toBe(true);
+      expect(whole(s.averageVolume)).toBe(true);
+    }
+  });
+  it('the real stocks have plausible figures (AAPL above 1 trillion)', () => {
+    const aapl = stocks.find((s) => s.symbol === 'AAPL');
+    expect(aapl?.marketCap).toBeGreaterThan(1_000_000_000_000);
+    for (const s of stocks.slice(0, 151)) expect(s.marketCap).toBeGreaterThan(10_000_000_000);
+  });
+  it('generated stocks stay within 0.5 to 50 billion dollars and spread', () => {
+    const generated = stocks.slice(151);
+    const caps = generated.map((s) => s.marketCap);
+    expect(Math.min(...caps)).toBeGreaterThanOrEqual(500_000_000);
+    expect(Math.max(...caps)).toBeLessThanOrEqual(50_000_000_000);
+    expect(new Set(caps).size).toBeGreaterThan(500);
+    const median = [...caps].sort((a, b) => a - b)[Math.floor(caps.length / 2)] as number;
+    expect(median).toBeGreaterThan(1_500_000_000);
+    expect(median).toBeLessThan(6_000_000_000);
+  });
+  it('are the same in every list size and unchanged in sector and price', () => {
+    const small = buildUniverse(300);
+    expect(stocks.slice(0, 300)).toEqual(small);
+    expect(buildUniverse(UNIVERSE_SIZE)).toEqual(stocks);
+  });
+});

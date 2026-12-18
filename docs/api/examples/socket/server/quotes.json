@@ -7,21 +7,30 @@
       "price": 231.52,
       "change": 1.72,
       "changePercent": 0.75,
-      "ts": 1797517804233
+      "ts": 1797517804233,
+      "low": 229.12,
+      "high": 232.08,
+      "volume": 12431500
     },
     {
       "symbol": "NVDA",
       "price": 138.92,
       "change": 2.52,
       "changePercent": 1.85,
-      "ts": 1797517804198
+      "ts": 1797517804198,
+      "low": 136.05,
+      "high": 139.1,
+      "volume": 41250000
     },
     {
       "symbol": "TSLA",
       "price": 247.66,
       "change": -3.64,
       "changePercent": -1.45,
-      "ts": 1797517804251
+      "ts": 1797517804251,
+      "low": 247.1,
+      "high": 252.04,
+      "volume": 23890000
     }
   ]
 }

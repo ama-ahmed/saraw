@@ -12,6 +12,7 @@ import {
   typeInto,
   waitFor,
 } from '@/testing/harness.tsx';
+import { stubBoxSize } from '@/testing/layout.ts';
 import { memoryStorage } from '@/testing/memoryStorage.ts';
 import { Announcer, resetAnnouncer } from './announcer.tsx';
 import { WATCHLIST_KEY, WatchlistStore } from './store.ts';
@@ -78,6 +79,7 @@ async function open(
 }
 
 beforeEach(() => {
+  stubBoxSize();
   resetAnnouncer();
   setViewport(1280);
   sessionStorage.clear();
@@ -88,6 +90,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setRenderProbe(null);
   h.cleanup();
   vi.unstubAllGlobals();
@@ -97,7 +100,18 @@ describe('Stars in the list', () => {
   it('desktop: a hidden Watchlist header and a star in every row', async () => {
     await open();
     const headers = all('thead th').map((th) => th.textContent?.trim());
-    expect(headers).toEqual(['Symbol', 'Sector', 'Price', 'Change', 'Change %', 'Watchlist']);
+    expect(headers).toEqual([
+      'Symbol',
+      'Sector',
+      'Price',
+      'Change',
+      'Change %',
+      'Day range',
+      '1D',
+      'Volume',
+      'Market cap',
+      'Watchlist',
+    ]);
     expect(all('thead th:last-child .sr-only')).toHaveLength(1);
     expect(all('tbody tr[aria-rowindex]')).toHaveLength(5);
     expect(all('tbody tr[aria-rowindex] button[data-watch-star]')).toHaveLength(5);
@@ -548,12 +562,7 @@ describe('A long watchlist', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     setViewport(1280, 920);
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: Element,
-    ) {
-      const top = this.tagName === 'TBODY' ? 200 : 0;
-      return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top } as DOMRect;
-    });
+    stubBoxSize(764); // under the 44 px header, 12 rows of 60 px
   });
   afterEach(() => {
     vi.restoreAllMocks();

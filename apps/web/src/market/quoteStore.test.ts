@@ -103,3 +103,60 @@ describe('QuoteStore', () => {
     expect(store.get('AAPL')?.price).toBe(5);
   });
 });
+
+describe('Day fields and sparkline in the quote store', () => {
+  const spark = Array.from({ length: 32 }, (_, i) => 100 + i);
+  const full = (price: number, ts: number) => ({
+    ...quote('AAPL', price, ts),
+    low: 99,
+    high: 140,
+    volume: 1000,
+  });
+
+  it('a snapshot quote is held with its spark', () => {
+    const { store, frame } = setup();
+    store.apply([{ ...full(131, 1), spark }], 'snapshot');
+    frame();
+    expect(store.get('AAPL')).toMatchObject({ low: 99, high: 140, volume: 1000, spark });
+  });
+
+  it('a later quote keeps the spark and brings the new price', () => {
+    const { store, frame } = setup();
+    store.apply([{ ...full(131, 1), spark }], 'snapshot');
+    frame();
+    store.apply([{ ...full(132, 2), volume: 1500 }], 'quotes');
+    frame();
+    expect(store.get('AAPL')?.spark).toBe(spark);
+    expect(store.get('AAPL')).toMatchObject({ price: 132, volume: 1500 });
+  });
+
+  it('keeps the spark when two quotes arrive in the same frame', () => {
+    const { store, frame } = setup();
+    store.apply([{ ...full(131, 1), spark }], 'snapshot');
+    store.apply([full(132, 2)], 'quotes');
+    frame();
+    expect(store.get('AAPL')?.spark).toBe(spark);
+  });
+
+  it('a quote with only the old fields is accepted, its day fields missing', () => {
+    const { store, frame } = setup();
+    store.apply([quote('MSFT', 10, 1)], 'quotes');
+    frame();
+    const held = store.get('MSFT');
+    expect(held?.price).toBe(10);
+    expect(held?.spark).toBeUndefined();
+    expect(held?.low).toBeUndefined();
+    expect(held?.volume).toBeUndefined();
+  });
+
+  it('notifies when only the volume changes', () => {
+    const { store, frame } = setup();
+    store.apply([full(131, 1)], 'quotes');
+    frame();
+    const listener = vi.fn();
+    store.subscribe('AAPL', listener);
+    store.apply([{ ...full(131, 1), volume: 2000 }], 'quotes');
+    frame();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});

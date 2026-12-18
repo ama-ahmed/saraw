@@ -11,7 +11,9 @@ import {
   typeInto,
   waitFor,
 } from '@/testing/harness.tsx';
+import { stubBoxSize } from '@/testing/layout.ts';
 import { memoryStorage } from '@/testing/memoryStorage.ts';
+import { openSettings } from '@/testing/settings.ts';
 import { WATCHLIST_KEY } from '@/watchlist/store.ts';
 import { Markets } from './Markets.tsx';
 
@@ -69,6 +71,7 @@ async function open(options: { saved?: string[]; path?: string } = {}) {
 }
 
 beforeEach(() => {
+  stubBoxSize();
   setViewport(1280);
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
@@ -80,6 +83,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setRenderProbe(null);
   h.cleanup();
   vi.unstubAllGlobals();
@@ -119,6 +123,7 @@ describe('Sort by price', () => {
       breadth: 151,
       rankBy: 'change',
       rankCount: 151,
+      summary: 151,
     });
     await act(async () => pressHeader('Change %'));
     expect(configs().at(-1)).toMatchObject({ rankBy: 'changePercent', rankCount: 151 });
@@ -134,7 +139,8 @@ describe('Sort by price', () => {
     );
     await open();
     await act(async () => pressHeader('Price'));
-    const select = q<HTMLSelectElement>('#stock-count') as HTMLSelectElement;
+    await openSettings(h.container);
+    const select = document.querySelector<HTMLSelectElement>('#stock-count') as HTMLSelectElement;
     await act(async () => {
       select.value = '1000';
       select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -194,6 +200,10 @@ describe('Price sort on a phone', () => {
       'Change, low to high',
       'Change %, high to low',
       'Change %, low to high',
+      'Volume, high to low',
+      'Volume, low to high',
+      'Market cap, high to low',
+      'Market cap, low to high',
     ]);
     act(() => {
       select.value = 'changePercent-desc';

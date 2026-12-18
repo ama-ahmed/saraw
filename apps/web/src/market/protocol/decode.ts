@@ -7,6 +7,7 @@ import {
   Quote,
   RankMessage,
   type ServerMessage,
+  SummaryMessage,
 } from './schemas.ts';
 
 export interface DecodeStats {
@@ -98,6 +99,10 @@ export function decode(
     case 'rank': {
       const r = RankMessage.safeParse(json);
       return r.success ? r.data : drop('invalid rank', json);
+    }
+    case 'summary': {
+      const r = SummaryMessage.safeParse(json);
+      return r.success ? r.data : drop('invalid summary', json);
     }
     case 'snapshot': {
       const r = SnapshotEnvelope.safeParse(json);

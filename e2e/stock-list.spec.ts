@@ -6,12 +6,19 @@ import {
   CACHE_KEY,
   connectionChip,
   fetchStocks,
+  listScrollTop,
   money,
+  openSettings,
   readoutNumber,
   type SocketSpy,
   STOCKS_URL,
   type Stock,
+  scrollListTo,
+  settingsButton,
   spyOnSocket,
+  startWithSummaryHidden,
+  tableBox,
+  tickOption,
 } from './support.ts';
 
 // Scenarios of openspec/changes/stock-list/specs/stock-list that need a browser. Each test
@@ -27,11 +34,7 @@ const chip = connectionChip;
 const search = (page: Page) => page.getByRole('textbox', { name: 'Search stocks' });
 const rows = (page: Page) => page.locator('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li');
 const loadError = (page: Page) => page.getByText("Couldn't load the stock list");
-const tickButton = (page: Page, rate: number) =>
-  page.getByRole('group', { name: 'Updates per second' }).getByRole('button', {
-    name: String(rate),
-    exact: true,
-  });
+const tickButton = tickOption;
 
 /** The symbols of the first `n` rendered rows, in page order. */
 async function symbolsOfRows(page: Page, n = 1000): Promise<string[]> {
@@ -47,11 +50,14 @@ async function symbolsOfRows(page: Page, n = 1000): Promise<string[]> {
 async function visibleRows(page: Page): Promise<Array<{ index: number; symbol: string }>> {
   return page.evaluate(() => {
     const found: Array<{ index: number; symbol: string }> = [];
+    const box = document.querySelector('section[aria-label="Stock list"]');
+    const bounds = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const top = bounds.top + (document.querySelector('thead')?.getBoundingClientRect().height ?? 0);
     for (const row of document.querySelectorAll(
       'tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li',
     )) {
       const rect = row.getBoundingClientRect();
-      if (rect.bottom <= 0 || rect.top >= window.innerHeight) continue;
+      if (rect.bottom <= top || rect.top >= bounds.bottom) continue;
       const index = row.hasAttribute('aria-rowindex')
         ? Number(row.getAttribute('aria-rowindex')) - 2
         : Number(row.getAttribute('aria-posinset')) - 1;
@@ -81,12 +87,19 @@ async function windowProblem(
     const row = document.querySelector('tbody tr[aria-rowindex], ul[aria-label="Stocks"] > li');
     if (!body || !row) return null;
     const head = document.querySelector('thead');
+    // On desktop the table box scrolls (positions are inside it); on a phone the page does.
+    const box = document.querySelector('section[aria-label="Stock list"]');
     return {
-      top: body.getBoundingClientRect().top + window.scrollY,
+      top: box
+        ? body.getBoundingClientRect().top -
+          box.getBoundingClientRect().top -
+          box.clientTop +
+          box.scrollTop
+        : body.getBoundingClientRect().top + window.scrollY,
       rowHeight: row.getBoundingClientRect().height,
       sticky: head ? head.getBoundingClientRect().height : 0,
-      scrollY: window.scrollY,
-      height: window.innerHeight,
+      scrollY: box ? box.scrollTop : window.scrollY,
+      height: box ? box.clientHeight : window.innerHeight,
     };
   });
   if (!geometry) return 'no list';
@@ -402,7 +415,7 @@ test.describe('Live price per visible row', () => {
       .nth(2);
     await expect(aapl).toHaveText(PRICE);
 
-    await page.evaluate(() => window.scrollTo(0, 60 * 100));
+    await scrollListTo(page, 60 * 100);
     await expect.poll(() => spy.subscribed().includes('AAPL')).toBe(false);
     await expect(page.getByRole('row', { name: /^AAPL / })).toHaveCount(0);
     // From here nothing new reaches the page, so the last quote it received is fixed.
@@ -410,7 +423,7 @@ test.describe('Live price per visible row', () => {
     const last = spy.lastQuote.get('AAPL');
     expect(last).toBeDefined();
 
-    await page.evaluate(() => window.scrollTo(0, 0));
+    await scrollListTo(page, 0);
     await expect.poll(() => spy.subscribed().includes('AAPL')).toBe(true);
     await expect(aapl).toHaveText(PRICE);
     // Nothing new reaches the page, yet the row shows the last quote it received.
@@ -616,8 +629,8 @@ test.describe('Subscriptions follow the visible rows', () => {
     await page.goto('/');
     await waitForPrices(page);
     const before = spy.sent.length;
-    await page.evaluate(() => window.scrollBy(0, 3 * 60));
-    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(180);
+    await scrollListTo(page, 3 * 60);
+    await expect.poll(() => listScrollTop(page)).toBeGreaterThanOrEqual(180);
     // Wait for live data to pass through at least two throttle windows, then look.
     const frames = spy.receivedFrames;
     await expect.poll(() => spy.receivedFrames - frames, { timeout: 5000 }).toBeGreaterThan(5);
@@ -635,7 +648,7 @@ test.describe('Subscriptions follow the visible rows', () => {
     await expect.poll(() => windowProblem(page, spy, order)).toBe('ok');
     const before = spy.sent.length;
 
-    await page.evaluate(() => window.scrollTo(0, 60 * 40));
+    await scrollListTo(page, 60 * 40);
     await expect.poll(() => windowProblem(page, spy, order), { timeout: 2000 }).toBe('ok');
     expect(spy.sent.slice(before).map((f) => f.message.type)).toEqual(['unsubscribe', 'subscribe']);
   });
@@ -678,7 +691,9 @@ test.describe('Subscriptions follow the visible rows', () => {
           const started = performance.now();
           const step = () => {
             const elapsed = performance.now() - started;
-            window.scrollTo(0, Math.min(elapsed, 1000) * 20);
+            document
+              .querySelector('section[aria-label="Stock list"]')
+              ?.scrollTo(0, Math.min(elapsed, 1000) * 20);
             if (elapsed < 1000) requestAnimationFrame(step);
             else resolve();
           };
@@ -803,6 +818,8 @@ test.describe('Sort', () => {
     test.use({ viewport: { width: 375, height: 812 } });
     test('the select sorts the cards from Z to A', async ({ page, request }) => {
       const stocks = await fetchStocks(request);
+      // With the summary folded the first cards are on screen (more than five of them).
+      await startWithSummaryHidden(page);
       await page.goto('/');
       await waitForRows(page);
       await page.getByRole('combobox', { name: 'Sort stocks' }).selectOption({
@@ -827,6 +844,7 @@ test.describe('Updates per second control', () => {
     const spy = await spyOnSocket(page);
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
     await expect(tickButton(page, 10)).toHaveAttribute('aria-pressed', 'true');
     // The first config carries the page's stream settings (rows per tick and breadth) and the
     // default tick rate; nothing changes the tick rate until the user does.
@@ -844,12 +862,14 @@ test.describe('Updates per second control', () => {
     await expect(chip(page)).toHaveText('Live');
     await expect.poll(() => spy.framesOfType('config', 2).length).toBe(1);
     expect(spy.framesOfType('config', 2)[0]?.message.tickRate).toBe(60);
+    await openSettings(page);
     await expect(tickButton(page, 60)).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('keyboard: arrow moves focus, Enter selects', async ({ page }) => {
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
     await tickButton(page, 10).focus();
     await page.keyboard.press('ArrowRight');
     await expect(tickButton(page, 30)).toBeFocused();
@@ -863,6 +883,7 @@ test.describe('Updates per second control, keyboard', () => {
   test('Space selects the focused option after the right arrow', async ({ page }) => {
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
+    await openSettings(page);
     await expect(tickButton(page, 10)).toHaveAttribute('aria-pressed', 'true');
     await tickButton(page, 10).focus();
     await page.keyboard.press('ArrowRight');
@@ -874,12 +895,46 @@ test.describe('Updates per second control, keyboard', () => {
 });
 
 test.describe('Connection state is always visible', () => {
-  test('Live with the Simulated prices label and its description', async ({ page }) => {
+  const simulated = (page: Page) => page.getByText(/simulated prices/i);
+
+  test('Live: the chip says Live and no "Simulated prices" element exists', async ({ page }) => {
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
-    const label = page.getByRole('button', { name: 'Simulated prices' });
-    await expect(label).toBeVisible();
-    await expect(label).toHaveAccessibleDescription(/simulator, not a real market feed/);
+    await waitForRows(page);
+    await expect(page.getByRole('button', { name: /Simulated prices/i })).toHaveCount(0);
+    await expect(simulated(page)).toHaveCount(0);
+  });
+
+  test('Simulated prices described: no such element on Markets or a stock page, in any state', async ({
+    page,
+    context,
+  }) => {
+    const spy = await spyOnSocket(page);
+    const none = async () => {
+      await expect(simulated(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /Simulated prices/i })).toHaveCount(0);
+      await expect(page.getByLabel(/Simulated prices/i)).toHaveCount(0);
+    };
+    await page.goto('/');
+    await expect(chip(page)).toHaveText('Live');
+    await none();
+
+    spy.holdNewConnections();
+    spy.drop();
+    await expect(chip(page)).toHaveText('Reconnecting');
+    await none();
+    spy.release();
+    await expect(chip(page)).toHaveText('Live', { timeout: 20_000 });
+
+    await context.setOffline(true);
+    await expect(chip(page)).toHaveText('Offline');
+    await none();
+    await context.setOffline(false);
+    await expect(chip(page)).toHaveText('Live', { timeout: 20_000 });
+
+    await page.goto('/stocks/AAPL');
+    await expect(chip(page)).toHaveText('Live');
+    await none();
   });
 });
 
@@ -959,7 +1014,17 @@ test.describe('Desktop table and phone cards', () => {
     await page.goto('/');
     await waitForRows(page);
     const table = page.getByRole('table', { name: 'Stocks' });
-    for (const name of ['Symbol', 'Sector', 'Price', 'Change', 'Change %']) {
+    for (const name of [
+      'Symbol',
+      'Sector',
+      'Price',
+      'Change',
+      'Change %',
+      'Day range',
+      '1D',
+      'Volume',
+      'Market cap',
+    ]) {
       await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible();
     }
     // The last column's header is named "Watchlist" for assistive technology and is not visible.
@@ -988,17 +1053,21 @@ test.describe('Desktop table and phone cards', () => {
     expect(heights.length).toBeGreaterThan(5);
     expect(heights.every((h) => h === 60)).toBe(true);
 
-    await page.evaluate(() => window.scrollTo(0, 2000));
+    await scrollListTo(page, 2000);
     const header = table.getByRole('columnheader', { name: 'Symbol' });
     await expect(header).toBeInViewport({ ratio: 1 });
-    await expect.poll(async () => (await header.boundingBox())?.y ?? -1).toBeLessThanOrEqual(1);
-    await expect.poll(async () => (await header.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+    // Pinned at the top of the table box.
+    const boxTop = (await tableBox(page).boundingBox())?.y ?? 0;
+    await expect
+      .poll(async () => Math.abs(((await header.boundingBox())?.y ?? -99) - boxTop))
+      .toBeLessThanOrEqual(2);
   });
 
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 375, height: 812 } });
 
     test('cards are 68 px high and the page does not scroll sideways', async ({ page }) => {
+      await startWithSummaryHidden(page);
       await page.goto('/');
       await waitForRows(page);
       await expect(page.getByRole('table')).toHaveCount(0);
@@ -1032,19 +1101,18 @@ test.describe('Desktop table and phone cards', () => {
       const controls: Record<string, Locator> = {
         'search box': search(page),
         'sort select': page.getByRole('combobox', { name: 'Sort stocks' }),
-        'Stocks select': page.getByRole('combobox', { name: 'Stocks', exact: true }),
+        'Sector dropdown': page.getByRole('combobox', { name: 'Sector', exact: true }),
+        'Stream settings': settingsButton(page),
         'Pause button': page.getByRole('button', { name: 'Pause', exact: true }),
-        'Simulated prices label': page.getByRole('button', { name: 'Simulated prices' }),
+        'Hide summary': page.getByRole('button', { name: 'Hide summary', exact: true }),
         'All option': page.getByRole('tab', { name: 'All', exact: true }),
         'Watchlist option': page.getByRole('tab', { name: /^Watchlist/ }),
         'first card star': page.getByRole('button', { name: /^Watch / }).first(),
       };
-      for (const group of ['Updates per second', 'Rows per tick']) {
-        const options = page.getByRole('group', { name: group }).getByRole('button');
-        const optionCount = await options.count();
-        expect(optionCount, `${group} options`).toBeGreaterThan(0);
-        for (let i = 0; i < optionCount; i++) controls[`${group} option ${i}`] = options.nth(i);
-      }
+      // One tile per sector of the summary (they arrive within a second).
+      const tiles = page.getByRole('group', { name: 'Sectors today' }).getByRole('button');
+      await expect.poll(() => tiles.count()).toBeGreaterThan(3);
+      for (let i = 0; i < (await tiles.count()); i++) controls[`sector tile ${i}`] = tiles.nth(i);
 
       for (const [name, locator] of Object.entries(controls)) {
         await expect(locator, `${name} exists`).toHaveCount(1);
@@ -1070,6 +1138,7 @@ test.describe('Desktop table and phone cards', () => {
     });
 
     test('a long company name ends with an ellipsis and the card stays 68 px', async ({ page }) => {
+      await startWithSummaryHidden(page);
       await page.goto('/');
       await waitForRows(page);
       await search(page).fill('BRK.B');
@@ -1120,7 +1189,7 @@ test.describe('Only the visible rows exist in the page', () => {
     expect(rendered.length).toBeGreaterThan(5);
     for (const { rowindex, symbol } of rendered) expect(symbol).toBe(order[rowindex - 2]);
 
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await tableBox(page).evaluate((box) => box.scrollTo(0, box.scrollHeight));
     await expect
       .poll(async () => (await visibleRows(page)).at(-1)?.symbol, { timeout: 5000 })
       .toBe(order.at(-1));

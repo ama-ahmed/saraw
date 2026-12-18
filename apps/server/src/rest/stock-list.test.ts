@@ -8,7 +8,20 @@ import { buildUniverse, UNIVERSE_SIZE } from '../market/universe.ts';
 import { TestClient } from '../socket/test-client.ts';
 import { acceptsGzip, parseListCount } from './routes.ts';
 
-type Entry = { symbol: string; name: string; sector: string };
+type Entry = {
+  symbol: string;
+  name: string;
+  sector: string;
+  marketCap: number;
+  averageVolume: number;
+};
+const entryOf = ({ symbol, name, sector, marketCap, averageVolume }: Entry) => ({
+  symbol,
+  name,
+  sector,
+  marketCap,
+  averageVolume,
+});
 
 function example(name: string): unknown {
   return JSON.parse(
@@ -43,7 +56,7 @@ describe('count', () => {
   it('without count answers the default list: 151 stocks, the same bytes and tag as before', async () => {
     const res = await get('/api/stocks');
     expect(res.statusCode).toBe(200);
-    const stocks = buildUniverse(151).map(({ symbol, name, sector }) => ({ symbol, name, sector }));
+    const stocks = buildUniverse(151).map(entryOf);
     const body = JSON.stringify({ stocks });
     expect(res.body).toBe(body);
     expect(res.headers.etag).toBe(`"${sha(body)}"`);
@@ -57,9 +70,7 @@ describe('count', () => {
     expect(stocks.slice(0, 151).map((s) => s.symbol)).toEqual(
       buildUniverse(151).map((s) => s.symbol),
     );
-    expect(stocks.slice(0, 151)).toEqual(
-      buildUniverse(151).map(({ symbol, name, sector }) => ({ symbol, name, sector })),
-    );
+    expect(stocks.slice(0, 151)).toEqual(buildUniverse(151).map(entryOf));
   });
 
   it('answers prefixes of one universe', async () => {
@@ -320,5 +331,36 @@ describe('same stocks as the price socket', () => {
       client.close();
       await small.close();
     }
+  });
+});
+
+describe('market cap and average volume', () => {
+  it('every stock of the default list has whole figures above 0, AAPL above 1 trillion', async () => {
+    const stocks = list(await get('/api/stocks'));
+    expect(stocks).toHaveLength(151);
+    for (const s of stocks) {
+      expect(Number.isInteger(s.marketCap) && s.marketCap > 0).toBe(true);
+      expect(Number.isInteger(s.averageVolume) && s.averageVolume > 0).toBe(true);
+    }
+    expect(stocks.find((s) => s.symbol === 'AAPL')?.marketCap).toBeGreaterThan(1_000_000_000_000);
+  });
+
+  it('the first 151 stocks have the same figures in count=151 and count=20000', async () => {
+    const small = list(await get('/api/stocks?count=151'));
+    const big = list(await get('/api/stocks?count=20000')).slice(0, 151);
+    expect(big.map(entryOf)).toEqual(small.map(entryOf));
+  });
+
+  it('the figures are part of the body: tag, gzip and 304 follow them', async () => {
+    const plain = await get('/api/stocks?count=20');
+    expect(plain.headers.etag).toBe(`"${sha(plain.body)}"`);
+    const zipped = await get('/api/stocks?count=20', { 'accept-encoding': 'gzip' });
+    expect(zipped.headers['content-encoding']).toBe('gzip');
+    expect(gunzipSync(zipped.rawPayload).toString()).toBe(plain.body);
+    expect(plain.body).toContain('"marketCap"');
+    const again = await get('/api/stocks?count=20', {
+      'if-none-match': String(plain.headers.etag),
+    });
+    expect(again.statusCode).toBe(304);
   });
 });

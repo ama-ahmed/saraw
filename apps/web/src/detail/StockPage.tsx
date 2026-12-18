@@ -11,7 +11,7 @@ import { GoToMarkets } from '@/routing/GoToMarkets.tsx';
 import { ScreenHeading } from '@/routing/screen.tsx';
 import { pageTitle } from '@/routing/titles.ts';
 import { ConnectionBanner } from '@/screens/ConnectionBanner.tsx';
-import { ConnectionChip, SimulatedPricesBadge } from '@/screens/Header.tsx';
+import { ConnectionChip } from '@/screens/Header.tsx';
 import { useStocks } from '@/stocks/useStocks.ts';
 import { WatchStar } from '@/watchlist/WatchStar.tsx';
 import { ChartSection } from './ChartSection.tsx';
@@ -32,7 +32,6 @@ function TopRow({ withStatus }: { withStatus: boolean }) {
       <BackLink />
       {withStatus ? (
         <div className="flex flex-wrap items-center gap-2">
-          <SimulatedPricesBadge />
           <ConnectionChip />
         </div>
       ) : null}

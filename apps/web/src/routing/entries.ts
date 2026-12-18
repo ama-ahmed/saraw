@@ -11,6 +11,7 @@ export interface EntryState {
 }
 
 export interface SavedEntry {
+  /** The page's scroll position, or the table box's on desktop. */
   scrollY: number;
   /** Whatever the screen registered through `setViewProvider` (Markets: search and sort). */
   view: unknown;
@@ -20,6 +21,7 @@ const saved = new Map<string, SavedEntry>();
 let counter = 0;
 let currentKey = '';
 let viewProvider: (() => unknown) | null = null;
+let scrollProvider: (() => number) | null = null;
 let navigatedInApp = false;
 let started = false;
 
@@ -52,9 +54,18 @@ export function setViewProvider(provider: (() => unknown) | null): void {
   viewProvider = provider;
 }
 
+/**
+ * Markets on desktop scrolls inside its table box, not the page: it tells where the position
+ * is read from. Pass null when it unmounts (the page's own position is used).
+ */
+export function setScrollProvider(provider: (() => number) | null): void {
+  scrollProvider = provider;
+}
+
 function saveCurrent(): void {
   if (!currentKey) return;
-  saved.set(currentKey, { scrollY: window.scrollY, view: viewProvider?.() });
+  const scrollY = scrollProvider ? scrollProvider() : window.scrollY;
+  saved.set(currentKey, { scrollY, view: viewProvider?.() });
 }
 
 function adoptCurrentEntry(): void {
@@ -92,6 +103,7 @@ export function resetRouting(): void {
   saved.clear();
   currentKey = '';
   viewProvider = null;
+  scrollProvider = null;
   navigatedInApp = false;
 }
 

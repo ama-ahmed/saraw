@@ -2,7 +2,13 @@ import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStor
 import { socketUrl } from './address.ts';
 import type { ConnectionState, OfflineReason } from './marketSocket.ts';
 import { MarketSocket } from './marketSocket.ts';
-import type { BreadthMessage, Quote, RankBy, RankMessage } from './protocol/schemas.ts';
+import type {
+  BreadthMessage,
+  Quote,
+  RankBy,
+  RankMessage,
+  SummaryMessage,
+} from './protocol/schemas.ts';
 import { QuoteStore } from './quoteStore.ts';
 
 export interface Market {
@@ -104,6 +110,15 @@ export function useRank(): RankMessage | null {
   return useSyncExternalStore(socket.subscribeRank, socket.getRank);
 }
 
+/**
+ * The latest `summary` (sectors, movers, most active), or null. About once a second, and only
+ * while the `summary` setting is above 0. Compare `count` with the list size before using it.
+ */
+export function useSummary(): SummaryMessage | null {
+  const { socket } = useMarketContext();
+  return useSyncExternalStore(socket.subscribeSummary, socket.getSummary);
+}
+
 export interface MarketControls {
   setTickRate: (tickRate: number) => boolean;
   setPaused: (paused: boolean) => boolean;
@@ -111,6 +126,7 @@ export interface MarketControls {
   setBreadth: (breadth: number) => boolean;
   setRankBy: (rankBy: RankBy) => boolean;
   setRankCount: (rankCount: number) => boolean;
+  setSummary: (summary: number) => boolean;
 }
 
 /** Controls for the connection, without subscribing to any state. */
@@ -124,6 +140,7 @@ export function useMarket(): MarketControls {
       setBreadth: (breadth) => socket.setBreadth(breadth),
       setRankBy: (rankBy) => socket.setRankBy(rankBy),
       setRankCount: (rankCount) => socket.setRankCount(rankCount),
+      setSummary: (summary) => socket.setSummary(summary),
     }),
     [socket],
   );

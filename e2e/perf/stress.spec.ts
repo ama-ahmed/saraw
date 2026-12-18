@@ -1,5 +1,14 @@
 import { expect, type Page, test } from '@playwright/test';
-import { connectionChip, readoutNumber } from '../support.ts';
+import {
+  chooseStocks,
+  closeSettings,
+  connectionChip,
+  listScrollTop,
+  openSettings,
+  readoutNumber,
+  rowsOption,
+  tickOption,
+} from '../support.ts';
 
 // Design decision 10 of live-controls: `/?stocks=20000` at 60 updates per second and 50 % rows
 // per tick on the production build (port 5181), 5 s still then 5 s scrolling; the 5,000 case
@@ -22,16 +31,15 @@ interface Measurement {
 
 /** 60 updates per second and 50 % rows per tick, whatever the list size. */
 async function chooseStressSettings(page: Page) {
-  const rate = page
-    .getByRole('group', { name: 'Updates per second' })
-    .getByRole('button', { name: '60', exact: true });
+  // Both options live in the Stream settings panel; it closes again so the table is reachable.
+  await openSettings(page);
+  const rate = tickOption(page, 60);
   await rate.click();
   await expect(rate).toHaveAttribute('aria-pressed', 'true');
-  const rows = page
-    .getByRole('group', { name: 'Rows per tick' })
-    .getByRole('button', { name: '50%', exact: true });
+  const rows = rowsOption(page, 50);
   await rows.click();
   await expect(rows).toHaveAttribute('aria-pressed', 'true');
+  await closeSettings(page);
 }
 
 /**
@@ -116,7 +124,10 @@ async function stressRun(page: Page, stocks: number, options: { priceSort?: bool
             frameStart = timestamp;
             channel.port2.postMessage(0);
             if (elapsed >= stillMs) {
-              window.scrollBy(0, (pxPerSecond * (timestamp - last)) / 1000);
+              // On desktop the table box scrolls, not the page.
+              document
+                .querySelector('section[aria-label="Stock list"]')
+                ?.scrollBy(0, (pxPerSecond * (timestamp - last)) / 1000);
             }
             last = timestamp;
             requestAnimationFrame(frame);
@@ -139,7 +150,7 @@ async function stressRun(page: Page, stocks: number, options: { priceSort?: bool
     const max = sorted.at(-1) ?? 0;
     const longMax = Math.max(0, ...measured.longFrames);
     const perSecond = messages / (measured.elapsedMs / 1000);
-    const scrolled = await page.evaluate(() => window.scrollY);
+    const scrolled = await listScrollTop(page);
 
     // The readout's own count of cells updated per second, read after the run.
     await expect.poll(() => readoutNumber(page, 'cells/s'), { timeout: 5000 }).toBeGreaterThan(0);
@@ -153,7 +164,7 @@ async function stressRun(page: Page, stocks: number, options: { priceSort?: bool
     console.log(report);
     test.info().annotations.push({ type: 'perf', description: report });
 
-    expect(scrolled, 'the page really scrolled').toBeGreaterThan(SCROLL_PX_PER_S * 2);
+    expect(scrolled, 'the table really scrolled').toBeGreaterThan(SCROLL_PX_PER_S * 2);
     expect(measured.work.length, 'enough frames were measured').toBeGreaterThan(100);
     expect(perSecond, 'messages received per second').toBeGreaterThanOrEqual(MIN_MESSAGES_PER_S);
     expect(p95, 'p95 of frame work (ms)').toBeLessThan(P95_LIMIT_MS);
@@ -203,7 +214,7 @@ test.describe('stress run', () => {
       }).observe({ type: 'long-animation-frame', buffered: false });
     });
 
-    await page.getByRole('combobox', { name: 'Stocks', exact: true }).selectOption('20000');
+    await chooseStocks(page, '20000');
     await expect(page.getByText('20,000 stocks', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('table', { name: 'Stocks' })).toHaveAttribute(
       'aria-rowcount',

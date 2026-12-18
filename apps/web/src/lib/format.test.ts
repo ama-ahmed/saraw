@@ -4,7 +4,10 @@ import {
   formatChange,
   formatChangePercent,
   formatCount,
+  formatMarketCap,
   formatPrice,
+  formatRangePrice,
+  formatVolume,
 } from './format.ts';
 
 describe('formatters', () => {
@@ -46,5 +49,28 @@ describe('formatters', () => {
 
   it('formats counts with a thousands separator', () => {
     expect(formatCount(5000)).toBe('5,000');
+  });
+});
+
+describe('day figures', () => {
+  it('volume is compact with three significant digits', () => {
+    expect(formatVolume(12_400_000)).toBe('12.4M');
+    expect(formatVolume(850_000)).toBe('850K');
+    expect(formatVolume(1_210_000_000)).toBe('1.21B');
+    expect(formatVolume(640)).toBe('640');
+    expect(formatVolume(undefined)).toBe('—');
+  });
+
+  it('market cap is compact dollars', () => {
+    expect(formatMarketCap(3.48e12)).toBe('$3.48T');
+    expect(formatMarketCap(675e9)).toBe('$675B');
+    expect(formatMarketCap(12.3e9)).toBe('$12.3B');
+    expect(formatMarketCap(850e6)).toBe('$850M');
+    expect(formatMarketCap(undefined)).toBe('—');
+  });
+
+  it('range ends are prices without the dollar sign', () => {
+    expect(formatRangePrice(229.12)).toBe('229.12');
+    expect(formatRangePrice(4498.7)).toBe('4,498.70');
   });
 });

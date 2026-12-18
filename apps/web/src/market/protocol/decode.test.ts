@@ -23,6 +23,7 @@ describe('contract examples', () => {
       'quotes.json',
       'rank.json',
       'snapshot.json',
+      'summary.json',
     ]);
   });
 
@@ -128,7 +129,7 @@ describe('rank', () => {
 
   it('accepts each field the contract names', () => {
     const { run } = setup();
-    for (const by of ['price', 'change', 'changePercent']) {
+    for (const by of ['price', 'change', 'changePercent', 'volume']) {
       expect(run(rank({ by }))).toMatchObject({ by });
     }
   });
@@ -137,7 +138,7 @@ describe('rank', () => {
     const { stats, run } = setup();
     expect(run(rank({ symbols: ['F', 42, 'AAPL'] }))).toBeNull();
     expect(run(rank({ symbols: ['F', 'T', 'aapl'] }))).toBeNull();
-    expect(run(rank({ by: 'volume' }))).toBeNull();
+    expect(run(rank({ by: 'name' }))).toBeNull();
     expect(run(rank({ count: 0, symbols: [] }))).toBeNull();
     expect(run(rank({ count: 1.5 }))).toBeNull();
     expect(run(rank({ count: 2 }))).toBeNull();

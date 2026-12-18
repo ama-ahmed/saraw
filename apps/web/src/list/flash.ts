@@ -52,6 +52,8 @@ export function usePriceFlash(ref: RefObject<HTMLElement | null>, price: number 
       [{ backgroundColor: tint }, { backgroundColor: 'transparent' }],
       { duration: FLASH_MS, easing: 'ease-out' },
     );
+    // A cancelled animation rejects `finished`; browsers mark that handled, happy-dom does not.
+    animation.current.finished?.catch(() => {});
   });
 
   useEffect(

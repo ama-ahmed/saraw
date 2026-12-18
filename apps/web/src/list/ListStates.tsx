@@ -73,10 +73,13 @@ export function LoadError({ onRetry, retrying }: { onRetry: () => void; retrying
 
 export function NoMatch({
   query,
+  sector = null,
   onClear,
   buttonRef,
 }: {
   query: string;
+  /** The sector filter, if one is set. */
+  sector?: string | null;
   onClear: () => void;
   buttonRef?: Ref<HTMLButtonElement>;
 }) {
@@ -87,9 +90,15 @@ export function NoMatch({
           <SearchXIcon aria-hidden="true" />
         </EmptyMedia>
         <EmptyTitle className="text-lg leading-[26px] font-bold">
-          No stocks match “{query.trim()}”
+          {query.trim() === ''
+            ? `No stocks in ${sector ?? 'this sector'}`
+            : `No stocks match “${query.trim()}”${sector ? ` in ${sector}` : ''}`}
         </EmptyTitle>
-        <EmptyDescription>Try a symbol like AAPL or part of a company name.</EmptyDescription>
+        <EmptyDescription>
+          {query.trim() === ''
+            ? 'Pick another sector, or clear the filter.'
+            : 'Try a symbol like AAPL or part of a company name.'}
+        </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
         <Button
@@ -99,7 +108,7 @@ export function NoMatch({
           onClick={onClear}
           className="h-10 px-4 text-sm font-semibold"
         >
-          Clear search
+          {sector ? 'Clear search and filter' : 'Clear search'}
         </Button>
       </EmptyContent>
     </Empty>

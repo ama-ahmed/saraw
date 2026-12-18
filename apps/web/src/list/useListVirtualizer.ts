@@ -1,4 +1,4 @@
-import { useWindowVirtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer, useWindowVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import { type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Stock } from '@/market/protocol/schemas.ts';
 import type { ScrollState } from './flash.ts';
@@ -10,7 +10,7 @@ const OVERSCAN = 4;
 export interface OnScreenInput {
   scrollTop: number;
   viewportHeight: number;
-  /** Page offset of the first row. */
+  /** Offset of the first row from the top of the scrolling content. */
   scrollMargin: number;
   /** Height of a sticky header that covers the top of the viewport. */
   stickyHeight: number;
@@ -57,26 +57,15 @@ function useScrollMargin(bodyRef: RefObject<HTMLElement | null>): number | null 
   return margin;
 }
 
-/** The window virtualizer with fixed row heights, and what the table and cards need from it. */
-export function useListVirtualizer(
+/** What the table and the cards need from a virtualizer, whichever scroller it follows. */
+function useListFrom<S extends Window | Element>(
+  virtualizer: Virtualizer<S, Element>,
   rows: readonly Stock[],
   rowHeight: number,
-  bodyRef: RefObject<HTMLElement | null>,
-  stickyHeight = 0,
+  scrollMargin: number,
+  stickyHeight: number,
+  measured: boolean,
 ) {
-  const measuredMargin = useScrollMargin(bodyRef);
-  const scrollMargin = measuredMargin ?? 0;
-  const estimateSize = useCallback(() => rowHeight, [rowHeight]);
-  const getItemKey = useCallback((index: number) => rows[index]?.symbol ?? index, [rows]);
-  const virtualizer = useWindowVirtualizer({
-    count: rows.length,
-    estimateSize,
-    getItemKey,
-    overscan: OVERSCAN,
-    scrollMargin,
-    initialRect: { width: window.innerWidth, height: window.innerHeight },
-  });
-
   const items = virtualizer.getVirtualItems();
   const first = items[0];
   const last = items.at(-1);
@@ -90,18 +79,16 @@ export function useListVirtualizer(
     [],
   );
 
-  const hasOffset = virtualizer.scrollOffset ?? 0;
-  const onScreen =
-    measuredMargin === null
-      ? null
-      : onScreenRange({
-          scrollTop: hasOffset,
-          viewportHeight: virtualizer.scrollRect?.height ?? window.innerHeight,
-          scrollMargin,
-          stickyHeight,
-          rowHeight,
-          count: rows.length,
-        });
+  const onScreen = measured
+    ? onScreenRange({
+        scrollTop: virtualizer.scrollOffset ?? 0,
+        viewportHeight: virtualizer.scrollRect?.height ?? window.innerHeight,
+        scrollMargin,
+        stickyHeight,
+        rowHeight,
+        count: rows.length,
+      })
+    : null;
   const firstOnScreen = onScreen?.first;
   const lastOnScreen = onScreen?.last;
   const visible = useMemo<VisibleRange | null>(
@@ -113,4 +100,55 @@ export function useListVirtualizer(
   );
 
   return { items, paddingTop, paddingBottom, scrollState, visible };
+}
+
+/** The window virtualizer with fixed row heights: the phone's cards, which scroll with the page. */
+export function useWindowListVirtualizer(
+  rows: readonly Stock[],
+  rowHeight: number,
+  bodyRef: RefObject<HTMLElement | null>,
+) {
+  const measuredMargin = useScrollMargin(bodyRef);
+  const scrollMargin = measuredMargin ?? 0;
+  const estimateSize = useCallback(() => rowHeight, [rowHeight]);
+  const getItemKey = useCallback((index: number) => rows[index]?.symbol ?? index, [rows]);
+  const virtualizer = useWindowVirtualizer({
+    count: rows.length,
+    estimateSize,
+    getItemKey,
+    overscan: OVERSCAN,
+    scrollMargin,
+    initialRect: { width: window.innerWidth, height: window.innerHeight },
+  });
+  return useListFrom(virtualizer, rows, rowHeight, scrollMargin, 0, measuredMargin !== null);
+}
+
+/**
+ * The element virtualizer with fixed row heights: the desktop table, which scrolls inside its
+ * own box. `headerHeight` is the sticky header's height: the rows start under it.
+ */
+export function useElementListVirtualizer(
+  rows: readonly Stock[],
+  rowHeight: number,
+  scrollerRef: RefObject<HTMLElement | null>,
+  headerHeight: number,
+) {
+  const estimateSize = useCallback(() => rowHeight, [rowHeight]);
+  const getItemKey = useCallback((index: number) => rows[index]?.symbol ?? index, [rows]);
+  const getScrollElement = useCallback(() => scrollerRef.current, [scrollerRef]);
+  const virtualizer = useVirtualizer<HTMLElement, Element>({
+    count: rows.length,
+    estimateSize,
+    getItemKey,
+    overscan: OVERSCAN,
+    scrollMargin: headerHeight,
+    getScrollElement,
+    // Until the box is measured: about what a desktop window shows.
+    initialRect: { width: window.innerWidth, height: window.innerHeight },
+  });
+  // The margin is the fixed header height, but the box's own size is only known once mounted:
+  // no subscription window may be decided from the first guess.
+  const [mounted, setMounted] = useState(false);
+  useLayoutEffect(() => setMounted(true), []);
+  return useListFrom(virtualizer, rows, rowHeight, headerHeight, headerHeight, mounted);
 }

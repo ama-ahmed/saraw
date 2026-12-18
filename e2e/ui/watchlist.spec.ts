@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { connectionChip } from '../support.ts';
+import { connectionChip, startWithSummaryHidden } from '../support.ts';
 
 // Screens of the watchlist in three states and two sizes, with axe on each, and the tab order of
 // Markets with the stars. Screenshots go to
@@ -69,6 +69,8 @@ mkdirSync(SCREENS, { recursive: true });
 for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
   test.describe(`watchlist screens at ${viewport.width} x ${viewport.height}`, () => {
     test.use({ viewport, reducedMotion: 'reduce' });
+    // On a phone the cards sit under the summary, off screen and without prices: fold it.
+    if (viewportName === 'phone') test.beforeEach(({ page }) => startWithSummaryHidden(page));
 
     for (const [state, setup] of Object.entries(STATES)) {
       test(`@ui ${state}-${viewportName}: screenshot and axe`, async ({ page }, info) => {
@@ -125,7 +127,8 @@ test.describe('watchlist keyboard access at 1280 x 800', () => {
     await expect(page.getByText(PRICE).first()).toBeVisible();
 
     const stops: Array<{ label: string; outlined: boolean }> = [];
-    for (let i = 0; i < 20; i++) {
+    // The summary's sector tiles and the other new controls come before the rows.
+    for (let i = 0; i < 50; i++) {
       await page.keyboard.press('Tab');
       stops.push(
         await page.evaluate(() => {

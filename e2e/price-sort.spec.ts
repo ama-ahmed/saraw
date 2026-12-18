@@ -1,5 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
-import { connectionChip, type ReceivedFrame, type SocketSpy, spyOnSocket } from './support.ts';
+import {
+  connectionChip,
+  type ReceivedFrame,
+  type SocketSpy,
+  spyOnSocket,
+  startWithSummaryHidden,
+} from './support.ts';
 
 // Browser scenarios of openspec/changes/price-sort/specs/stock-list, requirement "Sort": sort by
 // Price on desktop, by Change % on a phone, and the order held while paused. They run against
@@ -120,6 +126,28 @@ test.describe('Sort by a live value', () => {
     }
   });
 
+  test('Sort by volume: the Volume header sorts through the rank by volume, high to low first', async ({
+    page,
+  }) => {
+    const spy = await spyOnSocket(page);
+    await openLive(page);
+
+    await header(page, 'Volume').getByRole('button').click();
+    await expect(header(page, 'Volume')).toHaveAttribute('aria-sort', 'descending');
+    await expect
+      .poll(() =>
+        spy
+          .framesOfType('config')
+          .some((f) => f.message.rankBy === 'volume' && f.message.rankCount === LIST_SIZE),
+      )
+      .toBe(true);
+    await expectRowsFollowRank(page, spy, 'volume', 'desc', 10);
+
+    await header(page, 'Volume').getByRole('button').click();
+    await expect(header(page, 'Volume')).toHaveAttribute('aria-sort', 'ascending');
+    await expectRowsFollowRank(page, spy, 'volume', 'asc', 10);
+  });
+
   test('Sort by price: high to low within 2 s of the press, then low to high', async ({ page }) => {
     const spy = await spyOnSocket(page);
     await openLive(page);
@@ -189,6 +217,7 @@ test.describe('Sort by a live value', () => {
       page,
     }) => {
       const spy = await spyOnSocket(page);
+      await startWithSummaryHidden(page);
       await openLive(page);
       await page.getByRole('combobox', { name: 'Sort stocks' }).selectOption({
         label: 'Change %, high to low',
