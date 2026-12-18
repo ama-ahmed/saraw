@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
-import { connectionChip, spyOnSocket } from '../support.ts';
+import { connectionChip, STOCKS_URL, spyOnSocket } from '../support.ts';
 
 // Screens of the stock list in six states and two sizes, with axe on each, and the tab order.
 // Screenshots go to test-results/screens/stock-list/<state>-<viewport>.png.
@@ -35,7 +35,7 @@ const STATES: Record<string, Setup> = {
     const gate = new Promise<void>((resolve) => {
       open = resolve;
     });
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await gate;
       await route.continue();
     });
@@ -53,7 +53,7 @@ const STATES: Record<string, Setup> = {
     return () => {};
   },
   async error(page) {
-    await page.route('**/api/stocks', (route) => route.fulfill({ status: 500, body: '{}' }));
+    await page.route(STOCKS_URL, (route) => route.fulfill({ status: 500, body: '{}' }));
     await page.goto('/');
     await expect(page.getByText("Couldn't load the stock list")).toBeVisible({ timeout: 15_000 });
     return () => {};
@@ -124,14 +124,14 @@ for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
 test.describe('stock list keyboard access at 1280 x 800', () => {
   test.use({ viewport: VIEWPORTS.desktop });
 
-  test('@ui tab order reaches search, rate control, Stats and both sort headers with an outline', async ({
+  test('@ui tab order reaches search, Stocks, Pause, rows per tick, updates per second and both sort headers with an outline', async ({
     page,
   }) => {
     await page.goto('/');
     await expect(page.getByText(PRICE).first()).toBeVisible();
 
     const stops: Array<{ label: string; outlined: boolean }> = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 18; i++) {
       await page.keyboard.press('Tab');
       stops.push(
         await page.evaluate(() => {
@@ -141,15 +141,20 @@ test.describe('stock list keyboard access at 1280 x 800', () => {
           const outline =
             style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0;
           const ring = style.boxShadow !== 'none';
-          const inGroup = el.closest('[aria-labelledby="tick-rate-label"]') !== null;
+          const inRate = el.closest('[aria-labelledby="tick-rate-label"]') !== null;
+          const inRows = el.closest('[aria-labelledby="rows-per-tick-label"]') !== null;
           const label =
             el.id === 'stock-search'
               ? 'search'
-              : inGroup
-                ? 'rate'
-                : el.closest('th')
-                  ? `header:${el.textContent?.trim()}`
-                  : (el.textContent?.trim() || el.tagName).slice(0, 30);
+              : el.id === 'stock-count'
+                ? 'Stocks'
+                : inRows
+                  ? 'rows'
+                  : inRate
+                    ? 'rate'
+                    : el.closest('th')
+                      ? `header:${el.textContent?.trim()}`
+                      : (el.textContent?.trim() || el.tagName).slice(0, 30);
           return { label, outlined: outline || ring };
         }),
       );
@@ -157,7 +162,7 @@ test.describe('stock list keyboard access at 1280 x 800', () => {
     }
 
     const labels = stops.map((s) => s.label);
-    const wanted = ['search', 'rate', 'Stats', 'header:Symbol', 'header:Sector'];
+    const wanted = ['search', 'Stocks', 'Pause', 'rows', 'rate', 'header:Symbol', 'header:Sector'];
     // The wanted stops appear in this order; other stops (the Simulated prices label) may sit between.
     let from = 0;
     for (const label of wanted) {

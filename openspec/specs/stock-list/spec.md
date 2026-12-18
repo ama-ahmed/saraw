@@ -9,8 +9,9 @@ and 60 price updates a second. Visual rules are in `docs/design.md`.
 ## Requirements
 
 ### Requirement: Stocks come from the server's list
-The screen SHALL show one row per stock from `GET /api/stocks`, with its symbol, company name
-and sector, and SHALL show how many stocks there are.
+The screen SHALL show one row per stock from `GET /api/stocks?count=N`, N being the chosen
+stock count (see "Stocks setting in the toolbar"), with its symbol, company name and sector, and
+SHALL show how many stocks there are.
 
 #### Scenario: List loads
 - **GIVEN** the server runs with the default universe
@@ -24,9 +25,14 @@ and sector, and SHALL show how many stocks there are.
 - **THEN** the other 2 stocks are shown, the header shows `2 stocks`, and no row shows `aapl`
 
 #### Scenario: Unusable response
-- **GIVEN** `GET /api/stocks` answers 200 with `{"items":[]}`
+- **GIVEN** `GET /api/stocks?count=151` answers 200 with `{"items":[]}`
 - **WHEN** the page opens with nothing cached
 - **THEN** the "Couldn't load the stock list" error is shown
+
+#### Scenario: Fewer stocks than asked
+- **GIVEN** `GET /api/stocks?count=20000` answers with 5,000 valid stocks
+- **WHEN** the user picks `20,000`
+- **THEN** the header shows `5,000 stocks`
 
 ### Requirement: Loading state
 While the list is loading and nothing is cached, the screen SHALL show placeholder rows in the
@@ -74,8 +80,9 @@ SHALL never be stored.
 
 #### Scenario: Server list changed
 - **GIVEN** a cached list of 151 stocks
-- **WHEN** the page is reloaded and `GET /api/stocks` now returns 5,000 stocks
-- **THEN** the cached 151 rows are shown first and then the 5,000 stocks, without a reload
+- **WHEN** the page is reloaded and `GET /api/stocks?count=151` now returns a list in which one
+  company name differs
+- **THEN** the cached rows are shown first and then the new name, without a reload
 
 #### Scenario: Cache from another app version
 - **GIVEN** a cached list written by a different app version
@@ -102,7 +109,7 @@ SHALL never be stored.
 - **GIVEN** the browser throws on every access to `localStorage` and `sessionStorage`
 - **WHEN** the page opens
 - **THEN** the stock rows from the server are shown with live prices
-- **AND** the "Stats" toggle still shows and hides the stats panel
+- **AND** the stats readout shows values and "Pause" pauses the stream
 
 #### Scenario: Prices are not stored
 - **GIVEN** the list is shown with live prices for at least 5 seconds
@@ -307,27 +314,6 @@ including after a reconnect.
 - **WHEN** the user presses the right arrow key and then Enter or Space
 - **THEN** focus moves to `30` and `30` becomes the selected option
 
-### Requirement: Stats panel
-A "Stats" toggle SHALL show or hide a panel with frames per second, socket messages per second
-and rows updated per second, each refreshed once per second. The panel SHALL be hidden by
-default and the choice SHALL be kept for the browser session.
-
-#### Scenario: Hidden by default
-- **WHEN** the page opens for the first time in a session
-- **THEN** the stats panel is not shown and the "Stats" toggle is not pressed
-
-#### Scenario: Shown
-- **GIVEN** the connection is live at 10 updates per second
-- **WHEN** the user presses "Stats"
-- **THEN** the panel shows three whole numbers labelled frames/s, messages/s and rows
-  updated/s
-- **AND** within 3 seconds messages/s shows a value of at least 5
-
-#### Scenario: Kept for the session
-- **GIVEN** the user turned the stats panel on
-- **WHEN** the page is reloaded
-- **THEN** the panel is shown
-
 ### Requirement: Connection state is always visible
 The header SHALL show the connection state as a word with a dot (Connecting, Live, Reconnecting,
 Offline) in an element that assistive technology announces politely, next to a "Simulated
@@ -390,7 +376,8 @@ SHALL never scroll sideways at 375 px.
 #### Scenario: Touch targets on a phone
 - **GIVEN** a 375 x 812 viewport
 - **WHEN** the list is shown
-- **THEN** the search box, the sort select, each updates-per-second option, the "Stats" toggle,
+- **THEN** the search box, the sort select, the "Stocks" control, "Pause", each rows-per-tick
+  option, each updates-per-second option,
   the "Simulated prices" label, both view options and each card's star take taps over an area
   at least 40 px high
 
@@ -415,6 +402,11 @@ and SHALL tell assistive technology the total number of rows and each rendered r
 - **AND** the table has `aria-rowcount` 5,001 (the stocks and the header row) and each rendered
   stock row has an `aria-rowindex` matching its position
 
+#### Scenario: 20,000 stocks
+- **GIVEN** 20,000 stocks and a 1280 x 800 viewport
+- **WHEN** the list is shown
+- **THEN** fewer than 100 stock rows exist in the page and the table has `aria-rowcount` 20,001
+
 #### Scenario: Scrolled to the end
 - **GIVEN** 5,000 stocks
 - **WHEN** the user scrolls to the bottom of the page
@@ -428,12 +420,13 @@ at 1280 x 800 and 375 x 812 in the live, loading, empty and error states.
 #### Scenario: Tab order
 - **GIVEN** the list is shown at 1280 x 800
 - **WHEN** the user presses Tab from the top of the page
-- **THEN** focus reaches the search box, the updates per second control, the "Stats" toggle and
-  the Symbol and Sector headers, in page order, each with a visible outline
+- **THEN** focus reaches the search box, the "Stocks" control, "Pause", the rows per tick control,
+  the updates per second control and the Symbol and Sector headers, in page order, each with a visible outline
 
 #### Scenario: Prices are not live regions
 - **WHEN** the list is shown
-- **THEN** no element containing a price has `aria-live` or a live region role
+- **THEN** no element containing a price, a stats value or a breadth count has `aria-live` or a
+  live region role
 
 #### Scenario: Axe
 - **WHEN** axe runs on the live, loading, empty and error states at both sizes
@@ -452,18 +445,24 @@ with a "Try again" button; the header, the connection state and the toolbar SHAL
 - **THEN** the list renders again
 
 ### Requirement: Smooth at stress size
-In headless Chromium on a production build, with 5,000 stocks at 60 updates per second over a
-10 second run (5 seconds still, then 5 seconds scrolling), the 95th percentile of frame work
-SHALL be under 8 ms and no long animation frame SHALL exceed 50 ms, with at least 50 messages
-per second received.
+In headless Chromium on a production build, with 20,000 stocks at 60 updates per second and 50 %
+rows per tick over a 10 second run (5 seconds still, then 5 seconds scrolling), the 95th
+percentile of frame work SHALL be under 8 ms and no long animation frame SHALL exceed 50 ms,
+with at least 50 messages per second received.
 
 #### Scenario: Stress run
-- **GIVEN** the server runs with `STOCK_COUNT=5000` and the page runs a production build
-- **WHEN** the user picks 60 updates per second and the run lasts 10 seconds, 5 still and 5
-  scrolling at a steady speed
+- **GIVEN** the page runs a production build at `/?stocks=20000`
+- **WHEN** the user picks 60 updates per second and `50%` rows per tick, and the run lasts 10
+  seconds, 5 still and 5 scrolling at a steady speed
 - **THEN** the 95th percentile of frame work is under 8 ms
 - **AND** no long animation frame is longer than 50 ms
 - **AND** the page received at least 50 messages per second on average
+
+#### Scenario: Switching size under load
+- **GIVEN** the page runs a production build at 60 updates per second and `50%` rows per tick
+  with 151 stocks
+- **WHEN** the user picks `20,000` and the list loads
+- **THEN** no long animation frame is longer than 200 ms
 
 ### Requirement: Small first download
 The JavaScript the browser must download before the first screen can render SHALL be at most
@@ -557,3 +556,15 @@ with the background behind it at a ratio of at least 3:1.
 - **WHEN** the Watchlist view is shown
 - **THEN** its empty state's border has a contrast ratio of at least 3:1 with the page
   background behind it
+
+### Requirement: Only the default list is stored
+Only the default list (151 stocks) SHALL be kept in local storage. A list of another stock count
+SHALL be kept in memory for the page session only, and shown at once when that count is picked
+again while it is fetched again in the background.
+
+#### Scenario: Large lists are not stored
+- **GIVEN** the user picked `20,000` and the list loaded
+- **WHEN** local storage is read
+- **THEN** no stored value holds more than 151 stocks
+- **WHEN** the user picks `151` and then `20,000` again in the same page session
+- **THEN** the 20,000 rows are shown at once from memory while the list is fetched again

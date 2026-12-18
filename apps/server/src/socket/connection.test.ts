@@ -207,6 +207,27 @@ describe('config', () => {
   });
 });
 
+describe('config and the batch schedule', () => {
+  it('a config with the same tick rate does not move the next batch', () => {
+    sub('AAPL');
+    vi.advanceTimersByTime(60); // batches fall at 100 ms, 200 ms, ...
+    conn.handleFrame('{"type":"config","tickRate":10,"paused":false,"rowsPerTick":100}', false);
+    bump('AAPL');
+    vi.advanceTimersByTime(39);
+    expect(socket.ofType('quotes')).toHaveLength(0);
+    vi.advanceTimersByTime(2);
+    expect(socket.ofType('quotes')).toHaveLength(1);
+  });
+  it('a new tick rate restarts the schedule', () => {
+    sub('AAPL');
+    vi.advanceTimersByTime(60);
+    conn.handleFrame('{"type":"config","tickRate":20}', false);
+    bump('AAPL');
+    vi.advanceTimersByTime(51);
+    expect(socket.ofType('quotes')).toHaveLength(1);
+  });
+});
+
 describe('bad messages', () => {
   it('answers each with the documented code and keeps working', () => {
     conn.handleFrame('hello there', false);
@@ -359,5 +380,377 @@ describe('scenario details', () => {
     expect(socket.ofType('error').map((m) => m.code)).toEqual(['invalid_json']);
     sub('AAPL');
     expect(socket.ofType('snapshot')).toHaveLength(1);
+  });
+});
+
+// Stream settings: pause, rows per tick and breadth (docs/api/socket.md, "config").
+describe('stream settings', () => {
+  const cfg = (settings: Record<string, unknown>) =>
+    conn.handleFrame(JSON.stringify({ type: 'config', ...settings }), false);
+  const symbolsOf = (messages: Array<Record<string, unknown>>) =>
+    messages.map((m) => (m.quotes as Array<{ symbol: string }>).map((q) => q.symbol));
+
+  // Every stock moves at each step, so a connection always has changed prices to send.
+  function openFull(options: { universeSize?: number; random?: () => number } = {}) {
+    conn.dispose();
+    sim = new Simulator(buildUniverse(options.universeSize ?? 150), { random: rng(9) });
+    socket = new FakeSocket();
+    conn = new Connection(socket, { simulator: sim, heartbeatMs: 5000, random: options.random });
+    conn.start();
+  }
+  // Runs `ms` of simulated time: a simulator step and the timers every 1/60 s.
+  function run(ms: number, stepEvery = 1000 / 60) {
+    for (let t = 0; t < ms; t += stepEvery) {
+      sim.step();
+      vi.advanceTimersByTime(stepEvery);
+    }
+  }
+  const priced = (min: number, count: number) =>
+    buildUniverse(150)
+      .filter((s) => s.referencePrice >= min)
+      .slice(0, count)
+      .map((s) => s.symbol);
+
+  describe('config is applied together', () => {
+    it('starts not paused, at rows per tick 100 and breadth 0', () => {
+      expect([conn.isPaused, conn.currentRowsPerTick, conn.currentBreadth]).toEqual([
+        false,
+        100,
+        0,
+      ]);
+    });
+    it('applies every setting of one config at once', () => {
+      cfg({ tickRate: 30, paused: true, rowsPerTick: 20, breadth: 150 });
+      expect([
+        conn.currentTickRate,
+        conn.isPaused,
+        conn.currentRowsPerTick,
+        conn.currentBreadth,
+      ]).toEqual([30, true, 20, 150]);
+    });
+    it('keeps the settings a config leaves out', () => {
+      cfg({ tickRate: 10, paused: true, rowsPerTick: 5 });
+      cfg({ tickRate: 30 });
+      expect([conn.currentTickRate, conn.isPaused, conn.currentRowsPerTick]).toEqual([30, true, 5]);
+      expect(socket.ofType('error')).toHaveLength(0);
+    });
+    it('refuses the whole config when one setting is unusable', () => {
+      cfg({ tickRate: 60, paused: 'yes' });
+      expect(socket.sent.at(-1)).toMatchObject({ type: 'error', code: 'invalid_message' });
+      expect([conn.currentTickRate, conn.isPaused]).toEqual([10, false]);
+      cfg({ tickRate: 60, rowsPerTick: 0, breadth: 100 });
+      expect([conn.currentTickRate, conn.currentRowsPerTick, conn.currentBreadth]).toEqual([
+        10, 100, 0,
+      ]);
+    });
+    it.each([
+      { rowsPerTick: 0 },
+      { rowsPerTick: 101 },
+      { rowsPerTick: 2.5 },
+      { rowsPerTick: '20' },
+      { rowsPerTick: null },
+      { breadth: -1 },
+      { breadth: 20_001 },
+      { breadth: 1.5 },
+      { breadth: '1000' },
+      { breadth: null },
+      { paused: 1 },
+      { paused: null },
+    ])('answers %j with invalid_message and stays open and unchanged', (bad) => {
+      cfg({ tickRate: 10, ...bad });
+      expect(socket.sent.at(-1)).toMatchObject({ type: 'error', code: 'invalid_message' });
+      expect([conn.isPaused, conn.currentRowsPerTick, conn.currentBreadth]).toEqual([
+        false,
+        100,
+        0,
+      ]);
+      expect(socket.closedWith).toBeUndefined();
+    });
+    it('refuses a config without tickRate and does not pause', () => {
+      conn.handleFrame('{"type":"config","paused":true}', false);
+      expect(socket.sent.at(-1)).toMatchObject({ type: 'error', code: 'invalid_message' });
+      expect(conn.isPaused).toBe(false);
+      expect(socket.closedWith).toBeUndefined();
+    });
+    it('does not change another connection', () => {
+      const otherSocket = new FakeSocket();
+      const other = new Connection(otherSocket, { simulator: sim, heartbeatMs: 5000 });
+      other.start();
+      cfg({ tickRate: 60, paused: true, rowsPerTick: 5, breadth: 100 });
+      expect([other.isPaused, other.currentRowsPerTick, other.currentBreadth]).toEqual([
+        false,
+        100,
+        0,
+      ]);
+      other.dispose();
+    });
+  });
+
+  describe('pause', () => {
+    it('sends no quotes and no breadth for 2 seconds, but still heartbeats', () => {
+      openFull();
+      sub(...priced(0, 20));
+      cfg({ tickRate: 60, breadth: 150 });
+      run(500);
+      expect(socket.ofType('quotes').length).toBeGreaterThan(0);
+      cfg({ tickRate: 60, paused: true });
+      const quotes = socket.ofType('quotes').length;
+      const breadth = socket.ofType('breadth').length;
+      const heartbeats = socket.ofType('heartbeat').length;
+      run(2000);
+      vi.advanceTimersByTime(3500);
+      expect(socket.ofType('quotes')).toHaveLength(quotes);
+      expect(socket.ofType('breadth')).toHaveLength(breadth);
+      expect(socket.ofType('heartbeat').length).toBeGreaterThan(heartbeats);
+    });
+    it('still answers subscribe with a snapshot and errors as usual', () => {
+      cfg({ tickRate: 10, paused: true });
+      sub('AAPL', 'NOPE');
+      expect(socket.ofType('snapshot')).toEqual([
+        { type: 'snapshot', quotes: [sim.quote(sim.indexOf('AAPL') as number)] },
+      ]);
+      expect(socket.sent.at(-1)).toMatchObject({ code: 'unknown_symbol' });
+      conn.handleFrame('not json', false);
+      expect(socket.sent.at(-1)).toMatchObject({ code: 'invalid_json' });
+    });
+    it('continues seq after a resume and brings the latest prices', () => {
+      openFull();
+      sub('AAPL', 'MSFT');
+      for (let i = 0; i < 3; i++) {
+        bump('AAPL');
+        vi.advanceTimersByTime(100);
+      }
+      expect(socket.ofType('quotes').map((m) => m.seq)).toEqual([1, 2, 3]);
+      cfg({ tickRate: 10, paused: true });
+      for (let i = 0; i < 5; i++) {
+        bump('AAPL');
+        bump('MSFT');
+        vi.advanceTimersByTime(1000);
+      }
+      expect(socket.ofType('quotes')).toHaveLength(3);
+      cfg({ tickRate: 10, paused: false });
+      vi.advanceTimersByTime(100);
+      const quotes = socket.ofType('quotes');
+      expect(quotes.map((m) => m.seq)).toEqual([1, 2, 3, 4]);
+      // Through JSON as on the wire (a changePercent of -0 is sent as 0).
+      const current = ['AAPL', 'MSFT'].map((s) =>
+        JSON.parse(JSON.stringify(sim.quote(sim.indexOf(s) as number))),
+      );
+      expect(quotes[3]?.quotes).toEqual(current);
+    });
+    it('is not kept by the next connection', () => {
+      cfg({ tickRate: 10, paused: true, rowsPerTick: 5, breadth: 100 });
+      conn.dispose();
+      openFull();
+      sub(...priced(50, 20));
+      run(300);
+      const quotes = socket.ofType('quotes');
+      expect(quotes.length).toBeGreaterThan(0);
+      expect(quotes.some((m) => (m.quotes as unknown[]).length > 1)).toBe(true);
+      expect(socket.ofType('breadth')).toHaveLength(0);
+    });
+  });
+
+  describe('rows per tick', () => {
+    it('sends every changed symbol by default', () => {
+      openFull();
+      const symbols = priced(50, 20);
+      sub(...symbols);
+      for (let i = 0; i < 20; i++) sim.step(); // every price has moved by now
+      for (const s of symbols) bump(s);
+      vi.advanceTimersByTime(100);
+      expect(socket.ofType('quotes')).toHaveLength(1);
+      expect(socket.ofType('quotes')[0]?.quotes).toHaveLength(20);
+    });
+    it('5 % of 20 symbols: one per message, every symbol within 5 seconds at 60 ticks/s', () => {
+      openFull();
+      const symbols = priced(50, 20);
+      sub(...symbols);
+      cfg({ tickRate: 60, rowsPerTick: 5 });
+      run(5000);
+      const batches = symbolsOf(socket.ofType('quotes'));
+      expect(batches.length).toBeGreaterThan(200);
+      expect(Math.max(...batches.map((b) => b.length))).toBe(1);
+      expect(new Set(batches.flat())).toEqual(new Set(symbols));
+    });
+    it('50 % of 40 symbols: at most 20 per message and at least 12 on average', () => {
+      openFull();
+      sub(...priced(50, 40));
+      cfg({ tickRate: 60, rowsPerTick: 50 });
+      run(3000);
+      const sizes = symbolsOf(socket.ofType('quotes')).map((b) => b.length);
+      expect(Math.max(...sizes)).toBeLessThanOrEqual(20);
+      expect(sizes.reduce((a, b) => a + b, 0) / sizes.length).toBeGreaterThanOrEqual(12);
+    });
+    it('rounds the number of symbols up: 5 % of one symbol considers it every batch', () => {
+      openFull();
+      sub('AAPL');
+      cfg({ tickRate: 10, rowsPerTick: 5 });
+      for (let i = 0; i < 4; i++) {
+        bump('AAPL');
+        vi.advanceTimersByTime(100);
+      }
+      expect(socket.ofType('quotes').map((m) => m.seq)).toEqual([1, 2, 3, 4]);
+    });
+    it('never repeats a symbol in a message and keeps pending changes for later', () => {
+      openFull();
+      const symbols = priced(50, 10);
+      sub(...symbols);
+      cfg({ tickRate: 10, rowsPerTick: 30 });
+      for (let i = 0; i < 10; i++) sim.step();
+      vi.advanceTimersByTime(100);
+      const first = symbolsOf(socket.ofType('quotes'))[0] ?? [];
+      expect(first).toHaveLength(3);
+      expect(new Set(first).size).toBe(3);
+      // The others still have their change: later batches send them.
+      vi.advanceTimersByTime(500);
+      expect(new Set(symbolsOf(socket.ofType('quotes')).flat()).size).toBeGreaterThan(3);
+    });
+    it('chooses with the injected random source', () => {
+      openFull({ random: () => 0 });
+      const symbols = priced(50, 10);
+      sub(...symbols);
+      cfg({ tickRate: 10, rowsPerTick: 20 });
+      for (let i = 0; i < 10; i++) sim.step();
+      vi.advanceTimersByTime(100);
+      const first = symbolsOf(socket.ofType('quotes'))[0] ?? [];
+      expect(first).toHaveLength(2);
+      // random() = 0 never swaps: the first two subscribed symbols are the ones considered.
+      expect(first).toEqual(symbols.slice(0, 2));
+    });
+  });
+
+  describe('breadth', () => {
+    const breadthOf = () =>
+      socket.ofType('breadth') as Array<{
+        type: string;
+        count: number;
+        advancing: number;
+        declining: number;
+        unchanged: number;
+        ts: number;
+      }>;
+
+    it('sends the first message with the new count at once, then one every second', () => {
+      openFull({ universeSize: 1500 });
+      cfg({ tickRate: 10, breadth: 1000 });
+      expect(breadthOf()).toHaveLength(1);
+      const first = breadthOf()[0];
+      expect(first?.count).toBe(1000);
+      expect((first?.advancing ?? 0) + (first?.declining ?? 0) + (first?.unchanged ?? 0)).toBe(
+        1000,
+      );
+      for (const n of [first?.advancing, first?.declining, first?.unchanged]) {
+        expect(Number.isInteger(n)).toBe(true);
+      }
+      vi.advanceTimersByTime(3000);
+      expect(breadthOf()).toHaveLength(4);
+      expect(breadthOf().every((m) => m.count === 1000)).toBe(true);
+    });
+    it('counts by the change of a snapshot taken in the same step', () => {
+      openFull();
+      for (let i = 0; i < 400; i++) sim.step();
+      const symbols = buildUniverse(150).map((s) => s.symbol);
+      cfg({ tickRate: 10, breadth: 150 });
+      sub(...symbols);
+      const quotes = (socket.ofType('snapshot')[0]?.quotes ?? []) as Array<{ change: number }>;
+      const message = breadthOf()[0];
+      expect(message?.advancing).toBe(quotes.filter((q) => q.change > 0).length);
+      expect(message?.declining).toBe(quotes.filter((q) => q.change < 0).length);
+      expect(message?.unchanged).toBe(quotes.filter((q) => q.change === 0).length);
+      expect(message?.ts).toBe(Date.now());
+    });
+    it('stops when breadth is set to 0', () => {
+      openFull();
+      cfg({ tickRate: 10, breadth: 150 });
+      vi.advanceTimersByTime(2000);
+      const before = breadthOf().length;
+      expect(before).toBe(3);
+      cfg({ tickRate: 10, breadth: 0 });
+      vi.advanceTimersByTime(5000);
+      expect(breadthOf()).toHaveLength(before);
+      expect(conn.currentBreadth).toBe(0);
+    });
+    it('is never sent to a client that did not ask for it', () => {
+      openFull();
+      sub('AAPL');
+      cfg({ tickRate: 30 });
+      vi.advanceTimersByTime(5000);
+      expect(breadthOf()).toHaveLength(0);
+    });
+    it('leaves the schedule alone when the same value (or none) is sent again', () => {
+      openFull();
+      cfg({ tickRate: 10, breadth: 100 });
+      vi.advanceTimersByTime(600);
+      cfg({ tickRate: 20, breadth: 100 });
+      cfg({ tickRate: 20 });
+      expect(breadthOf()).toHaveLength(1);
+      vi.advanceTimersByTime(400);
+      expect(breadthOf()).toHaveLength(2);
+    });
+    it('restarts with the new count when the size changes', () => {
+      openFull({ universeSize: 1500 });
+      cfg({ tickRate: 10, breadth: 100 });
+      vi.advanceTimersByTime(500);
+      cfg({ tickRate: 10, breadth: 1000 });
+      expect(breadthOf().map((m) => m.count)).toEqual([100, 1000]);
+      vi.advanceTimersByTime(1000);
+      expect(breadthOf().map((m) => m.count)).toEqual([100, 1000, 1000]);
+    });
+    it('counts what exists when the size is above the universe', () => {
+      openFull();
+      cfg({ tickRate: 10, breadth: 20_000 });
+      const [first] = breadthOf();
+      expect(first?.count).toBe(20_000);
+    });
+    it('stops while paused and sends again after the resume', () => {
+      openFull();
+      cfg({ tickRate: 10, breadth: 100 });
+      cfg({ tickRate: 10, paused: true });
+      vi.advanceTimersByTime(5000);
+      expect(breadthOf()).toHaveLength(1);
+      cfg({ tickRate: 10, paused: false });
+      expect(breadthOf()).toHaveLength(2);
+      vi.advanceTimersByTime(2000);
+      expect(breadthOf()).toHaveLength(4);
+    });
+    it('a size set while paused starts at the resume', () => {
+      openFull();
+      cfg({ tickRate: 10, paused: true, breadth: 100 });
+      expect(breadthOf()).toHaveLength(0);
+      cfg({ tickRate: 10, paused: false });
+      expect(breadthOf()).toHaveLength(1);
+    });
+    it('skips a message while the client is behind and sends the next one fresh', () => {
+      openFull();
+      cfg({ tickRate: 10, breadth: 100 });
+      socket.bufferedAmount = 2 * 1024 * 1024;
+      vi.advanceTimersByTime(3000);
+      expect(breadthOf()).toHaveLength(1);
+      socket.bufferedAmount = 0;
+      vi.advanceTimersByTime(1000);
+      expect(breadthOf()).toHaveLength(2);
+    });
+  });
+
+  describe('state is released', () => {
+    it('stops the breadth timer on dispose', () => {
+      openFull();
+      sub('AAPL');
+      cfg({ tickRate: 60, breadth: 150 });
+      expect(conn.hasTimers).toBe(true);
+      conn.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+      const before = socket.sent.length;
+      vi.advanceTimersByTime(10_000);
+      expect(socket.sent.length).toBe(before);
+    });
+    it('stops the breadth timer when a silent client is terminated', () => {
+      openFull();
+      cfg({ tickRate: 10, breadth: 150 });
+      vi.advanceTimersByTime(10_000);
+      expect(socket.terminated).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

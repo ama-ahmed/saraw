@@ -28,6 +28,7 @@ function setup(random = 1) {
     onQuotes: (q, source) => store.apply(q, source),
     random: () => random,
     network: { isOnline: () => true, subscribe: () => () => {} },
+    rowsPerTick: 100,
     stats,
     logger: { warn: (m) => warnings.push(m) },
     dev: true,

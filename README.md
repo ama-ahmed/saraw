@@ -3,7 +3,7 @@
 A small trading app built for the Sarwa take-home. It shows a live stock list over a socket, a
 stock page with a price history chart, and a watchlist. Prices are simulated by the server, but
 everything else behaves like a real deployment: two apps that share no code, a written
-contract between them, and a client that copes with reconnects, slow networks and 5,000 rows
+contract between them, and a client that copes with reconnects, slow networks and a list of up to 20,000 stocks
 updating 60 times a second.
 
 ![Markets on a desktop: the live stock list with sector avatars, prices, change and stars](docs/screens/markets-desktop.png)
@@ -14,9 +14,16 @@ updating 60 times a second.
 
 **What you can do**
 
-- **Markets** (`/`): 151 real tickers (up to 5,000 with `STOCK_COUNT`) with live price, change
-  and change %. Search by symbol or name, sort by symbol or sector, and pick 1, 10, 30 or 60
-  updates a second. A stats panel shows frames, messages and rows updated per second.
+- **Markets** (`/`): 151 real tickers with live price, change and change %. Search by symbol
+  or name, and sort by symbol or sector. A toolbar runs the stream like a trading desk's stress
+  test (see [Live controls](#live-controls)):
+  - switch the list to 1,000, 5,000 or 20,000 stocks without restarting anything;
+  - pause and resume prices;
+  - send 5, 20 or 50 % of the rows on screen per update;
+  - pick 1, 10, 30 or 60 updates a second.
+
+  A readout always shows frames per second, the slowest frames, cells and messages per second,
+  and two pills count the stocks going up and down.
 - **A stock page** (`/stocks/AAPL`): the live price, and a history chart for 1D, 1W, 1M or
   1Y that keeps up with the live price. The chart's code loads only when you open a stock.
 - **A watchlist**: star a stock in the list or on its page. It is kept in this browser, and the
@@ -32,6 +39,7 @@ updating 60 times a second.
 - [Deploying the two apps separately](#deploying-the-two-apps-separately)
 - [Tests](#tests)
 - [Architecture](#architecture)
+- [Live controls](#live-controls)
 - [Key decisions](#key-decisions)
 - [Quality numbers](#quality-numbers)
 - [How it was built: the AI setup](#how-it-was-built-the-ai-setup)
@@ -90,7 +98,7 @@ From the repository root:
 | `pnpm test` | Vitest: unit, component and contract (example) tests of both apps |
 | `pnpm e2e:install` | Installs Playwright's Chromium into `node_modules` |
 | `pnpm e2e` | Playwright: end-to-end specs and the `@ui` screenshot and axe specs |
-| `pnpm e2e:perf` | Playwright on a production build: the 5,000-row stress run, the size budget, the chart loading on demand |
+| `pnpm e2e:perf` | Playwright on a production build: the stress runs at 20,000 and 5,000 stocks, switching size under load, the size budget, the chart loading on demand |
 | `pnpm e2e:smoke` | The separate-deploy smoke test: built server and built web app on two origins |
 | `pnpm openspec <args>` | The OpenSpec CLI, installed in the project (telemetry off) |
 | `pnpm skills <args>` | The skills CLI, pinned, for installing agent skills into the project |
@@ -114,7 +122,7 @@ Per app (`pnpm --filter @app/server <script>`, `pnpm --filter @app/web <script>`
 |---|---|---|---|
 | server | `PORT` | Port for REST and the socket. Whole number 0 to 65535; 0 picks a free port | `8080` |
 | server | `HOST` | Address to listen on. Use `0.0.0.0` in a container | `127.0.0.1` |
-| server | `STOCK_COUNT` | Stocks in the universe, 1 to 5,000. Above 151, generated stocks are added, the same on every start | 151 real stocks |
+| server | `STOCK_COUNT` | Size of the default list, 1 to 20,000: what `GET /api/stocks` answers without `count`. The server always simulates 20,000 stocks (151 real, then generated ones, the same on every start); the web app asks for the size it shows with `count` | 151 real stocks |
 | server | `CORS_ORIGIN` | The web app's origin when it is served from another origin, for example `https://app.example.com` | unset: no CORS headers |
 | web (build time) | `VITE_API_URL` | The server's address, for REST and the socket, for example `https://api.example.com` | empty: the page's own origin |
 | web (dev, preview) | `API_PROXY_TARGET` | Where `vite dev` and `vite preview` forward `/api` and `/ws` | `http://127.0.0.1:8080` |
@@ -175,9 +183,10 @@ is refused, and a page reconnects after the server restarts.
 | Performance and size | Playwright `@perf` on a production build | `e2e/perf/*.spec.ts` | `pnpm e2e:perf` |
 | Separate deployment | Playwright on the built apps, two origins | `e2e/smoke/*.spec.ts` | `pnpm e2e:smoke` |
 
-On the final build (2026-12-18): `pnpm check` runs 607 unit, component and contract tests in
-52 files; `pnpm e2e` runs 185 Playwright tests (one is skipped on macOS: a Ctrl-click there is a
-right click, and the Meta-click test covers it); `pnpm e2e:perf` runs 4 and `pnpm e2e:smoke` 6.
+On the final build (2026-12-18, after feature 6): `pnpm check` runs 778 unit, component and
+contract tests in 56 files; `pnpm e2e` runs 233 Playwright tests (one is skipped on macOS: a
+Ctrl-click there is a right click, and the Meta-click test covers it); `pnpm e2e:perf` runs 6
+and `pnpm e2e:smoke` 6. One of the 778 builds the server and measures its CPU for 10 s.
 
 Because the apps share no code, the compiler cannot catch a contract mismatch. Each app's tests
 read the examples in `docs/api/examples`: what it receives must parse with its own schemas,
@@ -190,8 +199,8 @@ specs then run the real apps together.
 flowchart LR
   subgraph server["apps/server (Node, Fastify)"]
     sim["Price simulator<br/>one step per tick"]
-    sock["Price socket /ws?v=1<br/>per connection: subscriptions,<br/>tick rate, batched quotes, heartbeat"]
-    rest["REST /api<br/>stocks (ETag) · history"]
+    sock["Price socket /ws?v=1<br/>per connection: subscriptions, tick rate,<br/>pause, rows per tick, breadth,<br/>batched quotes, heartbeat"]
+    rest["REST /api<br/>stocks?count= (ETag, gzip) · history"]
     sim --> sock
     sim --> rest
   end
@@ -202,7 +211,7 @@ flowchart LR
     uq["useQuote(symbol)<br/>useSyncExternalStore"]
     rows["Virtualized rows<br/>memoized by symbol;<br/>each price cell reads its own quote"]
     win["Subscription window<br/>rows on screen ± one screen"]
-    rq["React Query<br/>stock list (localStorage, 24 h)<br/>history (memory only)"]
+    rq["React Query<br/>stock list per size (151 in localStorage, 24 h)<br/>history (memory only)"]
     chart["Price chart<br/>Lightweight Charts, loaded on demand"]
     ms --> qs --> uq --> rows
     win -- "subscribe / unsubscribe" --> ms
@@ -211,7 +220,7 @@ flowchart LR
     rq --> chart
   end
 
-  sock <-- "WebSocket: hello, snapshot, quotes" --> ms
+  sock <-- "WebSocket: hello, config, snapshot, quotes, breadth" --> ms
   rest -- "HTTP JSON" --> rq
 ```
 
@@ -224,8 +233,9 @@ flowchart LR
   plus one screen above and below, throttled to 150 ms. The server sends a `snapshot` for new
   symbols and then batched `quotes` with only the latest value per symbol, at the tick rate the
   client asked for ([0012](docs/decisions/0012-price-socket-details.md)).
-- **React Query holds request-and-response data only**: the stock list (cached in
-  `localStorage` for a day and revalidated with an `ETag` on every load) and the chart history
+- **React Query holds request-and-response data only**: the stock list, one entry per size
+  (the default 151 cached in `localStorage` for a day, every size revalidated with an `ETag` on
+  every load) and the chart history
   (memory only). Live prices are never cached
   ([0008](docs/decisions/0008-cache-policy.md), [0013](docs/decisions/0013-rest-paths-and-list-caching.md),
   [0017](docs/decisions/0017-price-history-endpoint.md)).
@@ -244,6 +254,36 @@ e2e/            Playwright: e2e, @ui, @perf, smoke
 openspec/       specs (what the system does) and archived changes (how each feature was planned)
 .claude/        agents, workflows, skills, hooks: the AI setup
 ```
+
+## Live controls
+
+Feature 6 added a stress mode modelled on tablecn's rapid data-grid demo, with the same kind of controls on the Markets toolbar
+([0020](docs/decisions/0020-live-controls-universe-and-visible-rows.md),
+spec [`market-controls`](openspec/specs/market-controls/spec.md)):
+
+| Control | What it does |
+|---|---|
+| **Stocks** 151 / 1,000 / 5,000 / 20,000 | Loads that list with `GET /api/stocks?count=N` (gzipped: 127 KB at 20,000 instead of 1.55 MB). Kept in the address (`/?stocks=20000`) and in links to stock pages, so Back and shared links keep the size. Search, sort and scroll stay |
+| **Pause / Resume** | Sends `paused` in the socket's `config`: the server stops quotes and breadth for this connection; rows scrolled into view still get their price. Leaving Markets resumes |
+| **Rows per tick** 5 / 20 / 50 % | Each batch considers a random ⌈P % × subscribed⌉ of the rows this tab subscribed to |
+| **Updates per second** 1 / 10 / 30 / 60 | The connection's tick rate, as before |
+| **Stats readout** | fps, p95 frame time, cells/s (rows updated × 3 cells) and messages/s, over the last second. It renders on its own, never the list |
+| **Breadth pills** | Advancing and declining counts for the whole chosen list, sent by the server once a second |
+
+**Only the visible rows stream, unlike tablecn.** tablecn's demo updates every row it holds in
+memory. Here the list subscribes the rows on screen plus one screen above and below, and the
+server sends only those. Streaming all 20,000 rows at 60 updates a second and 50 % would be
+about 600,000 quotes a second, roughly 40 MB/s of JSON parsed on the main thread to repaint the
+30 rows a person can see. 20,000 stocks still stress what matters in a browser: the list data
+(sorting and searching 20,000 rows), the virtualizer, subscription churn while scrolling, and
+the server's list and breadth work. We kept this design rather than add a "stream all rows"
+switch.
+
+**At 20,000 stocks** (2026-12-18, production build, headless Chromium, 60 updates a second,
+50 % rows per tick, scrolling for 10 s): frame work p50 3.2 ms, **p95 4.6 ms**, max 6.0 ms, no
+long animation frame, 59 messages a second. Switching from 151 to 20,000 under load: no long
+frame. The server simulates every one of the 20,000 stocks 60 times a second for 11 to 12 % of
+one core with no client (limit 15 %).
 
 ## Key decisions
 
@@ -271,6 +311,7 @@ Each real choice has a note with the options and what was given up
 | [0017](docs/decisions/0017-price-history-endpoint.md) | Price history: one point per interval, anchored at the live price, kept in memory |
 | [0018](docs/decisions/0018-watchlist-store.md) | The watchlist: a small store over localStorage, shown as a view of Markets |
 | [0019](docs/decisions/0019-server-build-shutdown-and-smoke-test.md) | Build the server with tsc, shut down with 1001, smoke-test two origins |
+| [0020](docs/decisions/0020-live-controls-universe-and-visible-rows.md) | Live controls: one 20,000-stock universe, gzip by hand, sampled batches, visible rows only |
 
 ## Quality numbers
 
@@ -280,16 +321,20 @@ Measured on 2026-12-18 on the final build.
 | | Measured | Target |
 |---|---|---|
 | FPS by hand, 5,000 rows at 60 updates/s, 120 Hz Mac | **pending: to be measured by hand** | 110+ |
-| Frame work, same load, headless Chromium (10 s run) | p50 2.1 ms, **p95 3.6 ms**, max 4.8 ms; 0 long animation frames | p95 under 8 ms, no long frame over 50 ms |
-| Messages received in that run | 55 per second | at least 50 per second |
-| First JavaScript download | **188.6 KB** gzipped | at most 200 KB gzipped |
+| Frame work, 20,000 stocks at 60 updates/s and 50 % rows per tick, headless Chromium (10 s run) | p50 3.2 ms, **p95 4.6 ms**, max 6.0 ms; 0 long animation frames | p95 under 8 ms, no long frame over 50 ms |
+| Same at 5,000 stocks | p50 3.1 ms, p95 4.6 ms, max 5.7 ms; 0 long animation frames | same |
+| Messages received in those runs | 59 per second | at least 50 per second |
+| Switching from 151 to 20,000 stocks under load | 0 long animation frames | no frame over 200 ms |
+| First JavaScript download | **190.3 KB** gzipped | at most 200 KB gzipped |
 | Chart chunk, loaded on demand | 55.0 KB gzipped | not in the first download |
 | Server CPU, 1,000 subscriptions at 60 ticks/s | 8.6 % of one core (Session 2) | under 50 % |
+| Server CPU simulating 20,000 stocks, no client, built server | 1.13 to 1.15 s per 10 s (11 to 12 % of one core) | under 1.5 s per 10 s |
+| Stock list at 20,000, gzipped | 127 KB (1.55 MB plain) | at most 300 KB |
 | Decoding 1,000 quotes | median 0.47 ms (Session 2) | under 2 ms |
 | axe | no serious or critical violation on any screen at 1280 x 800 and 375 x 812 | none |
 
 Headless Chromium does not run at 120 Hz, so the frame-work numbers are a proxy; the real
-target is checked by hand with the stats panel and the browser's FPS meter.
+target is checked by hand with the stats readout and the browser's FPS meter.
 
 ## How it was built: the AI setup
 
@@ -361,6 +406,9 @@ from what it missed and from the process itself breaking. Each fix is committed:
 | Raising Fastify's parameter limit to let a long symbol reach its 404 only moved the edge: 1,001 characters still got a 400 | test-reviewer tried longer symbols in round 1; the limit's own error now answers the same 404 |
 | A test meant to prove new sockets are refused during shutdown connected after the process had already exited, so it could not fail | An independent review of the fix commit; the test now holds the shutdown open and checks the 503 while the process is alive |
 | A client whose network vanished would hold a deploy's shutdown open until the 5 s cap, ending in exit code 1 | code-reviewer read the socket library's close path; sockets that do not answer the 1001 are dropped after 2 s |
+| The design put the server's cost at 20,000 stocks at 4.6 % of a core, but that measured only the simulator's step; the built server used 7 to 14.5 % | The spec's CPU scenario is tested on the built server with `ps`; the hot loop was optimized, and the user raised the limit to 15 % after a run at exactly 1.00 s |
+| A spec scenario said the last row at 20,000 stocks is a generated one; it is ZTS, a real stock | The build stopped with the question instead of changing the test; the scenario now searches for `ZAAAA`, run 10 of 10 |
+| A fix task asked for a toolbar layout that cannot fit (1,090 px of controls in a 1,056 px column) | The loop stopped as stuck after the new layout tests failed twice; the user accepted the wrap and the tests now check it |
 
 The workflows' stop rules were dry-run with fake agents (57 cases) before they ran for real.
 
@@ -383,7 +431,19 @@ The workflows' stop rules were dry-run with fake agents (57 cases) before they r
 - **Small known visual nits**: the chart's last-price label can cover a price-scale label
   (both are drawn by the chart library); the change on the stock page shows two arrows; the
   chart's loading placeholder is flat; "Try again" after a chart drawing error briefly shows the
-  placeholder; the stats panel's on-screen range can lag a row while scrolling.
+  placeholder. On desktop, "Updates per second" sits on its own line under the toolbar: the five
+  controls need about 1,090 px and the page column is 1,056 px. On a phone, the two option
+  groups of the toolbar are not aligned the same way.
+- **Breadth pills lag a size change.** After picking another stock count, the pills keep the
+  previous list's counts until the server's next breadth (up to about a second), and while
+  paused until Resume.
+- **Any list size costs one build.** The server accepts any `count` from 1 to 20,000 and keeps
+  the last 8 sizes in memory. A size not in that cache is built, hashed and gzipped on the event
+  loop (about 10 ms at 20,000), so a client asking for many different sizes in a row would slow
+  every socket. The web app only asks for 151, 1,000, 5,000 and 20,000; a public server would
+  want a rate limit or a fixed set of sizes.
+- **Only the stocks on screen stream**, by design (see [Live controls](#live-controls)); this
+  does not reproduce tablecn's every-row workload.
 - **No container image.** The server runs on any Node host and the web app on any static host
   (see [above](#deploying-the-two-apps-separately)); a Dockerfile would be the next step for a
   platform that wants one.

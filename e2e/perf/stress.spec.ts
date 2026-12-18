@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test';
-import { connectionChip } from '../support.ts';
+import { expect, type Page, test } from '@playwright/test';
+import { connectionChip, readoutNumber } from '../support.ts';
 
-// Design decision 13: 5,000 stocks at 60 updates per second on the production build (port 5181,
-// served against the server with STOCK_COUNT=5000), 5 s still then 5 s scrolling.
+// Design decision 10 of live-controls: `/?stocks=20000` at 60 updates per second and 50 % rows
+// per tick on the production build (port 5181), 5 s still then 5 s scrolling; the 5,000 case
+// stays for comparison; and the longest frame of a 151 to 20,000 switch under load.
 // Headless Chromium is a proxy for the real target (110+ FPS on a 120 Hz Mac, checked by hand).
 
 const STILL_MS = 5000;
@@ -11,6 +12,7 @@ const SCROLL_PX_PER_S = 2000;
 const P95_LIMIT_MS = 8;
 const LONG_FRAME_LIMIT_MS = 50;
 const MIN_MESSAGES_PER_S = 50;
+const SWITCH_LONG_FRAME_LIMIT_MS = 200;
 
 interface Measurement {
   work: number[];
@@ -18,12 +20,22 @@ interface Measurement {
   elapsedMs: number;
 }
 
-test.describe('stress run', () => {
-  test.setTimeout(120_000);
+/** 60 updates per second and 50 % rows per tick, whatever the list size. */
+async function chooseStressSettings(page: Page) {
+  const rate = page
+    .getByRole('group', { name: 'Updates per second' })
+    .getByRole('button', { name: '60', exact: true });
+  await rate.click();
+  await expect(rate).toHaveAttribute('aria-pressed', 'true');
+  const rows = page
+    .getByRole('group', { name: 'Rows per tick' })
+    .getByRole('button', { name: '50%', exact: true });
+  await rows.click();
+  await expect(rows).toHaveAttribute('aria-pressed', 'true');
+}
 
-  test('@perf 5,000 stocks at 60 updates/s: frame work, long frames and message rate', async ({
-    page,
-  }) => {
+async function stressRun(page: Page, stocks: number) {
+  {
     let received = 0;
     page.on('websocket', (socket) => {
       socket.on('framereceived', () => {
@@ -31,18 +43,14 @@ test.describe('stress run', () => {
       });
     });
 
-    await page.goto('/');
-    await expect(page.getByText('5,000 stocks', { exact: true })).toBeVisible({ timeout: 30_000 });
-    await expect(connectionChip(page)).toHaveText('Live');
-    await page
-      .getByRole('group', { name: 'Updates per second' })
-      .getByRole('button', { name: '60', exact: true })
-      .click();
+    await page.goto(`/?stocks=${stocks}`);
     await expect(
-      page
-        .getByRole('group', { name: 'Updates per second' })
-        .getByRole('button', { name: '60', exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true');
+      page.getByText(`${stocks.toLocaleString('en-US')} stocks`, { exact: true }),
+    ).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(connectionChip(page)).toHaveText('Live');
+    await chooseStressSettings(page);
     await expect(page.getByRole('cell', { name: /^\$[\d,]+\.\d{2}$/ }).first()).toBeVisible();
 
     // Prices keep arriving at the new rate before the measurement starts.
@@ -109,23 +117,15 @@ test.describe('stress run', () => {
     const perSecond = messages / (measured.elapsedMs / 1000);
     const scrolled = await page.evaluate(() => window.scrollY);
 
-    // The stats panel's own count of rows updated per second, read after the run.
-    await page.getByRole('button', { name: 'Stats', exact: true }).click();
-    const rowsValue = page
-      .getByRole('region', { name: 'Live statistics' })
-      .locator('div')
-      .filter({ has: page.getByText('rows updated/s', { exact: true }) })
-      .locator('dd');
-    await expect
-      .poll(async () => Number((await rowsValue.innerText()).replace(/,/g, '')), { timeout: 5000 })
-      .toBeGreaterThan(0);
-    const rowsUpdated = (await rowsValue.innerText()).trim();
+    // The readout's own count of cells updated per second, read after the run.
+    await expect.poll(() => readoutNumber(page, 'cells/s'), { timeout: 5000 }).toBeGreaterThan(0);
+    const cells = await readoutNumber(page, 'cells/s');
 
     const report =
-      `stress run (${measured.work.length} frames over ${(measured.elapsedMs / 1000).toFixed(1)} s, scrolled ${Math.round(scrolled)} px): ` +
+      `stress run, ${stocks.toLocaleString('en-US')} stocks (${measured.work.length} frames over ${(measured.elapsedMs / 1000).toFixed(1)} s, scrolled ${Math.round(scrolled)} px): ` +
       `frame work p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms; ` +
       `long animation frames ${measured.longFrames.length} (max ${longMax.toFixed(1)} ms); ` +
-      `${perSecond.toFixed(0)} messages/s; stats panel rows updated/s ${rowsUpdated}`;
+      `${perSecond.toFixed(0)} messages/s; readout cells/s ${cells}`;
     console.log(report);
     test.info().annotations.push({ type: 'perf', description: report });
 
@@ -134,5 +134,64 @@ test.describe('stress run', () => {
     expect(perSecond, 'messages received per second').toBeGreaterThanOrEqual(MIN_MESSAGES_PER_S);
     expect(p95, 'p95 of frame work (ms)').toBeLessThan(P95_LIMIT_MS);
     expect(longMax, 'longest long animation frame (ms)').toBeLessThanOrEqual(LONG_FRAME_LIMIT_MS);
+  }
+}
+
+test.describe('stress run', () => {
+  test.setTimeout(120_000);
+
+  test('@perf 20,000 stocks at 60 updates/s and 50% rows per tick: frame work, long frames and message rate', async ({
+    page,
+  }) => {
+    await stressRun(page, 20_000);
+  });
+
+  test('@perf 5,000 stocks at 60 updates/s and 50% rows per tick (for comparison)', async ({
+    page,
+  }) => {
+    await stressRun(page, 5_000);
+  });
+
+  test('@perf switching from 151 to 20,000 stocks under load: no long frame over 200 ms', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.getByText('151 stocks', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(connectionChip(page)).toHaveText('Live');
+    await chooseStressSettings(page);
+    await expect(page.getByRole('cell', { name: /^\$[\d,]+\.\d{2}$/ }).first()).toBeVisible();
+
+    await page.evaluate(() => {
+      const frames: number[] = [];
+      (window as unknown as { __loaf: number[] }).__loaf = frames;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) frames.push(entry.duration);
+      }).observe({ type: 'long-animation-frame', buffered: false });
+    });
+
+    await page.getByRole('combobox', { name: 'Stocks', exact: true }).selectOption('20000');
+    await expect(page.getByText('20,000 stocks', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('table', { name: 'Stocks' })).toHaveAttribute(
+      'aria-rowcount',
+      '20001',
+    );
+    await expect(page.getByRole('cell', { name: /^\$[\d,]+\.\d{2}$/ }).first()).toBeVisible();
+    // The frames of the first second after the list showed are part of the switch.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let frames = 0;
+          const tick = () => (++frames >= 60 ? resolve() : requestAnimationFrame(tick));
+          requestAnimationFrame(tick);
+        }),
+    );
+    const long = await page.evaluate(() => (window as unknown as { __loaf: number[] }).__loaf);
+    const longest = Math.max(0, ...long);
+    const report = `switch 151 -> 20,000 under load: ${long.length} long animation frames, longest ${longest.toFixed(1)} ms (limit ${SWITCH_LONG_FRAME_LIMIT_MS} ms)`;
+    console.log(report);
+    test.info().annotations.push({ type: 'perf', description: report });
+    expect(longest, 'longest long animation frame of the switch (ms)').toBeLessThanOrEqual(
+      SWITCH_LONG_FRAME_LIMIT_MS,
+    );
   });
 });

@@ -20,12 +20,12 @@ function start(stockCount: string): Promise<{ code: number | null; stderr: strin
 }
 
 describe('server start with an invalid STOCK_COUNT', () => {
-  it.each(['0', '5001', 'abc'])(
-    '%s: exits non-zero and names the range 1 to 5,000',
+  it.each(['0', '20001', 'abc'])(
+    '%s: exits non-zero and names the range 1 to 20,000',
     async (v) => {
       const { code, stderr } = await start(v);
       expect(code).toBe(1);
-      expect(stderr).toMatch(/1 to 5,000/);
+      expect(stderr).toMatch(/1 to 20,000/);
     },
     20_000,
   );

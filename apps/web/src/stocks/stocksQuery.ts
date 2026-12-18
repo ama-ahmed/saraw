@@ -2,24 +2,33 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import { QueryClient, queryOptions } from '@tanstack/react-query';
 import type { PersistQueryClientProviderProps } from '@tanstack/react-query-persist-client';
 import { fetchStocks, parseStocks } from '@/market/protocol/rest.ts';
+import { DEFAULT_STOCK_COUNT } from './stockCount.ts';
 
 const HOUR = 60 * 60 * 1000;
 
 export const STOCKS_KEY = ['stocks'] as const;
+export const DEFAULT_STOCKS_KEY = [...STOCKS_KEY, DEFAULT_STOCK_COUNT] as const;
+/** Only this size is written to local storage (a 20,000-stock list is 1.5 MB of JSON). */
+const PERSISTED_COUNT = DEFAULT_STOCK_COUNT;
 export const CACHE_KEY = 'mini-trading-app:stocks';
 export const CACHE_MAX_AGE = 24 * HOUR;
 
-/** Request/response data only: live prices never go through React Query. */
-export const stocksQuery = queryOptions({
-  queryKey: STOCKS_KEY,
-  queryFn: ({ signal }) => fetchStocks(signal),
-  staleTime: HOUR,
-  gcTime: CACHE_MAX_AGE,
-  refetchOnWindowFocus: false,
-  retry: 1,
-  // The list must also fail (not wait) while the browser says it is offline.
-  networkMode: 'always',
-});
+/**
+ * Request/response data only: live prices never go through React Query. One query per list
+ * size; the default size is fresh for an hour, the others are shown from memory and fetched
+ * again in the background.
+ */
+export const stocksQuery = (count: number = DEFAULT_STOCK_COUNT) =>
+  queryOptions({
+    queryKey: [...STOCKS_KEY, count] as const,
+    queryFn: ({ signal }) => fetchStocks(count, signal),
+    staleTime: count === PERSISTED_COUNT ? HOUR : 0,
+    gcTime: CACHE_MAX_AGE,
+    refetchOnWindowFocus: false,
+    retry: 1,
+    // The list must also fail (not wait) while the browser says it is offline.
+    networkMode: 'always',
+  });
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
@@ -37,7 +46,7 @@ export function sanitizeRestored(client: PersistedClient): PersistedClient {
   if (!Array.isArray(queries)) return { ...client, clientState: { mutations: [], queries: [] } };
   const kept: typeof queries = [];
   for (const query of queries) {
-    if (query?.queryKey?.[0] !== STOCKS_KEY[0]) continue;
+    if (query?.queryKey?.[0] !== STOCKS_KEY[0] || query.queryKey[1] !== PERSISTED_COUNT) continue;
     try {
       const data = (query.state as { data?: unknown }).data;
       const stocks = parseStocks({ stocks: data });
@@ -67,7 +76,7 @@ function checked(persister: Persister): Persister {
 
 type PersistOptions = PersistQueryClientProviderProps['persistOptions'];
 
-/** Only the successful `['stocks']` query is written, so nothing else is ever stored. */
+/** Only the successful default-size list is written, so nothing else is ever stored. */
 export function createPersistOptions(
   storage: Storage | undefined | null,
   buster: string,
@@ -78,7 +87,9 @@ export function createPersistOptions(
     buster,
     dehydrateOptions: {
       shouldDehydrateQuery: (query) =>
-        query.queryKey[0] === STOCKS_KEY[0] && query.state.status === 'success',
+        query.queryKey[0] === STOCKS_KEY[0] &&
+        query.queryKey[1] === PERSISTED_COUNT &&
+        query.state.status === 'success',
     },
   };
 }

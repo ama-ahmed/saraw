@@ -1,10 +1,14 @@
 import { type DecodeStats, decode, decodeStats } from './protocol/decode.ts';
 import {
+  type BreadthMessage,
   type ClientMessage,
   CONNECT_TIMEOUT_MS,
   DEAD_AFTER_HEARTBEATS,
+  MAX_BREADTH,
+  MAX_ROWS_PER_TICK,
   MAX_SUBSCRIBED_SYMBOLS,
   MAX_TICK_RATE,
+  MIN_ROWS_PER_TICK,
   MIN_TICK_RATE,
   type Quote,
   SYMBOL_PATTERN,
@@ -48,11 +52,18 @@ export interface MarketSocketDeps {
   network?: NetworkStatus;
   queueMicrotask?: (callback: () => void) => void;
   stats?: DecodeStats;
+  /** Rows per tick asked for until the app changes it (default 20). */
+  rowsPerTick?: number;
   /** Receives the development warnings. */
   logger?: Logger;
   /** Warnings are only logged when true (defaults to Vite's development mode). */
   dev?: boolean;
 }
+
+/** What the app asks for before the user picks anything (tablecn's default). */
+export const DEFAULT_ROWS_PER_TICK = 20;
+/** What a new connection starts with (docs/api/socket.md, "config"). */
+const SERVER_DEFAULTS = { paused: false, rowsPerTick: 100, breadth: 0 } as const;
 
 const OPEN = 1;
 const UNSUPPORTED_VERSION_CLOSE = 4000;
@@ -100,6 +111,14 @@ export class MarketSocket {
   private held = new Set<string>();
   private flushQueued = false;
 
+  private paused: boolean = SERVER_DEFAULTS.paused;
+  private rowsPerTick: number;
+  private breadthSetting: number = SERVER_DEFAULTS.breadth;
+  private latestBreadth: BreadthMessage | null = null;
+  private breadthListeners = new Set<() => void>();
+  private settingsListeners = new Set<() => void>();
+  private configQueued = false;
+
   private requestedTickRate: number | null = null;
   private serverTickRate: number | null = null;
   private tickRateListeners = new Set<() => void>();
@@ -119,8 +138,10 @@ export class MarketSocket {
       stats: decodeStats,
       logger: console,
       dev: import.meta.env?.DEV === true,
+      rowsPerTick: DEFAULT_ROWS_PER_TICK,
       ...deps,
     };
+    this.rowsPerTick = this.deps.rowsPerTick;
   }
 
   // --- state -------------------------------------------------------------
@@ -147,6 +168,32 @@ export class MarketSocket {
     this.tickRateListeners.add(listener);
     return () => {
       this.tickRateListeners.delete(listener);
+    };
+  };
+
+  getPaused = (): boolean => this.paused;
+  getRowsPerTick = (): number => this.rowsPerTick;
+  getBreadthSetting = (): number => this.breadthSetting;
+
+  /** Calls back when pause, rows per tick or breadth (the setting) changes. */
+  subscribeSettings = (listener: () => void): (() => void) => {
+    this.settingsListeners.add(listener);
+    return () => {
+      this.settingsListeners.delete(listener);
+    };
+  };
+
+  /**
+   * The latest valid `breadth` received, or null. After the size changes it can still belong to
+   * the previous size until a new one arrives (the old counts are kept on purpose). Kept across
+   * disconnects.
+   */
+  getBreadth = (): BreadthMessage | null => this.latestBreadth;
+
+  subscribeBreadth = (listener: () => void): (() => void) => {
+    this.breadthListeners.add(listener);
+    return () => {
+      this.breadthListeners.delete(listener);
     };
   };
 
@@ -313,6 +360,12 @@ export class MarketSocket {
         conn.lastSeq = message.seq;
         this.deps.onQuotes(message.quotes, 'quotes');
         break;
+      case 'breadth':
+        // One already on its way when the app changed or turned off its setting.
+        if (message.count !== this.breadthSetting) break;
+        this.latestBreadth = message;
+        this.notifyBreadth();
+        break;
       case 'error':
         if (message.code === 'unsupported_version') this.rejectVersion();
         else
@@ -335,8 +388,13 @@ export class MarketSocket {
     this.setServerTickRate(defaultTickRate);
     this.setState('live');
     this.armWatchdog(conn);
-    if (this.requestedTickRate !== null && this.requestedTickRate !== defaultTickRate) {
-      this.send({ type: 'config', tickRate: this.requestedTickRate });
+    if (
+      (this.requestedTickRate !== null && this.requestedTickRate !== defaultTickRate) ||
+      this.paused !== SERVER_DEFAULTS.paused ||
+      this.rowsPerTick !== SERVER_DEFAULTS.rowsPerTick ||
+      this.breadthSetting !== SERVER_DEFAULTS.breadth
+    ) {
+      this.sendConfig();
     }
     this.reconcile(); // places freed or wanted while disconnected
     this.touched.clear();
@@ -431,6 +489,37 @@ export class MarketSocket {
     if (add.length > 0) this.send({ type: 'subscribe', symbols: add });
   }
 
+  private notifyBreadth(): void {
+    for (const listener of [...this.breadthListeners]) listener();
+  }
+
+  private notifySettings(): void {
+    for (const listener of [...this.settingsListeners]) listener();
+  }
+
+  /** Every `config` carries all four settings, and always the tick rate (it is required). */
+  private sendConfig(): void {
+    const tickRate = this.getTickRate();
+    if (tickRate === null) return;
+    this.send({
+      type: 'config',
+      tickRate,
+      paused: this.paused,
+      rowsPerTick: this.rowsPerTick,
+      breadth: this.breadthSetting,
+    });
+  }
+
+  /** Changes made in the same task are sent as one `config`. */
+  private requestConfig(): void {
+    if (this.configQueued) return;
+    this.configQueued = true;
+    this.deps.queueMicrotask(() => {
+      this.configQueued = false;
+      this.sendConfig();
+    });
+  }
+
   /** Sets the tick rate (integer 1 to 60). Returns false, sending nothing, if invalid. */
   setTickRate(tickRate: number): boolean {
     if (!Number.isInteger(tickRate) || tickRate < MIN_TICK_RATE || tickRate > MAX_TICK_RATE) {
@@ -439,7 +528,47 @@ export class MarketSocket {
     const changed = this.getTickRate() !== tickRate;
     this.requestedTickRate = tickRate;
     if (changed) this.notifyTickRate();
-    this.send({ type: 'config', tickRate });
+    this.requestConfig();
+    return true;
+  }
+
+  /** Pauses or resumes the stream of this connection. */
+  setPaused(paused: boolean): boolean {
+    if (typeof paused !== 'boolean') return false;
+    if (paused === this.paused) return true;
+    this.paused = paused;
+    this.notifySettings();
+    this.requestConfig();
+    return true;
+  }
+
+  /** Rows per tick, an integer percentage from 1 to 100. */
+  setRowsPerTick(rowsPerTick: number): boolean {
+    if (
+      !Number.isInteger(rowsPerTick) ||
+      rowsPerTick < MIN_ROWS_PER_TICK ||
+      rowsPerTick > MAX_ROWS_PER_TICK
+    ) {
+      return false;
+    }
+    if (rowsPerTick === this.rowsPerTick) return true;
+    this.rowsPerTick = rowsPerTick;
+    this.notifySettings();
+    this.requestConfig();
+    return true;
+  }
+
+  /** How many stocks `breadth` counts, 0 to 20,000; 0 turns it off and clears the last one. */
+  setBreadth(breadth: number): boolean {
+    if (!Number.isInteger(breadth) || breadth < 0 || breadth > MAX_BREADTH) return false;
+    if (breadth === this.breadthSetting) return true;
+    this.breadthSetting = breadth;
+    this.notifySettings();
+    if (breadth === 0 && this.latestBreadth) {
+      this.latestBreadth = null;
+      this.notifyBreadth();
+    }
+    this.requestConfig();
     return true;
   }
 }

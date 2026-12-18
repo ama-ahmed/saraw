@@ -50,11 +50,12 @@ omitted, never `undefined`.
 |---|---|---|---|
 | client → server | [`subscribe`](#subscribe) | Start receiving prices for these symbols | [`client/subscribe.json`](examples/socket/client/subscribe.json) |
 | client → server | [`unsubscribe`](#unsubscribe) | Stop receiving prices for these symbols | [`client/unsubscribe.json`](examples/socket/client/unsubscribe.json) |
-| client → server | [`config`](#config) | Set the tick rate of this connection | [`client/config.json`](examples/socket/client/config.json) |
+| client → server | [`config`](#config) | Set the stream settings of this connection: tick rate, and optionally pause, rows per tick and breadth | [`client/config.json`](examples/socket/client/config.json) (tick rate only), [`client/config-stream.json`](examples/socket/client/config-stream.json) (every setting) |
 | server → client | [`hello`](#hello) | First message: version accepted, defaults | [`server/hello.json`](examples/socket/server/hello.json) |
 | server → client | [`snapshot`](#snapshot) | Current quotes, answer to `subscribe` | [`server/snapshot.json`](examples/socket/server/snapshot.json) |
 | server → client | [`quotes`](#quotes) | Batched price changes at the tick rate | [`server/quotes.json`](examples/socket/server/quotes.json) |
 | server → client | [`heartbeat`](#heartbeat) | Sign of life | [`server/heartbeat.json`](examples/socket/server/heartbeat.json) |
+| server → client | [`breadth`](#breadth) | How many of the first stocks are up, down and unchanged, once a second, only when asked for | [`server/breadth.json`](examples/socket/server/breadth.json) |
 | server → client | [`error`](#error) | Something the client sent could not be used | [`server/error.json`](examples/socket/server/error.json) |
 
 ### Quote
@@ -81,8 +82,13 @@ Client → server. Example: [`examples/socket/client/subscribe.json`](examples/s
 | `type` | `"subscribe"` | |
 | `symbols` | string[] | Symbols to add to this connection's subscriptions. 1 to 1,000 items, each matching the symbol format. Duplicates are treated as one |
 
+The server's universe is its 20,000 stocks (see [rest.md](rest.md#which-stocks)): every symbol
+of `GET /api/stocks?count=20000`, whatever list the client fetched and whatever `STOCK_COUNT`
+says. A server from before this addition knows only the symbols of its `GET /api/stocks`.
+
 The server answers with exactly one [`snapshot`](#snapshot) holding the current quote of each
-known symbol in the message, including symbols that were already subscribed. If some symbols
+known symbol in the message, including symbols that were already subscribed. A `subscribe` is
+answered the same way while the connection is [paused](#pause). If some symbols
 are not in the server's universe, the known ones are still subscribed and the snapshot is
 followed by one `error` with code `unknown_symbol` naming the others. If every symbol is
 unknown, the snapshot is empty (`"quotes": []`) and the error follows.
@@ -115,15 +121,89 @@ symbols.
 
 ### config
 
-Client → server. Example: [`examples/socket/client/config.json`](examples/socket/client/config.json).
+Client → server. Examples: [`examples/socket/client/config.json`](examples/socket/client/config.json)
+(tick rate only, as every client sent before the stream settings were added) and
+[`examples/socket/client/config-stream.json`](examples/socket/client/config-stream.json)
+(every setting).
 
 | Field | Type | Meaning and constraints |
 |---|---|---|
 | `type` | `"config"` | |
-| `tickRate` | integer | Most `quotes` messages per second for this connection, 1 to 60. Other connections are not affected |
+| `tickRate` | integer | **Required in every `config`.** Most `quotes` messages per second for this connection, 1 to 60. Other connections are not affected |
+| `paused` | boolean | Optional. `true` pauses the stream of this connection, `false` resumes it. See [pause](#pause). Default `false` |
+| `rowsPerTick` | integer | Optional. 1 to 100: the percentage of this connection's subscribed symbols each `quotes` batch considers. See [rows per tick](#rows-per-tick). Default `100` |
+| `breadth` | integer | Optional. 0 to 20,000: the number of stocks, counted from the start of the universe, that [`breadth`](#breadth) messages count over. `0` turns them off. Default `0` |
 
-No answer. The new rate applies from the next batch. Any other value (0, 61, 2.5, `"30"`) is
-refused with `invalid_message` and the rate stays as it was.
+No answer. Settings apply to this connection only, from the moment the server handles the
+`config`: the tick rate from the next batch, the others as described in their sections.
+
+- **All or nothing.** The server checks every field of a `config` before it applies any. If one
+  is unusable, the whole message is refused with `invalid_message` and **no** setting changes,
+  not even the usable ones: `{"type":"config","tickRate":60,"paused":"yes"}` leaves the tick
+  rate as it was.
+- **Unusable values:** `tickRate` missing, or not an integer from 1 to 60 (0, 61, 2.5, `"30"`);
+  `paused` not `true` or `false` (`"yes"`, `1`, `null`); `rowsPerTick` not an integer from 1 to
+  100 (0, 101, 2.5, `"20"`, `null`); `breadth` not an integer from 0 to 20,000 (-1, 20001, 1.5,
+  `"1000"`, `null`). A field set to `null` is unusable, not absent.
+- **Missing optional fields leave their setting as it is.** `{"type":"config","tickRate":30}`
+  on a paused connection with rows per tick 5 keeps it paused, at rows per tick 5, now at tick
+  rate 30.
+- **Why `tickRate` stays required:** a server from before the stream settings requires it and
+  ignores the other fields, so a `config` with all four is accepted by old and new servers
+  alike. An old server then does not pause, sends every changed symbol and never sends
+  `breadth`. `{"type":"config","paused":true}` is refused with `invalid_message`, and the
+  connection is not paused.
+
+**Defaults.** A new connection starts with the tick rate from [`hello`](#hello), not paused,
+`rowsPerTick` 100 and `breadth` 0. With these, the server behaves exactly as before the stream
+settings existed, so a client that never sends them sees no difference. Unlike the tick rate,
+these three defaults are not in `hello`: they are fixed in version 1.
+
+**The web app** sends one `config` with all four fields whenever a setting changes (several
+changes in the same task are sent as one message), and after every reconnect (see
+[after a disconnect](#after-a-disconnect)).
+
+### Pause
+
+While a connection is paused (from the moment the server handles a `config` with `paused`
+`true` until it handles one with `paused` `false`), the server:
+
+- sends no [`quotes`](#quotes) and no [`breadth`](#breadth) message to it. A batch that falls due
+  while paused is not sent and uses no `seq`;
+- still answers each `subscribe` with its [`snapshot`](#snapshot) (and `unknown_symbol` or
+  `too_many_symbols` errors as usual), handles `unsubscribe` and `config`, and sends
+  [`heartbeat`](#heartbeat) and [`error`](#error) messages as usual;
+- keeps track of what changed: after the resume, the next batches carry the latest value of
+  the changed symbols, as after any wait between batches (subject to
+  [rows per tick](#rows-per-tick)).
+
+`seq` counts the `quotes` messages really sent, so it continues without a gap: if the last
+`quotes` message before the pause had `seq` 41, the first after the resume has `seq` 42.
+
+Messages the server sent before it handled the `config` may still arrive after the client sent
+it: a client that pauses can receive a `quotes` or `breadth` already on the way.
+
+Heartbeats keep the connection alive while paused (see [liveness](#liveness)). Pausing is per
+connection; it is not kept across a reconnect by the server (the client sends it again).
+
+### Rows per tick
+
+With `rowsPerTick` *P* and *S* subscribed symbols, each `quotes` batch **considers**
+*K* = ⌈*P* × *S* / 100⌉ of the subscribed symbols (rounded up, so at least 1 when *S* > 0),
+chosen at random, without repetition within a batch and independently for each batch. The batch
+sends those of the *K* whose price changed since the server last sent them to this connection.
+The other subscribed symbols keep their change for a later batch that considers them.
+
+- At *P* = 100, *K* = *S*: every changed symbol is sent, as before the setting existed.
+- 5 % of 20 symbols considers 1 symbol per batch; 50 % of 40 considers 20. A batch never holds
+  more than *K* quotes.
+- 5 % of 1 symbol considers that symbol in every batch.
+- Which symbols a batch considers is the server's choice; clients must not rely on it. On
+  average a given symbol is considered once every 100 / *P* batches (every 20 batches at 5 %).
+- A batch with no changed symbol among the *K* is not sent and uses no `seq`.
+
+Rows per tick never adds a symbol whose price did not change: every quote in a `quotes`
+message is still a change.
 
 ### hello
 
@@ -138,7 +218,9 @@ Server → client, first message on every accepted connection. Example:
 | `heartbeatMs` | integer | Interval between `heartbeat` messages in milliseconds (5,000), greater than 0 |
 
 The client reads `tickRate` and `heartbeatMs` from `hello` instead of hard-coding them, so the
-server can change them without breaking an older web app.
+server can change them without breaking an older web app. `hello` carries no other setting: the
+connection also starts not paused, with `rowsPerTick` 100 and `breadth` 0 (see
+[config](#config)).
 
 ### snapshot
 
@@ -159,9 +241,10 @@ Server → client, at most `tickRate` times per second. Example:
 |---|---|---|
 | `type` | `"quotes"` | |
 | `seq` | integer | `1` for the first `quotes` message on a connection, then exactly one more for each following `quotes` message on that connection |
-| `quotes` | [Quote](#quote)[] | Subscribed symbols whose price changed since the server last sent them (in a `snapshot` or `quotes`), each symbol once, with its latest value only. Never empty: when nothing changed, no message is sent |
+| `quotes` | [Quote](#quote)[] | Subscribed symbols whose price changed since the server last sent them (in a `snapshot` or `quotes`), each symbol once, with its latest value only: all of them at the default [rows per tick](#rows-per-tick) (100), otherwise those among the symbols this batch considers. Never empty: when nothing changed, no message is sent |
 
-Intermediate prices between two batches are not sent. There is no replay: `seq` lets the
+No `quotes` message is sent while the connection is [paused](#pause). Intermediate prices
+between two batches are not sent. There is no replay: `seq` lets the
 client notice a message it could not use (a gap), not recover it; the next change of each
 symbol brings it up to date.
 
@@ -174,6 +257,51 @@ subscriptions. Example: [`examples/socket/server/heartbeat.json`](examples/socke
 |---|---|---|
 | `type` | `"heartbeat"` | |
 | `ts` | integer | The server's current time, epoch milliseconds |
+
+Heartbeats are sent whether or not the connection is [paused](#pause).
+
+### breadth
+
+Server → client, only to a connection whose `breadth` setting is above 0 (see
+[config](#config)). Example:
+[`examples/socket/server/breadth.json`](examples/socket/server/breadth.json).
+
+Market breadth: how many of the first `count` stocks of the universe (the stocks of
+`GET /api/stocks?count=<count>`, see [rest.md](rest.md#which-stocks)) are up, down and
+unchanged since their reference price, counted at one moment.
+
+| Field | Type | Meaning and constraints |
+|---|---|---|
+| `type` | `"breadth"` | |
+| `count` | integer | The number of stocks counted: the connection's `breadth` setting when the counts were taken, 1 to 20,000 |
+| `advancing` | integer | How many of them have a `change` above 0: the `change` a [quote](#quote) of that stock would carry at that moment. 0 or more |
+| `declining` | integer | How many have a `change` below 0. 0 or more |
+| `unchanged` | integer | How many have a `change` of exactly 0. 0 or more |
+| `ts` | integer | Epoch milliseconds when the counts were taken, read from the server's clock |
+
+`advancing` + `declining` + `unchanged` = `count`. The counts cover the stocks, not the
+connection's subscriptions: they do not depend on what the connection subscribed to.
+
+When it is sent:
+
+- **On.** After the server handles a `config` that sets `breadth` to a value from 1 to 20,000
+  different from the connection's current one (turning it on, or changing the count), the first
+  `breadth` with the new `count` is sent within 1 second, then one every 1,000 ms. A `config`
+  that leaves `breadth` as it is (the same value, or the field missing) does not restart this.
+- **Off.** After the server handles a `config` with `breadth` 0, no more `breadth` messages are
+  sent.
+- **Paused.** None is sent while the connection is [paused](#pause). After the resume, the next
+  one is sent within 1 second, then one every 1,000 ms.
+- **Slow client.** A `breadth` that falls due while the connection is over the
+  [slow-client threshold](#slow-clients) is skipped; the next one carries the counts of its own
+  moment.
+- Every `breadth` sent after the server handled a `config` carries that `config`'s value in
+  `count` (or a later one's). One sent before may still be on the way: a client that changed or
+  turned off its `breadth` can receive one more with the old `count`, and ignores a `breadth`
+  whose `count` is not the value it last asked for.
+
+A server from before this addition never sends `breadth`; a client shows that it has no counts
+(the web app shows `—`).
 
 ### error
 
@@ -196,7 +324,7 @@ are ignored, never an error.
 |---|---|---|
 | `unsupported_version` | The `v` query parameter is missing, empty or not exactly a supported version (`01` is refused) | Closed by the server with close code 4000 right after this message |
 | `invalid_json` | A text frame that is not valid JSON | Stays open |
-| `invalid_message` | Valid JSON that is not a usable message: not an object; `type` missing or not a string; a known `type` with a missing field or a field of the wrong type; `symbols` empty, longer than 1,000 or with an item not matching the symbol format; `tickRate` not an integer from 1 to 60. Also a binary frame | Stays open |
+| `invalid_message` | Valid JSON that is not a usable message: not an object; `type` missing or not a string; a known `type` with a missing field or a field of the wrong type; `symbols` empty, longer than 1,000 or with an item not matching the symbol format; in a `config`, `tickRate` missing or not an integer from 1 to 60, `paused` present but not a boolean, `rowsPerTick` present but not an integer from 1 to 100, or `breadth` present but not an integer from 0 to 20,000 (the whole `config` is then refused, see [config](#config)). Also a binary frame | Stays open |
 | `unknown_type` | An object whose `type` is a string other than `subscribe`, `unsubscribe` or `config` | Stays open |
 | `unknown_symbol` | A `subscribe` names symbols that are not in the server's universe. Sent after that subscribe's `snapshot`, with the unknown symbols in `symbols` | Stays open |
 | `too_many_symbols` | A `subscribe` would take the connection above 1,000 subscribed symbols | Stays open |
@@ -211,8 +339,13 @@ near this limit: 1,000 symbols of at most 10 characters take about 13 KB.
 |---|---|
 | Socket path and version parameter | `/ws?v=1` |
 | Default tick rate (`hello.tickRate`) | 10 per second |
-| Tick rate range (`config.tickRate`) | integer, 1 to 60 |
+| Tick rate range (`config.tickRate`) | integer, 1 to 60, required in every `config` |
+| Paused (`config.paused`) | boolean; a new connection starts not paused |
+| Rows per tick (`config.rowsPerTick`) | integer percentage, 1 to 100; default 100. A batch considers ⌈`rowsPerTick` × subscribed / 100⌉ symbols |
+| Breadth size (`config.breadth`) | integer, 0 to 20,000; default 0 (no `breadth` messages) |
+| `breadth` messages | the first within 1 s of the `config` that set the size (or of a resume), then every 1,000 ms; none while paused or at 0 |
 | Heartbeat interval (`hello.heartbeatMs`) | 5,000 ms |
+| Universe (symbols a `subscribe` can name) | 20,000 stocks: every symbol of `GET /api/stocks?count=20000` |
 | Symbols per `subscribe` or `unsubscribe` | 1 to 1,000 |
 | Subscribed symbols per connection | at most 1,000 |
 | Symbol format | `^[A-Z][A-Z0-9.]{0,9}$`: an upper-case letter, then up to 9 upper-case letters, digits or dots (`AAPL`, `BRK.B`) |
@@ -236,16 +369,22 @@ On one connection:
    after the snapshot's value.
 4. An `unknown_symbol` error comes right after the `snapshot` of the same `subscribe`.
 5. `seq` starts at 1 and goes up by exactly 1 with each `quotes` message. `hello`,
-   `snapshot`, `heartbeat` and `error` have no `seq`. A new connection starts again at 1.
+   `snapshot`, `heartbeat`, `breadth` and `error` have no `seq`. A new connection starts again
+   at 1. A pause does not reset it.
+6. A `config` takes effect when the server handles it, in order with the other client
+   messages. Everything the server sends after that follows the new settings; messages sent
+   before it may still be on the way to the client.
 
 ## Slow clients
 
 Before each batch the server checks how much data is still waiting to be sent on the
 connection. Above the slow-client threshold it skips that batch instead of queueing it; a
 skipped batch uses no `seq`. Because the next batch carries the latest value of every
-subscribed symbol that changed since it was last sent, a slow client loses only intermediate
-prices, never the current one, and the server's memory for it does not grow. Only `quotes`
-batches are skipped: `snapshot`, `heartbeat` and `error` are always sent.
+subscribed symbol that changed since it was last sent (at a [rows per tick](#rows-per-tick)
+below 100, of those that batch considers; the others keep their change for a later batch), a
+slow client loses only intermediate prices, never the current one, and the server's memory
+for it does not grow. Only `quotes` batches and [`breadth`](#breadth) messages are skipped:
+`snapshot`, `heartbeat` and `error` are always sent.
 
 ## Liveness
 
@@ -260,11 +399,14 @@ batches are skipped: `snapshot`, `heartbeat` and `error` are always sent.
 
 ## After a disconnect
 
-Subscriptions, the tick rate and `seq` live in the server's memory for one connection only.
-A new connection starts with no subscriptions, the default tick rate and `seq` 1. After every
-reconnect, once `hello` has arrived, the client:
+Subscriptions, the stream settings (tick rate, pause, rows per tick, breadth), their timers and
+`seq` live in the server's memory for one connection only. A new connection starts with no
+subscriptions, the [defaults](#config) (the tick rate from `hello`, not paused, `rowsPerTick`
+100, `breadth` 0) and `seq` 1. After every reconnect, once `hello` has arrived, the client:
 
-1. sends `config` with its tick rate, if it is not the default from `hello`;
+1. sends one `config`, if any of its settings differs from those defaults: with its tick rate
+   (always, since `tickRate` is required) and its other settings. The web app sends all four.
+   Settings changed while disconnected are sent here, not before `hello`;
 2. sends one `subscribe` with all the symbols it keeps subscribed, if there are any. That is
    never more than 1,000 (see [the web app and the limit](#subscribe)), so one message is
    enough. Symbols released while disconnected are not included; waiting symbols take the

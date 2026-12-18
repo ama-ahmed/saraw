@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  BreadthMessage,
   ErrorMessage,
   HeartbeatMessage,
   HelloMessage,
@@ -88,6 +89,10 @@ export function decode(
     case 'error': {
       const r = ErrorMessage.safeParse(json);
       return r.success ? r.data : drop('invalid error', json);
+    }
+    case 'breadth': {
+      const r = BreadthMessage.safeParse(json);
+      return r.success ? r.data : drop('invalid breadth', json);
     }
     case 'snapshot': {
       const r = SnapshotEnvelope.safeParse(json);

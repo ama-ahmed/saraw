@@ -5,8 +5,10 @@ is the first screen and sets the rules; the stock page (feature 3, [below](#stoc
 and the watchlist (feature 4, [below](#watchlist-feature-4)) follow them.
 
 - Mockup: [design/mockup.html](design/mockup.html) (open in a browser; `?state=` picks a state:
-  `live`, `loading`, `empty`, `error`, `reconnecting`, `offline`, `outdated`; `?stats=0` hides
-  the stats panel). Phone views side by side: [design/phone-board.html](design/phone-board.html).
+  `live`, `loading`, `empty`, `error`, `reconnecting`, `offline`, `outdated`). Phone views side
+  by side: [design/phone-board.html](design/phone-board.html). Both predate the live controls
+  (feature 6); where they differ from the [toolbar](#the-toolbar-live-controls) below, this
+  document wins.
 - Screenshots: [design/screens/](design/screens/).
 
 ## Who it is for, and the job
@@ -15,8 +17,9 @@ People who invest from their phone and sometimes from a laptop: they want to see
 stocks are doing at a glance and find one quickly. The screen's job is **scan, then find**:
 a calm list where the numbers are easy to read and the live movement is visible without being
 noisy. A second audience is the reviewer of this take-home, who wants to push the list hard
-(5,000 rows, 60 updates a second) and see that it holds up: the tick-rate control and the stats
-panel are for them.
+(up to 20,000 rows, 60 updates a second) and see that it holds up: the live controls (stock
+count, pause, rows per tick, updates per second), the stats readout and the breadth pills are
+for them.
 
 ## Tone
 
@@ -50,16 +53,16 @@ said directly. In this app:
 |---|---|---|---|
 | `paper` | `#F5F7F8` | Page background | |
 | `surface` | `#FFFFFF` | The list, inputs, chips | |
-| `ink` | `#132330` | Text, prices, the stats panel background | 16.0:1 on surface |
+| `ink` | `#132330` | Text, prices, the stats readout values | 16.0:1 on surface |
 | `ink-muted` | `#566573` | Company names, sector, labels, placeholders | 6.0:1 on surface, 5.5:1 on paper |
 | `line` | `#E2E7EA` | Row dividers, card and chip borders | |
 | `line-strong` | `#CDD5DA` | Input and button borders | |
 | `line-outline` | `#7D8A96` | The dashed outline of the empty states (no match, empty watchlist) | 3.5:1 on surface, 3.3:1 on paper |
 | `accent` | `#2251B8` | Primary buttons, focus ring, selected sort | 7.2:1 on surface |
 | `gain` | `#0B7A4B` | Up: text, icon, live dot | 5.4:1 on surface |
-| `gain-tint` | `#E3F6EC` | Up flash background | gain text on it 4.8:1 |
+| `gain-tint` | `#E3F6EC` | Up flash background, advancing pill | gain text on it 4.8:1 |
 | `loss` | `#C23A2E` | Down: text, icon | 5.3:1 on surface |
-| `loss-tint` | `#FDECEA` | Down flash background | loss text on it 4.7:1 |
+| `loss-tint` | `#FDECEA` | Down flash background, declining pill | loss text on it 4.7:1 |
 | `warn` / `warn-tint` | `#7A4F00` / `#FFF4DB` | Reconnecting banner | 6.5:1 |
 | `skeleton` | `#E9EDF0` | Loading placeholders | |
 
@@ -101,10 +104,12 @@ this screen than a distinctive face. The character comes from weight and size in
 | Price | 15/20 | 650 | Tabular figures |
 | Change, change % | 15/20 (phone 13/18) | 600 | Tabular figures |
 | Company name, sector, labels | 13/18 to 14/20 | 400 | `ink-muted` |
-| Chips, stats panel | 13/20 | 600 | Stats values in tabular figures |
+| Chips, breadth pills | 13/20 | 600 | Counts in tabular figures |
+| Stats readout | 13/20 | labels 400 `ink-muted`, values 600 `ink` | Values in tabular figures |
 
 **Every number uses `font-variant-numeric: tabular-nums`** (Tailwind `tabular-nums`): prices,
-changes, counts, the tick-rate buttons and the stats panel, so digits never jump as they change.
+changes, counts, the updates-per-second and rows-per-tick buttons, the Stocks select, the stats
+readout and the breadth pills, so digits never jump as they change.
 
 ## Numbers
 
@@ -149,7 +154,9 @@ not an inner box, so the phone's address bar can collapse.
 Markets                                         (i) Simulated prices   (●) Live
 151 stocks
 
-[ Search by name or symbol        ]       Updates per second [1|10|30|60] [Stats]
+[ Search by name or symbol ]  Stocks [151 v]  [Pause]  Rows per tick [5%|20%|50%]
+                                               Updates per second [1|10|30|60]
+(▲ 812 advancing) (▼ 640 declining)                 fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 60
 
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Symbol ▲                   Sector               Price     Change   Change %  │  sticky
@@ -176,8 +183,13 @@ Markets
 151 stocks
 (i) Simulated prices                    (●) Live
 [ Search by name or symbol                     ]
-[ Symbol, A to Z  v ]                    [Stats]
+[ Symbol, A to Z  v ]         Stocks [ 151  v ]
+[Pause]
+Rows per tick                    [5%|20%|50%]
 Updates per second               [1|10|30|60]
+  fps       p95        cells/s     msg/s
+  120       8.4 ms     2,340       60
+(▲ 812 advancing)  (▼ 640 declining)
 ┌──────────────────────────────────────────────┐
 │ (A)  AAPL                          $231.04   │  68 px
 │      Apple Inc.                  ▲ +0.54%    │
@@ -216,10 +228,62 @@ Updates per second               [1|10|30|60]
   Default: symbol A to Z. Company names are found with search rather than sorted.
 - **Updates per second.** A segmented control (a toggle group with one pressed button) with 1, 10, 30 and 60. The selected
   option is the rate this connection asked for; it starts at the server's default (10).
-- **Stats.** A toggle button that shows a small dark panel fixed to the bottom right (a full-width
-  strip on phone) with frames per second, socket messages per second and rows updated per
-  second. Off by default, because it covers part of the list; the choice is kept for the browser
-  session.
+- **Stocks, Pause, Rows per tick, the stats readout and the breadth pills:** see
+  [the toolbar](#the-toolbar-live-controls).
+
+### The toolbar (live controls)
+
+Added by feature 6 (OpenSpec change `live-controls`, design decision 9), modelled on tablecn's
+rapid data-grid demo: everything a tester needs to load the list and see what it costs, always
+on screen. Existing shadcn components only.
+
+**Desktop (640 px and wider): three lines** under the title (diagram [above](#desktop-640-px-and-wider-a-table)).
+
+- Row 1, left to right: search, Stocks, Pause, Rows per tick, 16 px apart. Search takes the
+  width left over, at least 220 px and at most 384 px. Each label sits 12 px before its control.
+- Updates per second sits on its own line under row 1, right-aligned. The page column is at most
+  1,056 px wide (1,120 px less its padding) and all five controls need about 1,090 px, so they
+  never fit on one line (decided at the run report, 2026-12-18). On narrower windows row 1 wraps
+  further, never scrolling sideways.
+- Then the breadth pills on the left and the stats readout on the right, 8 px below.
+- Controls are 32 px high (search 36 px), as the updates-per-second control is today.
+
+**Phone (below 640 px): one column** (diagram [above](#phone-below-640-px-cards)), 12 px between
+lines:
+
+1. Search, full width.
+2. Sort select on the left; "Stocks" and its select on the right.
+3. Pause, on its own line.
+4. "Rows per tick" and its options. Pause and Rows per tick need about 355 px together, more than
+   the 343 px a 375 px screen leaves, so they take a line each (decided at the run report).
+5. "Updates per second" and its options, as today.
+6. The readout as a grid of 4 equal columns: label (13/18, `ink-muted`) above value (13/20, 600).
+7. The breadth pills, side by side.
+
+Every control is 40 px high on a phone; each option of a toggle group at least 40 px wide.
+
+| Part | Component | Look and behaviour |
+|---|---|---|
+| **Stocks** | `NativeSelect`, with a visible `<label>` "Stocks" | Options `151`, `1,000`, `5,000`, `20,000` (values 151, 1000, 5000, 20000); default 151. Picking one replaces `?stocks=` in the address (removed for 151) and loads that list; search, sort and scroll stay. The select shows the picked value at once, also while that list loads or if it fails |
+| **Pause / Resume** | `Button`, outline | "Pause" with a pause icon while live; "Resume" with a play icon while paused, then filled `accent` with white text so the way back is easy to find. Fixed width (the wider of the two labels) so the row does not shift. Icons are decorative; the label says the state, so no `aria-pressed`. Leaving Markets resumes |
+| **Rows per tick** | `ToggleGroup`, like Updates per second, named by its visible label "Rows per tick" | Options `5%`, `20%`, `50%`; default `20%`. Arrow keys move between options, Enter or Space selects. The choice is kept for the tab, across screens and reconnects |
+| **Updates per second** | `ToggleGroup` | Unchanged: 1, 10, 30, 60 |
+| **Stats readout** | Plain text in a `<dl>` (terms and values) | Four values, each over the last second and refreshed once a second; `—` until the first second has passed. Not focusable, no live region |
+| **Breadth pills** | Two `Badge`s, fully round | Advancing: `gain` text on `gain-tint`, up triangle, `812 advancing`. Declining: `loss` text on `loss-tint`, down triangle, `640 declining`. The triangle is decorative; the word says the direction, so colour is never the only signal. Counts with a thousands separator. `— advancing` and `— declining` in `ink-muted` on `muted` before the first count and when the server sends none. Paused or disconnected: the last counts stay. Not focusable, no live region |
+
+**Readout values** (one small component with its own `requestAnimationFrame` loop; it re-renders
+only itself, never the list):
+
+| Label | Value | Format |
+|---|---|---|
+| `fps` | Animation frames in the last second | Whole number: `120` |
+| `p95` | 95th percentile of the intervals between consecutive animation frames in the last second (what tablecn shows; not the perf test's "frame work") | One decimal and `ms`: `8.4 ms` |
+| `cells/s` | Rows updated in the last second × 3 (the live cells of a row: price, change, change %). 0 while paused | Thousands separator: `2,340` |
+| `msg/s` | Socket messages received in the last second, of any type | Whole number: `60` |
+
+The breadth pills count the stocks of the chosen list (`breadth` = the list size), not only the
+rows on screen: Markets asks the server for them when it opens and when the size changes, and
+turns them off when you leave.
 
 ## States
 
@@ -227,6 +291,8 @@ Updates per second               [1|10|30|60]
 |---|---|---|
 | Loading the list | "Loading stocks" under the title, 8 skeleton rows (or cards) in the list's shape, `aria-busy` on the list. Skeletons pulse gently, not at all for reduced motion | `desktop-loading.png`, phone board |
 | Live | Prices, the green Live chip, flashes on change | `desktop-live.png`, phone board |
+| Paused | The button reads "Resume" (filled `accent`); prices and pills hold still, no flashes; `cells/s` reads 0. The connection chip still says Live: the connection is up, only the stream is paused. Rows scrolled into view still get their price | |
+| Loading another stock count | The first time a size is picked in the page session: the loading state below the toolbar, the toolbar stays usable and the Stocks select already shows the new size. A size loaded before shows at once from memory | |
 | No price yet for a row | Em dash in Price, Change and Change %, until the snapshot arrives | |
 | No search results | "No stocks match "zzz"", "Try a symbol like AAPL or part of a company name.", button "Clear search" | `desktop-empty.png`, phone board |
 | List failed to load | "Couldn't load the stock list", "The server didn't answer. Check that it's running, then try again.", primary button "Try again". The rest of the page keeps working | `desktop-error.png` |
@@ -254,12 +320,18 @@ from the connection chip, never from the list.
   `aria-rowindex`. On phone the cards are a list (`<ul>`/`<li>`) with each item's text readable
   in order: symbol, company, price, change.
 - Prices are not live regions: announcing 60 updates a second would make the page unusable with
-  a screen reader. The connection chip is the only visible live region (polite); the watchlist
+  a screen reader. Neither are the stats readout and the breadth pills, which change every
+  second. The connection chip is the only visible live region (polite); the watchlist
   adds one visually hidden region that speaks only after the user presses a star (see below).
-- Keyboard: Tab reaches search, sort, the updates control (arrow keys move inside it), the stats
-  toggle and the retry buttons. Focus is always visible: a 2 px `accent` outline with 2 px
-  offset.
-- Touch targets at least 40 px high on phone.
+- Keyboard: Tab reaches search, the sort select (phone), Stocks, Pause, Rows per tick and
+  Updates per second (arrow keys move inside both toggle groups), the sort headers (desktop)
+  and the retry buttons, in that order. The readout and the pills are not focusable. Focus is
+  always visible: a 2 px `accent` outline with 2 px offset.
+- Every control has an accessible name: "Search stocks", "Sort stocks", "Stocks", "Pause" or
+  "Resume", "Rows per tick" and "Updates per second" (the groups), and each option its text.
+- Touch targets at least 40 px high on phone: search, sort select, Stocks, Pause, every option
+  of Rows per tick and Updates per second, the "Simulated prices" chip, both view options and
+  every star.
 - Zero serious or critical axe violations at 1280 x 800 and 375 x 812, in the live, loading,
   empty and error states.
 
@@ -282,7 +354,8 @@ up without overrides:
 
 Extra variables for this app: `--gain`, `--gain-tint`, `--loss`, `--loss-tint`, `--warn`,
 `--warn-tint`, and one tint/letter pair per sector. shadcn components used on this screen:
-`Input`, `Button`, `ToggleGroup` (updates per second), `NativeSelect` (phone sort: the OS picker), `Badge` (chips),
+`Input`, `Button` (Pause / Resume), `ToggleGroup` (updates per second, rows per tick),
+`NativeSelect` (phone sort and Stocks: the OS picker), `Badge` (chips, breadth pills),
 `Skeleton`, `Alert` (banners), `Tooltip` (simulated prices), `Table`.
 
 ## Stock page (feature 3)
@@ -407,7 +480,9 @@ Markets                                         (i) Simulated prices   (●) Liv
 3 stocks in your watchlist
 
 [ All | Watchlist  3 ]
-[ Search by name or symbol        ]       Updates per second [1|10|30|60] [Stats]
+[ Search by name or symbol ]  Stocks [151 v]  [Pause]  Rows per tick [5%|20%|50%]
+                                               Updates per second [1|10|30|60]
+(▲ 812 advancing) (▼ 640 declining)                 fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 60
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Symbol ▲                Sector             Price    Change  Change %         │
 ├──────────────────────────────────────────────────────────────────────────────┤
@@ -424,8 +499,13 @@ Markets
 (i) Simulated prices                    (●) Live
 [      All      |     Watchlist  3     ]       full width
 [ Search by name or symbol                     ]
-[ Symbol, A to Z  v ]                    [Stats]
+[ Symbol, A to Z  v ]         Stocks [ 151  v ]
+[Pause]
+Rows per tick                    [5%|20%|50%]
 Updates per second               [1|10|30|60]
+  fps       p95        cells/s     msg/s
+  120       8.4 ms     2,340       60
+(▲ 812 advancing)  (▼ 640 declining)
 ┌──────────────────────────────────────────────┐
 │ (A)  AAPL                     $231.04    ★   │  68 px
 │      Apple Inc.             ▲ +0.54%         │
@@ -467,8 +547,9 @@ Updates per second               [1|10|30|60]
 | Storage not available | Under the switch, in the Watchlist view only, one muted line (13/18, `ink-muted`): "Your watchlist can't be saved in this browser. It lasts until you reload or close the page." No banner |
 | Loading, list failed, connection banners | As on All |
 
-A starred stock that the server's list no longer has (for example after a change of
-`STOCK_COUNT`) is not shown or counted, and stays saved for when the list has it again.
+A starred stock that the list does not hold (for example a generated stock while Stocks shows
+151, or after a change of `STOCK_COUNT`) is not shown or counted, and stays saved for when the
+list has it again.
 
 ### Removing from the Watchlist view
 
@@ -482,9 +563,9 @@ of the stocks left.
 - After each press of a star, a visually hidden polite live region says "AAPL added to your
   watchlist." or "AAPL removed from your watchlist.". Changes from another tab are not
   announced.
-- Tab order on Markets: the selected view option, the search box, the updates per second
-  control, "Stats", the sort headers, then per row the row's link and its star. The arrow keys
-  move between "All" and "Watchlist".
+- Tab order on Markets: the selected view option, the search box, the sort select (phone),
+  Stocks, Pause, Rows per tick, Updates per second, the sort headers (desktop), then per row the
+  row's link and its star. The arrow keys move between "All" and "Watchlist".
 - Touch targets on phone: both view options and every star at least 40 px high.
 - Zero serious or critical axe violations at 1280 x 800 and 375 x 812 in the Watchlist view
   with stocks, the empty watchlist and the stock page with its star.

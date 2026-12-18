@@ -12,15 +12,15 @@ import {
   selectStocks,
 } from '@/list/order.ts';
 import { StockList } from '@/list/StockList.tsx';
+import { useMarket } from '@/market/market.tsx';
 import { getCurrentKey, savedEntry, setViewProvider } from '@/routing/entries.ts';
 import { pageTitle } from '@/routing/titles.ts';
+import { DEFAULT_STOCK_COUNT, readStocks, type StockCount } from '@/stocks/stockCount.ts';
 import { useStocks } from '@/stocks/useStocks.ts';
 import { StorageNote } from '@/watchlist/StorageNote.tsx';
 import { RemovalRequestContext, useWatchlistSymbols } from '@/watchlist/watchlist.tsx';
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { Header } from './Header.tsx';
-import { StatsPanel } from './StatsPanel.tsx';
-import { readStatsOn, writeStatsOn } from './statsStorage.ts';
 import { Toolbar } from './Toolbar.tsx';
 import { type MarketsViewName, readView, ViewSwitch } from './ViewSwitch.tsx';
 
@@ -77,7 +77,9 @@ export function Markets() {
   const stocks = useStocks();
   const addressSearch = useSearch();
   const [, navigate] = useLocation();
-  const { view, dirty } = readView(addressSearch);
+  const { view, dirty: viewDirty } = readView(addressSearch);
+  const { count: stockCount, dirty: countDirty } = readStocks(addressSearch);
+  const dirty = viewDirty || countDirty;
   const inWatchlist = view === 'watchlist';
   const [restored] = useState(readSavedView);
   const [search, setSearch] = useState(restored.view.search ?? '');
@@ -90,7 +92,6 @@ export function Markets() {
     setViewProvider(() => viewRef.current);
     return () => setViewProvider(null);
   }, []);
-  const [statsOn, setStatsOn] = useState(readStatsOn);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const index = useMemo(() => (stocks.data ? buildIndex(stocks.data) : null), [stocks.data]);
@@ -144,19 +145,43 @@ export function Markets() {
     return stop;
   }, [hasRows]);
 
-  // An unusable `view` is removed from the address (replacing the entry).
+  // The list is as long as the stock count says; the server counts breadth over the same stocks.
+  // A stock's page needs no breadth and must never be frozen, so leaving Markets turns it off
+  // and resumes.
+  const { setBreadth, setPaused } = useMarket();
+  useEffect(() => {
+    setBreadth(stockCount);
+  }, [stockCount, setBreadth]);
+  useEffect(
+    () => () => {
+      setBreadth(0);
+      setPaused(false);
+    },
+    [setBreadth, setPaused],
+  );
+
+  // An unusable `view` or `stocks` is removed from the address (replacing the entry).
   useEffect(() => {
     if (!dirty) return;
     const params = new URLSearchParams(addressSearch);
-    params.delete('view');
+    if (viewDirty) params.delete('view');
+    if (countDirty) params.delete('stocks');
     const rest = params.toString();
     navigate(rest ? `/?${rest}` : '/', { replace: true });
-  }, [dirty, addressSearch, navigate]);
+  }, [dirty, viewDirty, countDirty, addressSearch, navigate]);
 
   const setView = (next: MarketsViewName) => {
     const params = new URLSearchParams(addressSearch);
     if (next === 'watchlist') params.set('view', 'watchlist');
     else params.delete('view');
+    const rest = params.toString();
+    navigate(rest ? `/?${rest}` : '/', { replace: true });
+  };
+
+  const setStockCount = (next: StockCount) => {
+    const params = new URLSearchParams(addressSearch);
+    if (next === DEFAULT_STOCK_COUNT) params.delete('stocks');
+    else params.set('stocks', String(next));
     const rest = params.toString();
     navigate(rest ? `/?${rest}` : '/', { replace: true });
   };
@@ -232,11 +257,8 @@ export function Markets() {
           searchRef={searchRef}
           sort={sort}
           onSortChange={setSort}
-          statsOn={statsOn}
-          onStatsChange={(on) => {
-            setStatsOn(on);
-            writeStatsOn(on);
-          }}
+          stockCount={stockCount}
+          onStockCountChange={setStockCount}
         />
         <div aria-busy={loading}>
           <RemovalRequestContext.Provider value={inWatchlist ? removal : null}>
@@ -244,7 +266,6 @@ export function Markets() {
           </RemovalRequestContext.Provider>
         </div>
       </main>
-      {statsOn ? <StatsPanel /> : null}
     </>
   );
 }

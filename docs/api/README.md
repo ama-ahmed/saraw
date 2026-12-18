@@ -31,7 +31,7 @@ There is no shared code, so the compiler cannot catch a mismatch. Three checks d
    responses) must have the same fields and types as the example for it.
    - **Web app:** its tests feed every server example (`examples/socket/server/`) through its
      own decoder, and check every REST response example for the endpoints it calls with its
-     own schemas: today `get-api-stocks.json` for `GET /api/stocks` and
+     own schemas: today `get-api-stocks.json` for `GET /api/stocks` (with or without `count`) and
      `get-api-stocks-symbol-history.json` for `GET /api/stocks/{symbol}/history`. It does not
      call `GET /health`, so it does not check `get-health.json`. It does not read REST error
      bodies: it goes by the HTTP status alone (a `404` from the history means the stock does
@@ -82,7 +82,7 @@ examples), the user approves, then each app updates its own types and tests.
 |---|---|---|---|
 | Server | `PORT` | Port for REST and the socket. A whole number from 0 to 65535 written as plain digits; 0 picks a free port. Any other value (`abc`, `-1`, `65536`, `80.5`, empty) stops the server at start | `8080` |
 | Server | `HOST` | Address to listen on. Any non-empty address, for example `0.0.0.0` in a container. Empty or only spaces stops the server at start | `127.0.0.1` |
-| Server | `STOCK_COUNT` | Number of stocks in the universe, integer from 1 to 5,000, read at start. Up to the default size it keeps the first real stocks; above it, adds generated stocks that are the same on every start. Any other value stops the server at start | unset: the default universe of 151 real stocks |
+| Server | `STOCK_COUNT` | Size of the default stock list: the answer to `GET /api/stocks` without `count` holds the first `STOCK_COUNT` stocks of the universe (see [rest.md](rest.md#which-stocks)). Integer from 1 to 20,000 written as plain digits, read at start. Up to 151 it keeps the first real stocks; above that, it adds generated stocks that are the same on every start. The universe itself always holds 20,000 stocks, whatever this setting says, and the price socket accepts all of them. Any other value stops the server at start, with a message naming the range 1 to 20,000 | unset: 151, the real stocks |
 | Server | `CORS_ORIGIN` | The web app's origin, when the web app is served from another origin than the server. REST responses under `/api` then allow that origin (see [rest.md](rest.md#cross-origin-requests)). Format: one origin, `http` or `https` with a host and an optional port, for example `https://app.example.com` or `http://localhost:5173`; a single trailing `/` is accepted. The server compares the request's `Origin` header with it as browsers write origins (lower-case, without the default port). Any other value (a path, a list, `*`, `not a url`) stops the server at start with a message saying `CORS_ORIGIN` must be an origin such as `https://app.example.com` | unset: no CORS headers, so the web app must be served from the same origin as the server or through the dev proxy |
 | Web app | `VITE_API_URL` | The server's address, used for the socket (see [socket.md](socket.md#connecting)) and for REST (see [rest.md](rest.md#addresses)). Format: an absolute `http` or `https` address, optionally with a path, without a query or fragment, for example `https://api.example.com` or `https://example.com/trading`; a single trailing `/` is accepted. Any other value stops `vite build` with a message naming `VITE_API_URL` and the form `https://api.example.com`. Only the build checks it | empty or unset: same origin, through the dev proxy |
 
@@ -121,7 +121,15 @@ examples/rest/error-<code>.json           a REST error body, underscores as dash
                                           error-internal-error.json
 examples/socket/client/<type>.json        what the web app sends
 examples/socket/server/<type>.json        what the server sends
+examples/socket/client/<type>-<what>.json another example of the same message, when its
+                                          optional fields need one of their own:
+                                          config-stream.json (a config with every
+                                          stream setting)
 ```
+
+Every example of a client message must pass the server's validation, and what the web app
+sends must have the fields and types of one of the examples of that message type: a `config`
+with only `tickRate` matches `config.json`, one with the stream settings `config-stream.json`.
 
 Examples may be shortened: a list in an example can hold fewer items than a real message or
 response (`get-api-stocks-symbol-history.json` has 6 points where a real `1D` answer has 288).

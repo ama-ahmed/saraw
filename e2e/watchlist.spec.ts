@@ -1,5 +1,12 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { announcer, bySymbol, connectionChip, fetchStocks, spyOnSocket } from './support.ts';
+import {
+  announcer,
+  bySymbol,
+  connectionChip,
+  fetchStocks,
+  STOCKS_URL,
+  spyOnSocket,
+} from './support.ts';
 
 // Browser scenarios of openspec/changes/watchlist/specs (watchlist, navigation). Each test names
 // the requirement it covers. Everything runs against the real server on 8180 (default universe,
@@ -181,7 +188,7 @@ test.describe('Star a stock from its page', () => {
     const gate = new Promise<void>((resolve) => {
       open = resolve;
     });
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await gate;
       await route.continue();
     });
@@ -220,10 +227,15 @@ test.describe('The star is an accessible toggle', () => {
   }) => {
     await openMarkets(page);
     await show(page, 'AAPL');
-    await page.keyboard.press('Tab'); // from the search box to the first link or star
+    await page.keyboard.press('Tab'); // from the search box to the next control
     const target = star(page, 'AAPL');
-    // Tab until the star has focus, the way a keyboard user would arrive.
-    for (let i = 0; i < 6 && !(await target.evaluate((el) => el === document.activeElement)); i++) {
+    // Tab until the star has focus, the way a keyboard user would arrive: the toolbar (Stocks,
+    // Pause, rows per tick, updates per second, the view options) comes first.
+    for (
+      let i = 0;
+      i < 16 && !(await target.evaluate((el) => el === document.activeElement));
+      i++
+    ) {
       await page.keyboard.press('Tab');
     }
     await expect(target).toBeFocused();

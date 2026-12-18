@@ -1,13 +1,16 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
+  API,
   bySector,
   bySymbol,
   CACHE_KEY,
   connectionChip,
   fetchStocks,
   money,
+  readoutNumber,
   type SocketSpy,
-  STRESS_API,
+  STOCKS_URL,
+  type Stock,
   spyOnSocket,
 } from './support.ts';
 
@@ -125,11 +128,10 @@ async function waitForCache(page: Page) {
     .toBe(true);
 }
 
-/** The server's list of 5,000 stocks, served to the page as if it were the default one. */
-async function serveStressList(page: Page, request: Parameters<typeof fetchStocks>[0]) {
-  const stocks = await fetchStocks(request, STRESS_API);
-  await page.route('**/api/stocks', (route) => route.fulfill({ json: { stocks } }));
-  return stocks;
+/** The server's first 5,000 stocks, the list `/?stocks=5000` shows. */
+async function fetchStressList(request: Parameters<typeof fetchStocks>[0]) {
+  const response = await request.get(`${API}/api/stocks?count=5000`);
+  return ((await response.json()) as { stocks: Stock[] }).stocks;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -151,7 +153,7 @@ test.describe('Stocks come from the server list', () => {
   });
 
   test('invalid entries are skipped and counted out', async ({ page }) => {
-    await page.route('**/api/stocks', (route) =>
+    await page.route(STOCKS_URL, (route) =>
       route.fulfill({
         json: {
           stocks: [
@@ -169,7 +171,7 @@ test.describe('Stocks come from the server list', () => {
   });
 
   test('an unusable response shows the load error', async ({ page }) => {
-    await page.route('**/api/stocks', (route) => route.fulfill({ json: { items: [] } }));
+    await page.route(STOCKS_URL, (route) => route.fulfill({ json: { items: [] } }));
     await page.goto('/');
     await expect(loadError(page)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -178,7 +180,7 @@ test.describe('Stocks come from the server list', () => {
 
 test.describe('Loading state', () => {
   test('placeholders and aria-busy while the list is slow, then rows', async ({ page }) => {
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 2000));
       await route.continue();
     });
@@ -199,7 +201,7 @@ test.describe('List failed to load', () => {
     page,
   }) => {
     let failing = true;
-    await page.route('**/api/stocks', (route) =>
+    await page.route(STOCKS_URL, (route) =>
       failing ? route.fulfill({ status: 500, body: '{}' }) : route.continue(),
     );
     await page.goto('/');
@@ -222,7 +224,7 @@ test.describe('List failed to load', () => {
     const gate = new Promise<void>((resolve) => {
       open = resolve;
     });
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await gate;
       await route.abort('internetdisconnected');
     });
@@ -248,7 +250,7 @@ test.describe('The list is cached, prices are not', () => {
     await page.addInitScript(() => {
       Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false });
     });
-    await page.route('**/api/stocks', (route) => route.abort('internetdisconnected'));
+    await page.route(STOCKS_URL, (route) => route.abort('internetdisconnected'));
     await page.reload();
 
     await expect(rows(page).first()).toBeVisible({ timeout: 2000 });
@@ -266,20 +268,28 @@ test.describe('The list is cached, prices are not', () => {
     await expect(page.getByText(stocksText(first.length))).toBeVisible();
     await waitForCache(page);
 
-    const big = await fetchStocks(request, STRESS_API);
+    // The page asks for `count=151`, so the changed list is served by interception: the same
+    // stocks, with the name of the first one different.
+    const firstSymbol = bySymbol(first)[0]?.symbol ?? '';
+    const renamed = first.map((stock) =>
+      stock.symbol === firstSymbol ? { ...stock, name: 'Renamed By The Server Inc.' } : stock,
+    );
+    const shownName = (page: Page) =>
+      page.locator('tbody tr[aria-rowindex]').filter({ hasText: firstSymbol }).first();
     let open!: () => void;
     const gate = new Promise<void>((resolve) => {
       open = resolve;
     });
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await gate;
-      await route.fulfill({ json: { stocks: big } });
+      await route.fulfill({ json: { stocks: renamed } });
     });
     await page.reload();
     await expect(page.getByText(stocksText(first.length))).toBeVisible();
     await waitForRows(page);
+    await expect(shownName(page)).not.toContainText('Renamed By The Server');
     open();
-    await expect(page.getByText(stocksText(big.length))).toBeVisible();
+    await expect(shownName(page)).toContainText('Renamed By The Server');
   });
 
   test('a cache written by another app version is ignored', async ({ page }) => {
@@ -292,7 +302,7 @@ test.describe('The list is cached, prices are not', () => {
       localStorage.setItem(key, JSON.stringify(stored));
     }, CACHE_KEY);
 
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 2000));
       await route.continue();
     });
@@ -309,7 +319,7 @@ test.describe('The list is cached, prices are not', () => {
     await page.goto('/');
     await waitForRows(page);
     await waitForCache(page);
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 2000));
       await route.continue();
     });
@@ -441,7 +451,7 @@ test.describe('The restored cache is checked, and storage may be blocked', () =>
     const gate = new Promise<void>((resolve) => {
       open = resolve;
     });
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await gate;
       await route.continue();
     });
@@ -456,7 +466,7 @@ test.describe('The restored cache is checked, and storage may be blocked', () =>
 
   test('Unreadable cache: placeholders until the 2 s response, then the rows', async ({ page }) => {
     await rewriteCache(page, () => ({ not: 'an array' }));
-    await page.route('**/api/stocks', async (route) => {
+    await page.route(STOCKS_URL, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 2000));
       await route.continue();
     });
@@ -468,7 +478,9 @@ test.describe('The restored cache is checked, and storage may be blocked', () =>
     await expect(page.getByTestId('list-skeleton')).toHaveCount(0);
   });
 
-  test('Storage blocked: rows with live prices, and Stats still toggles', async ({ page }) => {
+  test('Storage blocked: rows with live prices, the readout shows values and Pause pauses', async ({
+    page,
+  }) => {
     await page.addInitScript(() => {
       for (const name of ['localStorage', 'sessionStorage']) {
         Object.defineProperty(window, name, {
@@ -485,12 +497,12 @@ test.describe('The restored cache is checked, and storage may be blocked', () =>
     await expect(chip(page)).toHaveText('Live');
     await expect(loadError(page)).toHaveCount(0);
 
-    const toggle = page.getByRole('button', { name: 'Stats', exact: true });
-    const panel = page.getByRole('region', { name: 'Live statistics' });
-    await toggle.click();
-    await expect(panel).toBeVisible();
-    await toggle.click();
-    await expect(panel).toHaveCount(0);
+    // The stats readout shows values: its message count rises above 0 within a few seconds.
+    await expect.poll(() => readoutNumber(page, 'msg/s'), { timeout: 5000 }).toBeGreaterThan(0);
+    // "Pause" pauses the stream: the button reads "Resume" and the connection stays Live.
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
+    await expect(chip(page)).toHaveText('Live');
   });
 });
 
@@ -632,7 +644,7 @@ test.describe('Subscriptions follow the visible rows', () => {
     page,
     request,
   }) => {
-    const big = await serveStressList(page, request);
+    const big = await fetchStressList(request);
     const order = bySymbol(big).map((s) => s.symbol);
     const spy = await spyOnSocket(page);
     // The moments the page itself sends its subscription frames. The test process hears the
@@ -651,7 +663,7 @@ test.describe('Subscriptions follow the visible rows', () => {
         return send.call(this, data);
       };
     });
-    await page.goto('/');
+    await page.goto('/?stocks=5000');
     await expect(page.getByText(stocksText(big.length))).toBeVisible();
     await waitForRows(page);
     await expect.poll(() => windowProblem(page, spy, order)).toBe('ok');
@@ -824,19 +836,22 @@ test.describe('Updates per second control', () => {
     await page.goto('/');
     await expect(chip(page)).toHaveText('Live');
     await expect(tickButton(page, 10)).toHaveAttribute('aria-pressed', 'true');
-    expect(spy.framesOfType('config')).toHaveLength(0);
+    // The first config carries the page's stream settings (rows per tick and breadth) and the
+    // default tick rate; nothing changes the tick rate until the user does.
+    await expect.poll(() => spy.framesOfType('config').length).toBe(1);
+    expect(spy.framesOfType('config')[0]?.message.tickRate).toBe(10);
 
     await tickButton(page, 60).click();
     await expect(tickButton(page, 60)).toHaveAttribute('aria-pressed', 'true');
     await expect(tickButton(page, 10)).toHaveAttribute('aria-pressed', 'false');
-    await expect.poll(() => spy.framesOfType('config').length).toBe(1);
-    expect(spy.framesOfType('config')[0]?.message.tickRate).toBe(60);
+    await expect.poll(() => spy.framesOfType('config').length).toBe(2);
+    expect(spy.framesOfType('config')[1]?.message.tickRate).toBe(60);
 
     spy.drop();
     await expect.poll(() => spy.connections).toBe(2);
     await expect(chip(page)).toHaveText('Live');
-    await expect.poll(() => spy.framesOfType('config').length).toBe(1);
-    expect(spy.framesOfType('config')[0]?.message.tickRate).toBe(60);
+    await expect.poll(() => spy.framesOfType('config', 2).length).toBe(1);
+    expect(spy.framesOfType('config', 2)[0]?.message.tickRate).toBe(60);
     await expect(tickButton(page, 60)).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -863,41 +878,6 @@ test.describe('Updates per second control, keyboard', () => {
     await page.keyboard.press('Space');
     await expect(tickButton(page, 30)).toHaveAttribute('aria-pressed', 'true');
     await expect(tickButton(page, 10)).toHaveAttribute('aria-pressed', 'false');
-  });
-});
-
-test.describe('Stats panel', () => {
-  const panel = (page: Page) => page.getByRole('region', { name: 'Live statistics' });
-  const value = (page: Page, label: string) =>
-    panel(page)
-      .locator('div')
-      .filter({ has: page.getByText(label, { exact: true }) })
-      .locator('dd');
-
-  test('hidden by default, shows three whole numbers, kept for the session', async ({ page }) => {
-    await page.goto('/');
-    await expect(chip(page)).toHaveText('Live');
-    const toggle = page.getByRole('button', { name: 'Stats', exact: true });
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(panel(page)).toHaveCount(0);
-
-    await toggle.click();
-    await expect(panel(page)).toBeVisible();
-    for (const label of ['frames/s', 'messages/s', 'rows updated/s']) {
-      await expect(value(page, label)).toHaveText(/^[\d,]+$/);
-    }
-    await expect
-      .poll(async () => Number((await value(page, 'messages/s').innerText()).replace(/,/g, '')), {
-        timeout: 3000,
-      })
-      .toBeGreaterThanOrEqual(5);
-
-    await page.reload();
-    await expect(panel(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Stats', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
   });
 });
 
@@ -1060,16 +1040,19 @@ test.describe('Desktop table and phone cards', () => {
       const controls: Record<string, Locator> = {
         'search box': search(page),
         'sort select': page.getByRole('combobox', { name: 'Sort stocks' }),
-        'Stats toggle': page.getByRole('button', { name: 'Stats', exact: true }),
+        'Stocks select': page.getByRole('combobox', { name: 'Stocks', exact: true }),
+        'Pause button': page.getByRole('button', { name: 'Pause', exact: true }),
         'Simulated prices label': page.getByRole('button', { name: 'Simulated prices' }),
         'All option': page.getByRole('tab', { name: 'All', exact: true }),
         'Watchlist option': page.getByRole('tab', { name: /^Watchlist/ }),
         'first card star': page.getByRole('button', { name: /^Watch / }).first(),
       };
-      const options = page.getByRole('group', { name: 'Updates per second' }).getByRole('button');
-      const optionCount = await options.count();
-      expect(optionCount).toBeGreaterThan(0);
-      for (let i = 0; i < optionCount; i++) controls[`rate option ${i}`] = options.nth(i);
+      for (const group of ['Updates per second', 'Rows per tick']) {
+        const options = page.getByRole('group', { name: group }).getByRole('button');
+        const optionCount = await options.count();
+        expect(optionCount, `${group} options`).toBeGreaterThan(0);
+        for (let i = 0; i < optionCount; i++) controls[`${group} option ${i}`] = options.nth(i);
+      }
 
       for (const [name, locator] of Object.entries(controls)) {
         await expect(locator, `${name} exists`).toHaveCount(1);
@@ -1125,9 +1108,9 @@ test.describe('Only the visible rows exist in the page', () => {
     page,
     request,
   }) => {
-    const big = await serveStressList(page, request);
+    const big = await fetchStressList(request);
     const order = bySymbol(big).map((s) => s.symbol);
-    await page.goto('/');
+    await page.goto('/?stocks=5000');
     await expect(page.getByText(stocksText(5000))).toBeVisible();
     await waitForRows(page);
 

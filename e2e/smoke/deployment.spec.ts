@@ -79,7 +79,7 @@ test.describe('The apps work on separate origins', () => {
     await expect.poll(snapshot, { timeout: 15_000 }).not.toBe(before);
 
     // The list and the prices came from 8280; nothing went to the page's own origin.
-    expect(seen.requests.some((url) => url === `${API}/api/stocks`)).toBe(true);
+    expect(seen.requests.some((url) => url === `${API}/api/stocks?count=151`)).toBe(true);
     expect(seen.sockets.length).toBeGreaterThan(0);
     for (const url of seen.sockets) expect(url).toMatch(/^ws:\/\/127\.0\.0\.1:8280\/ws\?v=1$/);
     const own = seen.requests.filter((url) => {
@@ -87,7 +87,7 @@ test.describe('The apps work on separate origins', () => {
       return origin === WEB && /^\/(api|ws)(\/|$)/.test(pathname);
     });
     expect(own).toEqual([]);
-    const list = seen.responses.find((r) => r.url === `${API}/api/stocks`);
+    const list = seen.responses.find((r) => r.url === `${API}/api/stocks?count=151`);
     expect(list?.allowOrigin).toBe(WEB);
   });
 

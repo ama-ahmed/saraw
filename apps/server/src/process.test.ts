@@ -93,7 +93,7 @@ describe('settings checked by the real entry', () => {
     expect(stderr.match(/Invalid server settings:/g)).toHaveLength(1);
     expect(stderr).toMatch(/PORT/);
     expect(stderr).toMatch(/CORS_ORIGIN must be an origin such as https:\/\/app\.example\.com/);
-    expect(stderr).toMatch(/STOCK_COUNT.*1 to 5,000/);
+    expect(stderr).toMatch(/STOCK_COUNT.*1 to 20,000/);
     expect(stderr).not.toMatch(/\n\s+at /);
   }, 20_000);
 

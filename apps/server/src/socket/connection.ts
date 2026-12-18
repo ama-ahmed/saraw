@@ -1,5 +1,6 @@
 import type { Simulator } from '../market/simulator.ts';
 import {
+  type ConfigMessage,
   LIMITS,
   PROTOCOL_VERSION,
   parseClientFrame,
@@ -24,22 +25,31 @@ export interface ConnectionOptions {
   defaultTickRate?: number;
   now?: () => number;
   slowThresholdBytes?: number;
+  /** Returns a number in [0, 1): picks the symbols a batch considers. Injectable for tests. */
+  random?: () => number;
 }
 
 /**
  * State of one client connection: its subscriptions (symbol index to the version last sent),
- * tick rate, sequence number and timers. Nothing here outlives `dispose()`.
+ * tick rate, pause, rows per tick, breadth size, sequence number and timers. Nothing here outlives `dispose()`.
  */
 export class Connection {
   private readonly subscriptions = new Map<number, number>();
   private tickRate: number;
+  private paused = false;
+  private rowsPerTick: number = LIMITS.defaultRowsPerTick;
+  private breadth = 0;
   private seq = 0;
+  /** Reused by every sampled batch, so a batch allocates no array of its own. */
+  private readonly scratch: number[] = [];
   private awaitingPong = false;
   private flushTimer: ReturnType<typeof setInterval> | undefined;
   private liveTimer: ReturnType<typeof setInterval> | undefined;
+  private breadthTimer: ReturnType<typeof setInterval> | undefined;
   private disposed = false;
   private readonly now: () => number;
   private readonly threshold: number;
+  private readonly random: () => number;
 
   constructor(
     private readonly socket: SocketLike,
@@ -48,6 +58,7 @@ export class Connection {
     this.tickRate = options.defaultTickRate ?? LIMITS.defaultTickRate;
     this.now = options.now ?? Date.now;
     this.threshold = options.slowThresholdBytes ?? LIMITS.slowClientBufferedBytes;
+    this.random = options.random ?? Math.random;
   }
 
   get subscriptionCount(): number {
@@ -58,8 +69,24 @@ export class Connection {
     return this.tickRate;
   }
 
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  get currentRowsPerTick(): number {
+    return this.rowsPerTick;
+  }
+
+  get currentBreadth(): number {
+    return this.breadth;
+  }
+
   get hasTimers(): boolean {
-    return this.flushTimer !== undefined || this.liveTimer !== undefined;
+    return (
+      this.flushTimer !== undefined ||
+      this.liveTimer !== undefined ||
+      this.breadthTimer !== undefined
+    );
   }
 
   /** Version accepted: send `hello` first, then start the timers. */
@@ -103,8 +130,7 @@ export class Connection {
         }
         break;
       case 'config':
-        this.tickRate = message.tickRate;
-        this.restartFlushTimer();
+        this.applyConfig(message);
         break;
     }
   }
@@ -117,9 +143,49 @@ export class Connection {
     this.disposed = true;
     if (this.flushTimer) clearInterval(this.flushTimer);
     if (this.liveTimer) clearInterval(this.liveTimer);
+    this.stopBreadth();
     this.flushTimer = undefined;
     this.liveTimer = undefined;
     this.subscriptions.clear();
+  }
+
+  /** The message is already checked as a whole: every field is applied, the missing ones kept. */
+  private applyConfig(message: ConfigMessage): void {
+    const wasPaused = this.paused;
+    const wasBreadth = this.breadth;
+    const tickRateChanged = message.tickRate !== this.tickRate;
+    this.tickRate = message.tickRate;
+    this.paused = message.paused ?? this.paused;
+    this.rowsPerTick = message.rowsPerTick ?? this.rowsPerTick;
+    this.breadth = message.breadth ?? this.breadth;
+    // The same rate leaves the batch schedule where it is.
+    if (tickRateChanged) this.restartFlushTimer();
+    // A new size or a resume restarts the schedule; the same values leave it running.
+    if (this.breadth === 0 || this.paused) this.stopBreadth();
+    else if (this.breadth !== wasBreadth || wasPaused) this.startBreadth();
+  }
+
+  private startBreadth(): void {
+    this.stopBreadth();
+    this.sendBreadth();
+    this.breadthTimer = setInterval(() => this.sendBreadth(), LIMITS.breadthIntervalMs);
+  }
+
+  private stopBreadth(): void {
+    if (this.breadthTimer) clearInterval(this.breadthTimer);
+    this.breadthTimer = undefined;
+  }
+
+  private sendBreadth(): void {
+    if (this.paused || this.breadth === 0 || this.socket.readyState !== OPEN) return;
+    // Slow client: skip it, the next one carries the counts of its own moment.
+    if (this.socket.bufferedAmount > this.threshold) return;
+    this.send({
+      type: 'breadth',
+      count: this.breadth,
+      ...this.options.simulator.breadth(this.breadth),
+      ts: this.now(),
+    });
   }
 
   private subscribe(symbols: string[]): void {
@@ -165,12 +231,15 @@ export class Connection {
 
   private flush(): void {
     if (this.socket.readyState !== OPEN) return;
+    // Paused: nothing is sent and nothing is marked as sent, so the resume brings every change.
+    if (this.paused) return;
     // Slow client: skip instead of queueing. The next flush sends the latest of everything
     // that changed since the last send, because sent versions are only updated below.
     if (this.socket.bufferedAmount > this.threshold) return;
     const sim = this.options.simulator;
     const quotes = [];
-    for (const [index, sent] of this.subscriptions) {
+    for (const index of this.considered()) {
+      const sent = this.subscriptions.get(index) ?? 0;
       const version = sim.version(index);
       if (version > sent) {
         quotes.push(sim.quote(index));
@@ -180,6 +249,27 @@ export class Connection {
     if (quotes.length === 0) return;
     this.seq += 1;
     this.send({ type: 'quotes', seq: this.seq, quotes });
+  }
+
+  /**
+   * The symbols this batch looks at: all of them at rows per tick 100, otherwise
+   * K = ceil(P x S / 100) of them, chosen at random without repetition (partial shuffle).
+   */
+  private considered(): Iterable<number> {
+    // All of them: iterate the map keys, no copy.
+    if (this.rowsPerTick >= LIMITS.maxRowsPerTick) return this.subscriptions.keys();
+    const all = this.scratch;
+    all.length = 0;
+    for (const index of this.subscriptions.keys()) all.push(index);
+    const take = Math.ceil((this.rowsPerTick * all.length) / 100);
+    for (let i = 0; i < take; i++) {
+      const j = i + Math.floor(this.random() * (all.length - i));
+      const a = all[i] as number;
+      all[i] = all[j] as number;
+      all[j] = a;
+    }
+    all.length = take;
+    return all;
   }
 
   private keepAlive(): void {

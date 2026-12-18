@@ -42,6 +42,7 @@ function setup(
     stats,
     logger: { warn: (message, detail) => warnings.push({ message, detail }) },
     dev: true,
+    rowsPerTick: 100, // the server's default: no config unless a test asks for one
     ...extra,
   });
   const states: string[] = [];
@@ -237,7 +238,7 @@ describe('resubscribe after reconnect', () => {
     expect(FakeSocket.last.sent).toEqual([]); // nothing before hello
     FakeSocket.last.hello();
     expect(FakeSocket.last.sent).toEqual([
-      { type: 'config', tickRate: 30 },
+      { type: 'config', tickRate: 30, paused: false, rowsPerTick: 100, breadth: 0 },
       { type: 'subscribe', symbols: ['AAPL', 'MSFT'] },
     ]);
   });
@@ -291,12 +292,15 @@ describe('offline', () => {
 });
 
 describe('tick rate setting', () => {
-  it('sends config while live', () => {
+  it('sends config while live', async () => {
     const { socket } = setup();
     socket.start();
     FakeSocket.last.hello();
     expect(socket.setTickRate(30)).toBe(true);
-    expect(FakeSocket.last.sent).toEqual([{ type: 'config', tickRate: 30 }]);
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([
+      { type: 'config', tickRate: 30, paused: false, rowsPerTick: 100, breadth: 0 },
+    ]);
   });
 
   it('refuses values outside 1 to 60 without sending', () => {
@@ -507,5 +511,190 @@ describe('snapshot after a server restart', () => {
     frame();
     expect(store.get('AAPL')?.price).toBe(9);
     socket.dispose();
+  });
+});
+
+describe('stream settings', () => {
+  const sentConfigs = () => FakeSocket.last.sent.filter((m) => m.type === 'config');
+
+  it('pauses while live: one config with the tick rate in effect', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello({ tickRate: 10 });
+    expect(socket.setPaused(true)).toBe(true);
+    await flush();
+    expect(sentConfigs()).toEqual([
+      { type: 'config', tickRate: 10, paused: true, rowsPerTick: 100, breadth: 0 },
+    ]);
+  });
+
+  it('sends several changes made in the same task as one config', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.setBreadth(500);
+    await flush();
+    socket.setPaused(true);
+    await flush();
+    FakeSocket.last.sent.length = 0;
+    socket.setBreadth(0);
+    socket.setPaused(false);
+    await flush();
+    expect(sentConfigs()).toEqual([
+      { type: 'config', tickRate: 10, paused: false, rowsPerTick: 100, breadth: 0 },
+    ]);
+  });
+
+  it('sets nothing on the wire while disconnected, then one config after hello', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    FakeSocket.last.serverClose();
+    socket.setRowsPerTick(5);
+    await flush();
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.last.sent).toEqual([]);
+    FakeSocket.last.hello({ tickRate: 10 });
+    expect(sentConfigs()).toEqual([
+      { type: 'config', tickRate: 10, paused: false, rowsPerTick: 5, breadth: 0 },
+    ]);
+  });
+
+  it('refuses values out of range without sending anything', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    for (const bad of [0, 101, 2.5, Number.NaN]) expect(socket.setRowsPerTick(bad)).toBe(false);
+    for (const bad of [-1, 20_001, 1.5, Number.NaN]) expect(socket.setBreadth(bad)).toBe(false);
+    expect(socket.setPaused('yes' as unknown as boolean)).toBe(false);
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+  });
+
+  it('carries the tick rate from hello when the app never set one', async () => {
+    const { socket } = setup();
+    socket.start();
+    socket.setRowsPerTick(20);
+    await flush();
+    FakeSocket.last.hello({ tickRate: 30 });
+    expect(sentConfigs()).toEqual([
+      { type: 'config', tickRate: 30, paused: false, rowsPerTick: 20, breadth: 0 },
+    ]);
+  });
+
+  it('sends all settings first after a reconnect', async () => {
+    const { socket } = setup();
+    socket.start();
+    FakeSocket.last.hello();
+    socket.retain('AAPL');
+    socket.setTickRate(60);
+    socket.setPaused(true);
+    socket.setRowsPerTick(50);
+    socket.setBreadth(5000);
+    await flush();
+    FakeSocket.last.serverClose();
+    vi.advanceTimersByTime(500);
+    FakeSocket.last.hello();
+    expect(FakeSocket.last.sent).toEqual([
+      { type: 'config', tickRate: 60, paused: true, rowsPerTick: 50, breadth: 5000 },
+      { type: 'subscribe', symbols: ['AAPL'] },
+    ]);
+  });
+
+  it('sends the app default of 20 rows per tick after hello', () => {
+    FakeSocket.reset();
+    const socket = new MarketSocket({
+      url: 'ws://test/ws?v=1',
+      createSocket: (url) => new FakeSocket(url),
+      onQuotes: () => {},
+      network: fakeNetwork().network,
+      logger: { warn: () => {} },
+      dev: false,
+    });
+    socket.start();
+    FakeSocket.last.hello({ tickRate: 10 });
+    expect(FakeSocket.last.sent).toEqual([
+      { type: 'config', tickRate: 10, paused: false, rowsPerTick: 20, breadth: 0 },
+    ]);
+    socket.dispose();
+  });
+
+  it('notifies readers of the settings only when one changes', () => {
+    const { socket } = setup();
+    let notified = 0;
+    socket.subscribeSettings(() => notified++);
+    socket.setPaused(false);
+    socket.setRowsPerTick(100);
+    expect(notified).toBe(0);
+    socket.setPaused(true);
+    socket.setRowsPerTick(5);
+    expect(notified).toBe(2);
+    expect([socket.getPaused(), socket.getRowsPerTick()]).toEqual([true, 5]);
+  });
+});
+
+describe('latest breadth', () => {
+  const breadth = (extra: Record<string, unknown> = {}) => ({
+    type: 'breadth',
+    count: 1000,
+    advancing: 520,
+    declining: 410,
+    unchanged: 70,
+    ts: 1_797_517_805_000,
+    ...extra,
+  });
+
+  async function live() {
+    const ctx = setup();
+    ctx.socket.start();
+    FakeSocket.last.hello();
+    ctx.socket.setBreadth(1000);
+    await flush();
+    return ctx;
+  }
+
+  it('keeps the latest breadth and notifies its readers', async () => {
+    const { socket } = await live();
+    let notified = 0;
+    socket.subscribeBreadth(() => notified++);
+    FakeSocket.last.receive(breadth());
+    expect(socket.getBreadth()).toMatchObject({ advancing: 520, declining: 410, unchanged: 70 });
+    expect(notified).toBe(1);
+  });
+
+  it('drops an invalid breadth, counts it and keeps the one it had', async () => {
+    const { socket, stats } = await live();
+    FakeSocket.last.receive(breadth());
+    FakeSocket.last.receive(breadth({ advancing: '520' }));
+    expect(stats.invalid).toBe(1);
+    expect(socket.getBreadth()?.advancing).toBe(520);
+  });
+
+  it('is kept across a disconnect', async () => {
+    const { socket } = await live();
+    FakeSocket.last.receive(breadth());
+    FakeSocket.last.serverClose();
+    expect(socket.getBreadth()?.count).toBe(1000);
+  });
+
+  it('is cleared at 0, and a late one is ignored without notifying anyone', async () => {
+    const { socket } = await live();
+    FakeSocket.last.receive(breadth());
+    socket.setBreadth(0);
+    expect(socket.getBreadth()).toBeNull();
+    let notified = 0;
+    socket.subscribeBreadth(() => notified++);
+    FakeSocket.last.receive(breadth());
+    expect(socket.getBreadth()).toBeNull();
+    expect(notified).toBe(0);
+  });
+
+  it('ignores a breadth whose count is not the one last asked for', async () => {
+    const { socket } = await live();
+    FakeSocket.last.receive(breadth({ count: 151 }));
+    expect(socket.getBreadth()).toBeNull();
+    socket.setBreadth(151);
+    FakeSocket.last.receive(breadth({ count: 151, advancing: 100, declining: 40, unchanged: 11 }));
+    expect(socket.getBreadth()?.count).toBe(151);
   });
 });

@@ -1,0 +1,7 @@
+{
+  "type": "config",
+  "tickRate": 30,
+  "paused": false,
+  "rowsPerTick": 20,
+  "breadth": 1000
+}

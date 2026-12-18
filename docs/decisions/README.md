@@ -23,3 +23,4 @@ One note per real choice, with what we gave up. Template: `.claude/skills/decisi
 | [0017](0017-price-history-endpoint.md) | Price history: one point per interval, anchored at the live price, kept in memory |
 | [0018](0018-watchlist-store.md) | Keep the watchlist in a small store over localStorage, shown as a view of Markets |
 | [0019](0019-server-build-shutdown-and-smoke-test.md) | Build the server with tsc, shut down with 1001, smoke-test two origins |
+| [0020](0020-live-controls-universe-and-visible-rows.md) | Live controls: one 20,000-stock universe, gzip by hand, sampled batches, visible rows only |

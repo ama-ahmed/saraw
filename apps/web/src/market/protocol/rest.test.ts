@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fetchStocks, parseStocks, type RestStats } from './rest.ts';
 
 const stats = (): RestStats => ({ invalidStocks: 0 });
@@ -37,18 +37,33 @@ describe('parseStocks', () => {
 
 describe('fetchStocks', () => {
   it('returns the stocks of a 200', async () => {
-    const stocks = await fetchStocks(undefined, respond(200, { stocks: [stock('AAPL')] }));
+    const stocks = await fetchStocks(151, undefined, respond(200, { stocks: [stock('AAPL')] }));
     expect(stocks).toEqual([stock('AAPL')]);
+  });
+
+  it('asks the server for the size it shows with ?count=N', async () => {
+    const fetchFn = vi.fn(respond(200, { stocks: [stock('AAPL')] }));
+    await fetchStocks(20000, undefined, fetchFn);
+    expect(fetchFn.mock.calls[0]?.[0]).toMatch(/\/api\/stocks\?count=20000$/);
+  });
+
+  it('shows the stocks it receives, whatever count was asked (an older server ignores it)', async () => {
+    const stocks = await fetchStocks(
+      1000,
+      undefined,
+      respond(200, { stocks: [stock('AAPL'), stock('MSFT')] }),
+    );
+    expect(stocks).toHaveLength(2);
   });
 
   it('throws on a status other than 2xx', async () => {
     await expect(
-      fetchStocks(undefined, respond(500, { code: 'internal_error', message: 'x' })),
+      fetchStocks(151, undefined, respond(500, { code: 'internal_error', message: 'x' })),
     ).rejects.toMatchObject({ status: 500 });
   });
 
   it('throws on a body that is not JSON or has no stocks', async () => {
-    await expect(fetchStocks(undefined, respond(200, 'nope'))).rejects.toThrow();
-    await expect(fetchStocks(undefined, respond(200, { items: [] }))).rejects.toThrow();
+    await expect(fetchStocks(151, undefined, respond(200, 'nope'))).rejects.toThrow();
+    await expect(fetchStocks(151, undefined, respond(200, { items: [] }))).rejects.toThrow();
   });
 });

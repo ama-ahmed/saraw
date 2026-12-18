@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_STEP, Simulator } from './simulator.ts';
-import { buildUniverse, type Stock } from './universe.ts';
+import { MAX_STEP, mulberry32, Simulator } from './simulator.ts';
+import { buildUniverse, type Stock, UNIVERSE_SIZE } from './universe.ts';
 
 function seeded(seed: number): () => number {
   let a = seed;
@@ -17,6 +17,25 @@ const decimals = (n: number) => Math.abs(Math.round(n * 100) / 100 - n) < 1e-9;
 
 afterEach(() => vi.useRealTimers());
 
+describe('mulberry32', () => {
+  const draw = (random: () => number, n: number) => Array.from({ length: n }, random);
+
+  it('returns values in [0, 1)', () => {
+    for (const v of draw(mulberry32(42), 10_000)) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(1);
+    }
+  });
+
+  it('gives the same sequence for the same seed', () => {
+    expect(draw(mulberry32(7), 100)).toEqual(draw(mulberry32(7), 100));
+  });
+
+  it('gives a different sequence for another seed', () => {
+    expect(draw(mulberry32(7), 100)).not.toEqual(draw(mulberry32(8), 100));
+  });
+});
+
 describe('price steps', () => {
   it('stay within 0.1 % on the unrounded price', () => {
     expect(MAX_STEP).toBe(0.001);
@@ -32,7 +51,8 @@ describe('price steps', () => {
         before[i] = price;
       }
     }
-    expect(worst).toBeGreaterThan(0.0004);
+    // Every stock moves each step with a push of 0.05 % / sqrt(10), about 0.0158 %.
+    expect(worst).toBeGreaterThan(0.00012);
     expect(worst).toBeLessThanOrEqual(0.001 + 1e-12);
   });
 
@@ -95,14 +115,16 @@ describe('price steps', () => {
     }
   });
 
-  it('measures the step time at 5,000 symbols', () => {
-    const sim = new Simulator(buildUniverse(5000), { random: seeded(4) });
+  it('measures the step time at 20,000 symbols', () => {
+    const sim = new Simulator(buildUniverse(UNIVERSE_SIZE), { random: seeded(4) });
     for (let n = 0; n < 50; n++) sim.step();
     const start = performance.now();
     for (let n = 0; n < 600; n++) sim.step();
     const perStep = (performance.now() - start) / 600;
-    console.log(`simulator step at 5,000 symbols: ${perStep.toFixed(4)} ms`);
-    expect(perStep).toBeLessThan(5);
+    console.log(`simulator step at 20,000 symbols: ${perStep.toFixed(4)} ms`);
+    // 60 steps a second: 10 % of a core is 1.67 ms a step. The built server's CPU is measured in
+    // simulation-cost.test.ts; this bound is loose so that a busy machine does not fail it.
+    expect(perStep).toBeLessThan(4);
   });
 });
 
@@ -170,5 +192,55 @@ describe('change against the reference price', () => {
   it('reports change and percent', () => {
     expect(simAt(200, 203).quote(0)).toMatchObject({ price: 203, change: 3, changePercent: 1.5 });
     expect(simAt(200, 197).quote(0)).toMatchObject({ price: 197, change: -3, changePercent: -1.5 });
+  });
+});
+
+describe('every stock moves at every step', () => {
+  it('gives at least 40 % of the real stocks a new price in cents in one seeded step', () => {
+    const sim = new Simulator(buildUniverse(), { random: seeded(21) });
+    for (let n = 0; n < 100; n++) sim.step(); // away from the reference prices
+    const before = Array.from({ length: sim.count }, (_, i) => sim.version(i));
+    sim.step();
+    const changed = before.filter((v, i) => sim.version(i) > v).length;
+    console.log(`changed cents in one step: ${changed} of ${sim.count}`);
+    expect(changed / sim.count).toBeGreaterThanOrEqual(0.4);
+  });
+
+  it('keeps the volatility per second: 0.05 % to 0.10 % over 10 simulated minutes', () => {
+    const sim = new Simulator(buildUniverse(), { random: seeded(22) });
+    const stepsPerSecond = 60;
+    let previous = Array.from({ length: sim.count }, (_, i) => sim.exactPrice(i));
+    const changes: number[] = [];
+    for (let second = 0; second < 600; second++) {
+      for (let n = 0; n < stepsPerSecond; n++) sim.step();
+      const now = Array.from({ length: sim.count }, (_, i) => sim.exactPrice(i));
+      now.forEach((price, i) => {
+        changes.push(price / (previous[i] ?? price) - 1);
+      });
+      previous = now;
+    }
+    const mean = changes.reduce((a, b) => a + b, 0) / changes.length;
+    const deviation = Math.sqrt(changes.reduce((a, b) => a + (b - mean) ** 2, 0) / changes.length);
+    console.log(`volatility per second: ${(deviation * 100).toFixed(4)} %`);
+    expect(deviation).toBeGreaterThanOrEqual(0.0005);
+    expect(deviation).toBeLessThanOrEqual(0.001);
+  });
+});
+
+describe('breadth', () => {
+  it('counts the first n stocks by the change a quote carries', () => {
+    const sim = new Simulator(buildUniverse(UNIVERSE_SIZE), { random: seeded(23) });
+    for (let n = 0; n < 300; n++) sim.step();
+    for (const n of [1, 151, 1000, 20_000]) {
+      const counts = { advancing: 0, declining: 0, unchanged: 0 };
+      for (let i = 0; i < n; i++) {
+        const change = sim.quote(i).change;
+        if (change > 0) counts.advancing++;
+        else if (change < 0) counts.declining++;
+        else counts.unchanged++;
+      }
+      expect(sim.breadth(n)).toEqual(counts);
+      expect(counts.advancing + counts.declining + counts.unchanged).toBe(n);
+    }
   });
 });

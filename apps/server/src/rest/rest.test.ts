@@ -48,8 +48,8 @@ describe('GET /api/stocks', () => {
     await app.close();
   });
 
-  it('lists 5,000 unique stocks for the stress universe', async () => {
-    const app = buildApp({ universe: buildUniverse(5000) });
+  it('lists 5,000 unique stocks when STOCK_COUNT is 5,000', async () => {
+    const app = buildApp({ stockCount: 5000 });
     const res = await app.inject({ method: 'GET', url: '/api/stocks' });
     const body = res.json<{ stocks: { symbol: string }[] }>();
     expect(body.stocks).toHaveLength(5000);
@@ -93,8 +93,8 @@ describe('GET /api/stocks', () => {
 });
 
 describe('revalidation', () => {
-  async function get(headers: Record<string, string> = {}, count?: number) {
-    const app = buildApp({ universe: buildUniverse(count) });
+  async function get(headers: Record<string, string> = {}, stockCount?: number) {
+    const app = buildApp({ stockCount });
     const res = await app.inject({ method: 'GET', url: '/api/stocks', headers });
     await app.close();
     return res;
@@ -194,7 +194,10 @@ describe('CORS_ORIGIN', () => {
     const app = buildApp();
     const res = await app.inject({ method: 'GET', url: '/api/stocks', headers: { origin } });
     expect(res.headers['access-control-allow-origin']).toBeUndefined();
-    expect(res.headers.vary).toBeUndefined();
+    // Only the stock list's own `Vary: Accept-Encoding`: no `Origin`.
+    expect(res.headers.vary).toBe('Accept-Encoding');
+    const health = await app.inject({ method: 'GET', url: '/health', headers: { origin } });
+    expect(health.headers.vary).toBeUndefined();
     await app.close();
   });
 

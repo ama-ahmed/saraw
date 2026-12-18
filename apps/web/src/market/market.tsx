@@ -2,7 +2,7 @@ import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStor
 import { socketUrl } from './address.ts';
 import type { ConnectionState, OfflineReason } from './marketSocket.ts';
 import { MarketSocket } from './marketSocket.ts';
-import type { Quote } from './protocol/schemas.ts';
+import type { BreadthMessage, Quote } from './protocol/schemas.ts';
 import { QuoteStore } from './quoteStore.ts';
 
 export interface Market {
@@ -79,11 +79,39 @@ export function useTickRate(): number | null {
   return useSyncExternalStore(socket.subscribeTickRate, socket.getTickRate);
 }
 
+export function usePaused(): boolean {
+  const { socket } = useMarketContext();
+  return useSyncExternalStore(socket.subscribeSettings, socket.getPaused);
+}
+
+export function useRowsPerTick(): number {
+  const { socket } = useMarketContext();
+  return useSyncExternalStore(socket.subscribeSettings, socket.getRowsPerTick);
+}
+
+/** The latest market breadth for the current setting, or null before the first one. */
+export function useBreadth(): BreadthMessage | null {
+  const { socket } = useMarketContext();
+  return useSyncExternalStore(socket.subscribeBreadth, socket.getBreadth);
+}
+
+export interface MarketControls {
+  setTickRate: (tickRate: number) => boolean;
+  setPaused: (paused: boolean) => boolean;
+  setRowsPerTick: (rowsPerTick: number) => boolean;
+  setBreadth: (breadth: number) => boolean;
+}
+
 /** Controls for the connection, without subscribing to any state. */
-export function useMarket(): { setTickRate: (tickRate: number) => boolean } {
+export function useMarket(): MarketControls {
   const { socket } = useMarketContext();
   return useMemo(
-    () => ({ setTickRate: (tickRate: number) => socket.setTickRate(tickRate) }),
+    () => ({
+      setTickRate: (tickRate) => socket.setTickRate(tickRate),
+      setPaused: (paused) => socket.setPaused(paused),
+      setRowsPerTick: (rowsPerTick) => socket.setRowsPerTick(rowsPerTick),
+      setBreadth: (breadth) => socket.setBreadth(breadth),
+    }),
     [socket],
   );
 }

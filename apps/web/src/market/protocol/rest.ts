@@ -36,12 +36,17 @@ export function parseStocks(json: unknown, stats: RestStats = restStats): Stock[
   return stocks;
 }
 
-/** GET /api/stocks. Throws on a network error, a status other than 2xx or an unusable body. */
+/**
+ * GET /api/stocks?count=N: the first `count` stocks of the server's universe. Throws on a
+ * network error, a status other than 2xx or an unusable body. Shows the stocks it receives:
+ * an older server ignores `count` and answers its whole list.
+ */
 export async function fetchStocks(
+  count: number,
   signal?: AbortSignal,
   fetchFn: typeof fetch = (input, init) => fetch(input, init),
 ): Promise<Stock[]> {
-  const response = await fetchFn(apiUrl(STOCKS_PATH), { signal });
+  const response = await fetchFn(apiUrl(`${STOCKS_PATH}?count=${count}`), { signal });
   if (!response.ok)
     throw new StocksError(`GET ${STOCKS_PATH} answered ${response.status}`, response.status);
   let json: unknown;

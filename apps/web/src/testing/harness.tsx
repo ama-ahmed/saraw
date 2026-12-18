@@ -39,7 +39,12 @@ export interface Harness {
 }
 
 export function createHarness(
-  options: { storage?: StorageLike | null; watchlist?: WatchlistStore } = {},
+  options: {
+    storage?: StorageLike | null;
+    watchlist?: WatchlistStore;
+    /** Defaults to the server's 100 so no `config` is sent; Markets tests pass the app's 20. */
+    rowsPerTick?: number;
+  } = {},
 ): Harness {
   FakeSocket.reset();
   let frames: Array<() => void> = [];
@@ -64,6 +69,7 @@ export function createHarness(
     logger: { warn: () => {} },
     dev: false,
     random: () => 1,
+    rowsPerTick: options.rowsPerTick ?? 100,
   });
   const market: Market = { socket, store };
   const storage = options.storage === undefined ? memoryStorage() : options.storage;
