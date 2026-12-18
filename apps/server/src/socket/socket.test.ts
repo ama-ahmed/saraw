@@ -203,6 +203,7 @@ describe('client examples over a real connection', () => {
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
   it('finds every client example', () => {
     expect(files.sort()).toEqual([
+      'config-rank.json',
       'config-stream.json',
       'config.json',
       'subscribe.json',
@@ -326,6 +327,28 @@ describe('stream settings over a real connection', () => {
     const count = c.ofType('breadth').length;
     await sleep(1300);
     expect(c.ofType('breadth')).toHaveLength(count);
+  });
+
+  it('rank: the first within a second over the stocks of the list, none after it is off', async () => {
+    const res = await app.inject({ method: 'GET', url: '/api/stocks?count=151' });
+    const listed = (res.json() as { stocks: Array<{ symbol: string }> }).stocks.map(
+      (s) => s.symbol,
+    );
+    const c = await connect();
+    await c.waitForType('hello');
+    const sentAt = Date.now();
+    c.send({ type: 'config', tickRate: 10, rankBy: 'price', rankCount: 151 });
+    await c.waitForType('rank');
+    expect(Date.now() - sentAt).toBeLessThan(1000);
+    const first = c.ofType('rank')[0] as { by: string; count: number; symbols: string[] };
+    expect(first).toMatchObject({ type: 'rank', by: 'price', count: 151 });
+    expect([...first.symbols].sort()).toEqual([...listed].sort());
+    c.send({ type: 'config', tickRate: 10, rankCount: 0 });
+    await handled(c);
+    await sleep(50);
+    const count = c.ofType('rank').length;
+    await sleep(1300);
+    expect(c.ofType('rank')).toHaveLength(count);
   });
 
   it('a new connection starts from the defaults and gets no breadth', async () => {

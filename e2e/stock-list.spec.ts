@@ -796,16 +796,8 @@ test.describe('Sort', () => {
       );
   });
 
-  test('price columns are not sortable', async ({ page }) => {
-    await page.goto('/');
-    await waitForRows(page);
-    for (const name of ['Price', 'Change', 'Change %']) {
-      const header = page.getByRole('columnheader', { name, exact: true });
-      await expect(header).toBeVisible();
-      await expect(header.getByRole('button')).toHaveCount(0);
-      await expect(header).not.toHaveAttribute('aria-sort', /.*/);
-    }
-  });
+  // "Price columns" changed with price-sort: the headers are sort buttons now, see
+  // e2e/price-sort.spec.ts ("Price columns: ...").
 
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 375, height: 812 } });

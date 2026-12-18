@@ -34,12 +34,33 @@ async function chooseStressSettings(page: Page) {
   await expect(rows).toHaveAttribute('aria-pressed', 'true');
 }
 
-async function stressRun(page: Page, stocks: number) {
+/**
+ * Presses the Price header (high to low) and waits until a `rank` by price over the whole list
+ * has arrived (price-sort, task 4.2), so the rows follow the server's order during the run.
+ */
+async function sortByPrice(page: Page, ranks: () => number) {
+  const price = page.getByRole('columnheader', { name: 'Price', exact: true });
+  await price.getByRole('button').click();
+  await expect(price).toHaveAttribute('aria-sort', 'descending');
+  const before = ranks();
+  await expect.poll(ranks, { timeout: 5000 }).toBeGreaterThan(before);
+}
+
+async function stressRun(page: Page, stocks: number, options: { priceSort?: boolean } = {}) {
   {
     let received = 0;
+    let ranks = 0;
     page.on('websocket', (socket) => {
-      socket.on('framereceived', () => {
+      socket.on('framereceived', ({ payload }) => {
         received++;
+        if (
+          typeof payload === 'string' &&
+          payload.startsWith('{"type":"rank"') &&
+          payload.includes('"by":"price"') &&
+          payload.includes(`"count":${stocks}`)
+        ) {
+          ranks++;
+        }
       });
     });
 
@@ -52,12 +73,14 @@ async function stressRun(page: Page, stocks: number) {
     await expect(connectionChip(page)).toHaveText('Live');
     await chooseStressSettings(page);
     await expect(page.getByRole('cell', { name: /^\$[\d,]+\.\d{2}$/ }).first()).toBeVisible();
+    if (options.priceSort) await sortByPrice(page, () => ranks);
 
     // Prices keep arriving at the new rate before the measurement starts.
     const before = received;
     await expect.poll(() => received - before, { timeout: 10_000 }).toBeGreaterThan(30);
 
     const receivedAtStart = received;
+    const ranksAtStart = ranks;
     const measured = await page.evaluate(
       ({ stillMs, scrollMs, pxPerSecond }) =>
         new Promise<Measurement>((resolve) => {
@@ -106,6 +129,7 @@ async function stressRun(page: Page, stocks: number) {
       { stillMs: STILL_MS, scrollMs: SCROLL_MS, pxPerSecond: SCROLL_PX_PER_S },
     );
     const messages = received - receivedAtStart;
+    const ranksDuringRun = ranks - ranksAtStart;
 
     const sorted = [...measured.work].sort((a, b) => a - b);
     const at = (p: number) =>
@@ -122,7 +146,7 @@ async function stressRun(page: Page, stocks: number) {
     const cells = await readoutNumber(page, 'cells/s');
 
     const report =
-      `stress run, ${stocks.toLocaleString('en-US')} stocks (${measured.work.length} frames over ${(measured.elapsedMs / 1000).toFixed(1)} s, scrolled ${Math.round(scrolled)} px): ` +
+      `stress run, ${stocks.toLocaleString('en-US')} stocks${options.priceSort ? ', price sort' : ''} (${measured.work.length} frames over ${(measured.elapsedMs / 1000).toFixed(1)} s, scrolled ${Math.round(scrolled)} px): ` +
       `frame work p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms; ` +
       `long animation frames ${measured.longFrames.length} (max ${longMax.toFixed(1)} ms); ` +
       `${perSecond.toFixed(0)} messages/s; readout cells/s ${cells}`;
@@ -134,6 +158,10 @@ async function stressRun(page: Page, stocks: number) {
     expect(perSecond, 'messages received per second').toBeGreaterThanOrEqual(MIN_MESSAGES_PER_S);
     expect(p95, 'p95 of frame work (ms)').toBeLessThan(P95_LIMIT_MS);
     expect(longMax, 'longest long animation frame (ms)').toBeLessThanOrEqual(LONG_FRAME_LIMIT_MS);
+    if (options.priceSort) {
+      // About one rank a second reached the page while it was measured (10 s).
+      expect(ranksDuringRun, 'rank messages by price during the run').toBeGreaterThanOrEqual(8);
+    }
   }
 }
 
@@ -150,6 +178,12 @@ test.describe('stress run', () => {
     page,
   }) => {
     await stressRun(page, 5_000);
+  });
+
+  test('@perf 5,000 stocks sorted by price at 60 updates/s and 50% rows per tick: frame work and long frames', async ({
+    page,
+  }) => {
+    await stressRun(page, 5_000, { priceSort: true });
   });
 
   test('@perf switching from 151 to 20,000 stocks under load: no long frame over 200 ms', async ({

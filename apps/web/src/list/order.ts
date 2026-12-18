@@ -1,6 +1,8 @@
-import type { Stock } from '@/market/protocol/schemas.ts';
+import type { RankBy, Stock } from '@/market/protocol/schemas.ts';
 
-export type SortKey = 'symbol' | 'sector';
+/** Sorts by a live value: the order comes from the server's `rank`, not from the browser. */
+export type RankKey = RankBy;
+export type SortKey = 'symbol' | 'sector' | RankKey;
 export type SortDirection = 'asc' | 'desc';
 export interface Sort {
   key: SortKey;
@@ -9,17 +11,28 @@ export interface Sort {
 
 export const DEFAULT_SORT: Sort = { key: 'symbol', direction: 'asc' };
 
+export function isRankKey(key: SortKey): key is RankKey {
+  return key === 'price' || key === 'change' || key === 'changePercent';
+}
+
+/** A header's first press: high to low for a number, A to Z for text. */
+export function firstDirection(key: SortKey): SortDirection {
+  return isRankKey(key) ? 'desc' : 'asc';
+}
+
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export interface StockIndex {
   /** Lowercase `symbol\nname` per stock, in the order of `byIndex`. */
   haystacks: readonly string[];
   stocks: readonly Stock[];
+  /** Position in `stocks` of each symbol. */
+  positionOf: ReadonlyMap<string, number>;
   /** Positions into `stocks`, ready to walk. */
   orders: Record<'symbolAsc' | 'symbolDesc' | 'sectorAsc' | 'sectorDesc', readonly number[]>;
 }
 
-/** Computed once per list: the search text of each stock and the four orders. */
+/** Computed once per list: the search text of each stock, its position and the four orders. */
 export function buildIndex(stocks: readonly Stock[]): StockIndex {
   const haystacks = stocks.map((s) => `${s.symbol}\n${s.name}`.toLowerCase());
   const positions = stocks.map((_, i) => i);
@@ -35,6 +48,7 @@ export function buildIndex(stocks: readonly Stock[]): StockIndex {
   return {
     haystacks,
     stocks,
+    positionOf: new Map(stocks.map((s, i) => [s.symbol, i])),
     orders: { symbolAsc, symbolDesc: [...symbolAsc].reverse(), sectorAsc, sectorDesc },
   };
 }
@@ -43,18 +57,49 @@ export function normalizeQuery(query: string): string {
   return query.trim().toLowerCase();
 }
 
-/** The stocks to show: filtered by the search text, in the chosen order. */
+/** The order of a symbol or sector sort; null for a sort by a live value (see `rankedOrder`). */
+export function staticOrder(index: StockIndex, sort: Sort): readonly number[] | null {
+  if (sort.key === 'symbol') {
+    return sort.direction === 'asc' ? index.orders.symbolAsc : index.orders.symbolDesc;
+  }
+  if (sort.key === 'sector') {
+    return sort.direction === 'asc' ? index.orders.sectorAsc : index.orders.sectorDesc;
+  }
+  return null;
+}
+
+/**
+ * The order of a `rank` (symbols in ascending order of a value) as positions of the index:
+ * the ranked stocks, reversed for high to low, then the stocks the rank does not hold in symbol
+ * order. Symbols not in the list, and repeats, are skipped. One pass, no sorting.
+ */
+export function rankedOrder(
+  index: StockIndex,
+  symbols: readonly string[],
+  direction: SortDirection,
+): number[] {
+  const placed = new Uint8Array(index.stocks.length);
+  const order: number[] = [];
+  for (const symbol of symbols) {
+    const position = index.positionOf.get(symbol);
+    if (position === undefined || placed[position]) continue;
+    placed[position] = 1;
+    order.push(position);
+  }
+  if (direction === 'desc') order.reverse();
+  for (const position of index.orders.symbolAsc) {
+    if (!placed[position]) order.push(position);
+  }
+  return order;
+}
+
+/** The stocks to show: filtered by the search text, in the chosen symbol or sector order. */
 export function selectStocks(index: StockIndex, sort: Sort, query: string): Stock[] {
-  const order =
-    index.orders[
-      sort.key === 'symbol'
-        ? sort.direction === 'asc'
-          ? 'symbolAsc'
-          : 'symbolDesc'
-        : sort.direction === 'asc'
-          ? 'sectorAsc'
-          : 'sectorDesc'
-    ];
+  return selectInOrder(index, staticOrder(index, sort) ?? index.orders.symbolAsc, query);
+}
+
+/** The stocks at `order`'s positions that match the search text, in that order. */
+export function selectInOrder(index: StockIndex, order: readonly number[], query: string): Stock[] {
   const needle = normalizeQuery(query);
   const result: Stock[] = [];
   for (const position of order) {

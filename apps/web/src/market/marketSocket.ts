@@ -5,12 +5,16 @@ import {
   CONNECT_TIMEOUT_MS,
   DEAD_AFTER_HEARTBEATS,
   MAX_BREADTH,
+  MAX_RANK_COUNT,
   MAX_ROWS_PER_TICK,
   MAX_SUBSCRIBED_SYMBOLS,
   MAX_TICK_RATE,
   MIN_ROWS_PER_TICK,
   MIN_TICK_RATE,
   type Quote,
+  RANK_FIELDS,
+  type RankBy,
+  type RankMessage,
   SYMBOL_PATTERN,
 } from './protocol/schemas.ts';
 import type { QuoteSource } from './quoteStore.ts';
@@ -63,7 +67,13 @@ export interface MarketSocketDeps {
 /** What the app asks for before the user picks anything (tablecn's default). */
 export const DEFAULT_ROWS_PER_TICK = 20;
 /** What a new connection starts with (docs/api/socket.md, "config"). */
-const SERVER_DEFAULTS = { paused: false, rowsPerTick: 100, breadth: 0 } as const;
+const SERVER_DEFAULTS = {
+  paused: false,
+  rowsPerTick: 100,
+  breadth: 0,
+  rankBy: 'price',
+  rankCount: 0,
+} as const;
 
 const OPEN = 1;
 const UNSUPPORTED_VERSION_CLOSE = 4000;
@@ -116,6 +126,10 @@ export class MarketSocket {
   private breadthSetting: number = SERVER_DEFAULTS.breadth;
   private latestBreadth: BreadthMessage | null = null;
   private breadthListeners = new Set<() => void>();
+  private rankBy: RankBy = SERVER_DEFAULTS.rankBy;
+  private rankCount: number = SERVER_DEFAULTS.rankCount;
+  private latestRank: RankMessage | null = null;
+  private rankListeners = new Set<() => void>();
   private settingsListeners = new Set<() => void>();
   private configQueued = false;
 
@@ -175,7 +189,10 @@ export class MarketSocket {
   getRowsPerTick = (): number => this.rowsPerTick;
   getBreadthSetting = (): number => this.breadthSetting;
 
-  /** Calls back when pause, rows per tick or breadth (the setting) changes. */
+  getRankBy = (): RankBy => this.rankBy;
+  getRankCount = (): number => this.rankCount;
+
+  /** Calls back when pause, rows per tick, breadth or a rank setting changes. */
   subscribeSettings = (listener: () => void): (() => void) => {
     this.settingsListeners.add(listener);
     return () => {
@@ -194,6 +211,20 @@ export class MarketSocket {
     this.breadthListeners.add(listener);
     return () => {
       this.breadthListeners.delete(listener);
+    };
+  };
+
+  /**
+   * The latest valid `rank` received for the settings in effect when it arrived, or null. After
+   * `rankBy` or `rankCount` changes it can still belong to the previous settings until a new one
+   * arrives (readers compare `by` and `count`). Kept across disconnects; cleared at `rankCount` 0.
+   */
+  getRank = (): RankMessage | null => this.latestRank;
+
+  subscribeRank = (listener: () => void): (() => void) => {
+    this.rankListeners.add(listener);
+    return () => {
+      this.rankListeners.delete(listener);
     };
   };
 
@@ -366,6 +397,12 @@ export class MarketSocket {
         this.latestBreadth = message;
         this.notifyBreadth();
         break;
+      case 'rank':
+        // One already on its way when the app changed or turned off its rank settings.
+        if (message.by !== this.rankBy || message.count !== this.rankCount) break;
+        this.latestRank = message;
+        this.notifyRank();
+        break;
       case 'error':
         if (message.code === 'unsupported_version') this.rejectVersion();
         else
@@ -392,7 +429,9 @@ export class MarketSocket {
       (this.requestedTickRate !== null && this.requestedTickRate !== defaultTickRate) ||
       this.paused !== SERVER_DEFAULTS.paused ||
       this.rowsPerTick !== SERVER_DEFAULTS.rowsPerTick ||
-      this.breadthSetting !== SERVER_DEFAULTS.breadth
+      this.breadthSetting !== SERVER_DEFAULTS.breadth ||
+      this.rankBy !== SERVER_DEFAULTS.rankBy ||
+      this.rankCount !== SERVER_DEFAULTS.rankCount
     ) {
       this.sendConfig();
     }
@@ -493,11 +532,15 @@ export class MarketSocket {
     for (const listener of [...this.breadthListeners]) listener();
   }
 
+  private notifyRank(): void {
+    for (const listener of [...this.rankListeners]) listener();
+  }
+
   private notifySettings(): void {
     for (const listener of [...this.settingsListeners]) listener();
   }
 
-  /** Every `config` carries all four settings, and always the tick rate (it is required). */
+  /** Every `config` carries all six settings, and always the tick rate (it is required). */
   private sendConfig(): void {
     const tickRate = this.getTickRate();
     if (tickRate === null) return;
@@ -507,6 +550,8 @@ export class MarketSocket {
       paused: this.paused,
       rowsPerTick: this.rowsPerTick,
       breadth: this.breadthSetting,
+      rankBy: this.rankBy,
+      rankCount: this.rankCount,
     });
   }
 
@@ -567,6 +612,35 @@ export class MarketSocket {
     if (breadth === 0 && this.latestBreadth) {
       this.latestBreadth = null;
       this.notifyBreadth();
+    }
+    this.requestConfig();
+    return true;
+  }
+
+  /** The quote field `rank` orders the stocks by: `price`, `change` or `changePercent`. */
+  setRankBy(rankBy: RankBy): boolean {
+    if (!(RANK_FIELDS as readonly unknown[]).includes(rankBy)) return false;
+    if (rankBy === this.rankBy) return true;
+    this.rankBy = rankBy;
+    this.notifySettings();
+    // A rank by the old field no longer applies: dropping it keeps an old order from coming back.
+    if (this.latestRank) {
+      this.latestRank = null;
+      this.notifyRank();
+    }
+    this.requestConfig();
+    return true;
+  }
+
+  /** How many stocks `rank` orders, 0 to 20,000; 0 turns it off and clears the last one. */
+  setRankCount(rankCount: number): boolean {
+    if (!Number.isInteger(rankCount) || rankCount < 0 || rankCount > MAX_RANK_COUNT) return false;
+    if (rankCount === this.rankCount) return true;
+    this.rankCount = rankCount;
+    this.notifySettings();
+    if (rankCount === 0 && this.latestRank) {
+      this.latestRank = null;
+      this.notifyRank();
     }
     this.requestConfig();
     return true;

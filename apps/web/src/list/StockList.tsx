@@ -71,12 +71,15 @@ function SortHeader({
   sortKey,
   sort,
   onSort,
+  align = 'left',
   className,
 }: {
   label: string;
   sortKey: SortKey;
   sort: Sort;
   onSort: (key: SortKey) => void;
+  /** Numbers are right-aligned, like their cells. */
+  align?: 'left' | 'right';
   className?: string;
 }) {
   const active = sort.key === sortKey;
@@ -86,7 +89,8 @@ function SortHeader({
       scope="col"
       aria-sort={ariaSort}
       className={cn(
-        'sticky top-0 z-10 h-10 border-b border-border bg-card px-4 text-left align-middle text-[13px] font-semibold text-muted-foreground',
+        'sticky top-0 z-10 h-10 border-b border-border bg-card px-4 align-middle text-[13px] font-semibold text-muted-foreground',
+        align === 'right' ? 'text-right' : 'text-left',
         className,
       )}
     >
@@ -107,20 +111,6 @@ function SortHeader({
           )
         ) : null}
       </button>
-    </th>
-  );
-}
-
-function PlainHeader({ label, className }: { label: string; className?: string }) {
-  return (
-    <th
-      scope="col"
-      className={cn(
-        'sticky top-0 z-10 h-10 border-b border-border bg-card px-4 text-right align-middle text-[13px] font-semibold text-muted-foreground',
-        className,
-      )}
-    >
-      {label}
     </th>
   );
 }
@@ -217,9 +207,21 @@ function DesktopTable({ rows, symbols, sort, onSort, query }: StockListProps & {
             <tr aria-rowindex={1}>
               <SortHeader label="Symbol" sortKey="symbol" sort={sort} onSort={onSort} />
               <SortHeader label="Sector" sortKey="sector" sort={sort} onSort={onSort} />
-              <PlainHeader label="Price" />
-              <PlainHeader label="Change" />
-              <PlainHeader label="Change %" />
+              <SortHeader label="Price" sortKey="price" sort={sort} onSort={onSort} align="right" />
+              <SortHeader
+                label="Change"
+                sortKey="change"
+                sort={sort}
+                onSort={onSort}
+                align="right"
+              />
+              <SortHeader
+                label="Change %"
+                sortKey="changePercent"
+                sort={sort}
+                onSort={onSort}
+                align="right"
+              />
               <th scope="col" className="sticky top-0 z-10 h-10 border-b border-border bg-card p-0">
                 <span className="sr-only">Watchlist</span>
               </th>

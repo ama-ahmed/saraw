@@ -50,12 +50,13 @@ omitted, never `undefined`.
 |---|---|---|---|
 | client → server | [`subscribe`](#subscribe) | Start receiving prices for these symbols | [`client/subscribe.json`](examples/socket/client/subscribe.json) |
 | client → server | [`unsubscribe`](#unsubscribe) | Stop receiving prices for these symbols | [`client/unsubscribe.json`](examples/socket/client/unsubscribe.json) |
-| client → server | [`config`](#config) | Set the stream settings of this connection: tick rate, and optionally pause, rows per tick and breadth | [`client/config.json`](examples/socket/client/config.json) (tick rate only), [`client/config-stream.json`](examples/socket/client/config-stream.json) (every setting) |
+| client → server | [`config`](#config) | Set the stream settings of this connection: tick rate, and optionally pause, rows per tick, breadth and rank | [`client/config.json`](examples/socket/client/config.json) (tick rate only), [`client/config-stream.json`](examples/socket/client/config-stream.json) (the stream settings), [`client/config-rank.json`](examples/socket/client/config-rank.json) (every setting, rank included) |
 | server → client | [`hello`](#hello) | First message: version accepted, defaults | [`server/hello.json`](examples/socket/server/hello.json) |
 | server → client | [`snapshot`](#snapshot) | Current quotes, answer to `subscribe` | [`server/snapshot.json`](examples/socket/server/snapshot.json) |
 | server → client | [`quotes`](#quotes) | Batched price changes at the tick rate | [`server/quotes.json`](examples/socket/server/quotes.json) |
 | server → client | [`heartbeat`](#heartbeat) | Sign of life | [`server/heartbeat.json`](examples/socket/server/heartbeat.json) |
 | server → client | [`breadth`](#breadth) | How many of the first stocks are up, down and unchanged, once a second, only when asked for | [`server/breadth.json`](examples/socket/server/breadth.json) |
+| server → client | [`rank`](#rank) | The first stocks in order of price, change or change %, once a second, only when asked for | [`server/rank.json`](examples/socket/server/rank.json) |
 | server → client | [`error`](#error) | Something the client sent could not be used | [`server/error.json`](examples/socket/server/error.json) |
 
 ### Quote
@@ -124,7 +125,9 @@ symbols.
 Client → server. Examples: [`examples/socket/client/config.json`](examples/socket/client/config.json)
 (tick rate only, as every client sent before the stream settings were added) and
 [`examples/socket/client/config-stream.json`](examples/socket/client/config-stream.json)
-(every setting).
+(the stream settings) and
+[`examples/socket/client/config-rank.json`](examples/socket/client/config-rank.json) (every
+setting, rank included).
 
 | Field | Type | Meaning and constraints |
 |---|---|---|
@@ -133,6 +136,8 @@ Client → server. Examples: [`examples/socket/client/config.json`](examples/soc
 | `paused` | boolean | Optional. `true` pauses the stream of this connection, `false` resumes it. See [pause](#pause). Default `false` |
 | `rowsPerTick` | integer | Optional. 1 to 100: the percentage of this connection's subscribed symbols each `quotes` batch considers. See [rows per tick](#rows-per-tick). Default `100` |
 | `breadth` | integer | Optional. 0 to 20,000: the number of stocks, counted from the start of the universe, that [`breadth`](#breadth) messages count over. `0` turns them off. Default `0` |
+| `rankBy` | string | Optional. `"price"`, `"change"` or `"changePercent"`: the quote field [`rank`](#rank) messages order the stocks by. Default `"price"` |
+| `rankCount` | integer | Optional. 0 to 20,000: the number of stocks, counted from the start of the universe, that [`rank`](#rank) messages order. `0` turns them off. Default `0` |
 
 No answer. Settings apply to this connection only, from the moment the server handles the
 `config`: the tick rate from the next batch, the others as described in their sections.
@@ -144,7 +149,9 @@ No answer. Settings apply to this connection only, from the moment the server ha
 - **Unusable values:** `tickRate` missing, or not an integer from 1 to 60 (0, 61, 2.5, `"30"`);
   `paused` not `true` or `false` (`"yes"`, `1`, `null`); `rowsPerTick` not an integer from 1 to
   100 (0, 101, 2.5, `"20"`, `null`); `breadth` not an integer from 0 to 20,000 (-1, 20001, 1.5,
-  `"1000"`, `null`). A field set to `null` is unusable, not absent.
+  `"1000"`, `null`); `rankBy` not one of `"price"`, `"change"`, `"changePercent"`
+  (`"volume"`, `"Price"`, `1`, `null`); `rankCount` not an integer from 0 to 20,000 (-1, 20001,
+  1.5, `"151"`, `null`). A field set to `null` is unusable, not absent.
 - **Missing optional fields leave their setting as it is.** `{"type":"config","tickRate":30}`
   on a paused connection with rows per tick 5 keeps it paused, at rows per tick 5, now at tick
   rate 30.
@@ -155,11 +162,13 @@ No answer. Settings apply to this connection only, from the moment the server ha
   connection is not paused.
 
 **Defaults.** A new connection starts with the tick rate from [`hello`](#hello), not paused,
-`rowsPerTick` 100 and `breadth` 0. With these, the server behaves exactly as before the stream
-settings existed, so a client that never sends them sees no difference. Unlike the tick rate,
-these three defaults are not in `hello`: they are fixed in version 1.
+`rowsPerTick` 100, `breadth` 0, `rankBy` `"price"` and `rankCount` 0. With these, the server
+behaves exactly as before the stream settings existed, so a client that never sends them sees
+no difference. Unlike the tick rate, these defaults are not in `hello`: they are fixed in
+version 1. A server from before the rank settings ignores `rankBy` and `rankCount` and never
+sends `rank`.
 
-**The web app** sends one `config` with all four fields whenever a setting changes (several
+**The web app** sends one `config` with all six fields whenever a setting changes (several
 changes in the same task are sent as one message), and after every reconnect (see
 [after a disconnect](#after-a-disconnect)).
 
@@ -168,7 +177,7 @@ changes in the same task are sent as one message), and after every reconnect (se
 While a connection is paused (from the moment the server handles a `config` with `paused`
 `true` until it handles one with `paused` `false`), the server:
 
-- sends no [`quotes`](#quotes) and no [`breadth`](#breadth) message to it. A batch that falls due
+- sends no [`quotes`](#quotes), no [`breadth`](#breadth) and no [`rank`](#rank) message to it. A batch that falls due
   while paused is not sent and uses no `seq`;
 - still answers each `subscribe` with its [`snapshot`](#snapshot) (and `unknown_symbol` or
   `too_many_symbols` errors as usual), handles `unsubscribe` and `config`, and sends
@@ -181,7 +190,7 @@ While a connection is paused (from the moment the server handles a `config` with
 `quotes` message before the pause had `seq` 41, the first after the resume has `seq` 42.
 
 Messages the server sent before it handled the `config` may still arrive after the client sent
-it: a client that pauses can receive a `quotes` or `breadth` already on the way.
+it: a client that pauses can receive a `quotes`, `breadth` or `rank` already on the way.
 
 Heartbeats keep the connection alive while paused (see [liveness](#liveness)). Pausing is per
 connection; it is not kept across a reconnect by the server (the client sends it again).
@@ -219,7 +228,7 @@ Server → client, first message on every accepted connection. Example:
 
 The client reads `tickRate` and `heartbeatMs` from `hello` instead of hard-coding them, so the
 server can change them without breaking an older web app. `hello` carries no other setting: the
-connection also starts not paused, with `rowsPerTick` 100 and `breadth` 0 (see
+connection also starts not paused, with `rowsPerTick` 100, `breadth` 0 and `rankCount` 0 (see
 [config](#config)).
 
 ### snapshot
@@ -303,6 +312,53 @@ When it is sent:
 A server from before this addition never sends `breadth`; a client shows that it has no counts
 (the web app shows `—`).
 
+### rank
+
+Server → client, only to a connection whose `rankCount` setting is above 0 (see
+[config](#config)). Example: [`examples/socket/server/rank.json`](examples/socket/server/rank.json).
+
+The first `count` stocks of the universe (the stocks of `GET /api/stocks?count=<count>`, see
+[rest.md](rest.md#which-stocks)) in order of one quote field, taken at one moment. It lets a
+client sort a list by a live value without subscribing to every stock.
+
+| Field | Type | Meaning and constraints |
+|---|---|---|
+| `type` | `"rank"` | |
+| `by` | `"price"` \| `"change"` \| `"changePercent"` | The field the stocks are ordered by: the connection's `rankBy` setting when the order was taken |
+| `count` | integer | The number of stocks ordered: the connection's `rankCount` setting when the order was taken, 1 to 20,000 |
+| `symbols` | string[] | Every one of the `count` stocks exactly once, in **ascending** order of `by`. Two stocks with the same value are in symbol order (by UTF-16 code units, as JavaScript compares strings: `BRK.A` before `BRK.B`, `Z` before `ZA`). Each matches the [symbol format](#limits-and-defaults). Length equals `count` |
+| `ts` | integer | Epoch milliseconds when the order was taken, read from the server's clock |
+
+- **Values.** A stock's value is the `price`, `change` or `changePercent` a [quote](#quote) of
+  it would carry at that moment (prices in cents, `changePercent` rounded to two decimals), so
+  two stocks a quote shows as equal are equal here too.
+- **One order, both directions.** There is no descending form: a client that shows high to low
+  reads `symbols` from the end. Ties then come in reverse symbol order.
+- **Not a subscription.** The order covers the stocks, not the connection's subscriptions, and
+  sends no prices: a client still subscribes to the symbols it shows.
+- **Size.** About 8 bytes per stock: some 1.2 KB at 151 stocks, 160 KB at 20,000.
+
+When it is sent:
+
+- **On.** After the server handles a `config` that sets `rankCount` to a value from 1 to 20,000
+  and changes `rankBy` or `rankCount` (turning it on, changing the size or changing the field),
+  the first `rank` with the new settings is sent within 1 second, then one every 1,000 ms. A
+  `config` that leaves both as they are does not restart this.
+- **Off.** After the server handles a `config` with `rankCount` 0, no more `rank` messages are
+  sent.
+- **Paused.** None is sent while the connection is [paused](#pause). After the resume, the next
+  one is sent within 1 second, then one every 1,000 ms.
+- **Slow client.** A `rank` that falls due while the connection is over the
+  [slow-client threshold](#slow-clients) is skipped; the next one carries the order of its own
+  moment.
+- Every `rank` sent after the server handled a `config` carries that `config`'s `rankBy` in `by`
+  and its `rankCount` in `count` (or a later one's). One sent before may still be on the way: a
+  client that changed or turned off its rank settings can receive one more with the old values,
+  and ignores a `rank` whose `by` or `count` is not what it last asked for.
+
+A server from before this addition never sends `rank`; a client keeps the order it has (the web
+app keeps the rows where they are).
+
 ### error
 
 Server → client. Example (an `unknown_symbol` error):
@@ -324,7 +380,7 @@ are ignored, never an error.
 |---|---|---|
 | `unsupported_version` | The `v` query parameter is missing, empty or not exactly a supported version (`01` is refused) | Closed by the server with close code 4000 right after this message |
 | `invalid_json` | A text frame that is not valid JSON | Stays open |
-| `invalid_message` | Valid JSON that is not a usable message: not an object; `type` missing or not a string; a known `type` with a missing field or a field of the wrong type; `symbols` empty, longer than 1,000 or with an item not matching the symbol format; in a `config`, `tickRate` missing or not an integer from 1 to 60, `paused` present but not a boolean, `rowsPerTick` present but not an integer from 1 to 100, or `breadth` present but not an integer from 0 to 20,000 (the whole `config` is then refused, see [config](#config)). Also a binary frame | Stays open |
+| `invalid_message` | Valid JSON that is not a usable message: not an object; `type` missing or not a string; a known `type` with a missing field or a field of the wrong type; `symbols` empty, longer than 1,000 or with an item not matching the symbol format; in a `config`, `tickRate` missing or not an integer from 1 to 60, `paused` present but not a boolean, `rowsPerTick` present but not an integer from 1 to 100, `breadth` present but not an integer from 0 to 20,000, `rankBy` present but not `"price"`, `"change"` or `"changePercent"`, or `rankCount` present but not an integer from 0 to 20,000 (the whole `config` is then refused, see [config](#config)). Also a binary frame | Stays open |
 | `unknown_type` | An object whose `type` is a string other than `subscribe`, `unsubscribe` or `config` | Stays open |
 | `unknown_symbol` | A `subscribe` names symbols that are not in the server's universe. Sent after that subscribe's `snapshot`, with the unknown symbols in `symbols` | Stays open |
 | `too_many_symbols` | A `subscribe` would take the connection above 1,000 subscribed symbols | Stays open |
@@ -344,6 +400,9 @@ near this limit: 1,000 symbols of at most 10 characters take about 13 KB.
 | Rows per tick (`config.rowsPerTick`) | integer percentage, 1 to 100; default 100. A batch considers ⌈`rowsPerTick` × subscribed / 100⌉ symbols |
 | Breadth size (`config.breadth`) | integer, 0 to 20,000; default 0 (no `breadth` messages) |
 | `breadth` messages | the first within 1 s of the `config` that set the size (or of a resume), then every 1,000 ms; none while paused or at 0 |
+| Rank field (`config.rankBy`) | `"price"`, `"change"` or `"changePercent"`; default `"price"` |
+| Rank size (`config.rankCount`) | integer, 0 to 20,000; default 0 (no `rank` messages) |
+| `rank` messages | the first within 1 s of the `config` that changed the field or the size (or of a resume), then every 1,000 ms; none while paused or at 0. About 160 KB at 20,000 stocks |
 | Heartbeat interval (`hello.heartbeatMs`) | 5,000 ms |
 | Universe (symbols a `subscribe` can name) | 20,000 stocks: every symbol of `GET /api/stocks?count=20000` |
 | Symbols per `subscribe` or `unsubscribe` | 1 to 1,000 |
@@ -369,7 +428,7 @@ On one connection:
    after the snapshot's value.
 4. An `unknown_symbol` error comes right after the `snapshot` of the same `subscribe`.
 5. `seq` starts at 1 and goes up by exactly 1 with each `quotes` message. `hello`,
-   `snapshot`, `heartbeat`, `breadth` and `error` have no `seq`. A new connection starts again
+   `snapshot`, `heartbeat`, `breadth`, `rank` and `error` have no `seq`. A new connection starts again
    at 1. A pause does not reset it.
 6. A `config` takes effect when the server handles it, in order with the other client
    messages. Everything the server sends after that follows the new settings; messages sent
@@ -383,7 +442,7 @@ skipped batch uses no `seq`. Because the next batch carries the latest value of 
 subscribed symbol that changed since it was last sent (at a [rows per tick](#rows-per-tick)
 below 100, of those that batch considers; the others keep their change for a later batch), a
 slow client loses only intermediate prices, never the current one, and the server's memory
-for it does not grow. Only `quotes` batches and [`breadth`](#breadth) messages are skipped:
+for it does not grow. Only `quotes` batches, [`breadth`](#breadth) and [`rank`](#rank) messages are skipped:
 `snapshot`, `heartbeat` and `error` are always sent.
 
 ## Liveness
@@ -399,13 +458,13 @@ for it does not grow. Only `quotes` batches and [`breadth`](#breadth) messages a
 
 ## After a disconnect
 
-Subscriptions, the stream settings (tick rate, pause, rows per tick, breadth), their timers and
+Subscriptions, the stream settings (tick rate, pause, rows per tick, breadth, rank), their timers and
 `seq` live in the server's memory for one connection only. A new connection starts with no
 subscriptions, the [defaults](#config) (the tick rate from `hello`, not paused, `rowsPerTick`
-100, `breadth` 0) and `seq` 1. After every reconnect, once `hello` has arrived, the client:
+100, `breadth` 0, `rankBy` `"price"`, `rankCount` 0) and `seq` 1. After every reconnect, once `hello` has arrived, the client:
 
 1. sends one `config`, if any of its settings differs from those defaults: with its tick rate
-   (always, since `tickRate` is required) and its other settings. The web app sends all four.
+   (always, since `tickRate` is required) and its other settings. The web app sends all six.
    Settings changed while disconnected are sent here, not before `hello`;
 2. sends one `subscribe` with all the symbols it keeps subscribed, if there are any. That is
    never more than 1,000 (see [the web app and the limit](#subscribe)), so one message is

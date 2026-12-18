@@ -21,6 +21,24 @@ const SORT_OPTIONS: Array<{ value: string; label: string; sort: Sort }> = [
   { value: 'symbol-desc', label: 'Symbol, Z to A', sort: { key: 'symbol', direction: 'desc' } },
   { value: 'sector-asc', label: 'Sector, A to Z', sort: { key: 'sector', direction: 'asc' } },
   { value: 'sector-desc', label: 'Sector, Z to A', sort: { key: 'sector', direction: 'desc' } },
+  ...(
+    [
+      ['price', 'Price'],
+      ['change', 'Change'],
+      ['changePercent', 'Change %'],
+    ] as const
+  ).flatMap(([key, name]) => [
+    {
+      value: `${key}-desc`,
+      label: `${name}, high to low`,
+      sort: { key, direction: 'desc' } as const,
+    },
+    {
+      value: `${key}-asc`,
+      label: `${name}, low to high`,
+      sort: { key, direction: 'asc' } as const,
+    },
+  ]),
 ];
 
 const LABEL = 'text-[15px] text-muted-foreground';

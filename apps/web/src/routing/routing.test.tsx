@@ -228,6 +228,36 @@ describe('Back and Forward, and the list keeps its place', () => {
     await waitFor(() => expect(document.activeElement).toBe(q('h1')));
   });
 
+  it('keeps a price sort when the list comes back, and asks for the rank again', async () => {
+    await open('/');
+    await waitFor(() => expect(rowLink('AAPL')).toBeDefined());
+    act(() => FakeSocket.last.hello());
+    const listState = window.history.state;
+    const price = () => all('th').find((th) => th.textContent === 'Price');
+    click(price()?.querySelector('button'));
+    click(price()?.querySelector('button'));
+    expect(price()?.getAttribute('aria-sort')).toBe('ascending');
+    click(rowLink('AAPL'));
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    await Promise.resolve();
+    expect(FakeSocket.last.sent.filter((m) => m.type === 'config').at(-1)).toMatchObject({
+      rankCount: 0,
+    });
+
+    window.history.replaceState(listState, '', '/');
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Markets'));
+    expect(price()?.getAttribute('aria-sort')).toBe('ascending');
+    await waitFor(() =>
+      expect(FakeSocket.last.sent.filter((m) => m.type === 'config').at(-1)).toMatchObject({
+        rankBy: 'price',
+        rankCount: 151,
+      }),
+    );
+  });
+
   it('a new visit to the list starts with defaults', async () => {
     await open('/');
     await waitFor(() => expect(rowLink('AAPL')).toBeDefined());

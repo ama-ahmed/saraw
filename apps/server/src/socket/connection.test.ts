@@ -733,7 +733,226 @@ describe('stream settings', () => {
     });
   });
 
+  // docs/api/socket.md "rank"; openspec price-stream "Rank of the stocks".
+  describe('rank', () => {
+    type Rank = { type: string; by: string; count: number; symbols: string[]; ts: number };
+    const rankOf = () => socket.ofType('rank') as Rank[];
+    const first151 = buildUniverse(151).map((s) => s.symbol);
+
+    it('starts at rankBy price and rankCount 0', () => {
+      expect([conn.currentRankBy, conn.currentRankCount]).toEqual(['price', 0]);
+    });
+    it('rank on: the first at once with 151 different stocks of the list, then one a second', () => {
+      openFull({ universeSize: 1500 });
+      cfg({ tickRate: 10, rankBy: 'price', rankCount: 151 });
+      expect(rankOf()).toHaveLength(1);
+      const first = rankOf()[0] as Rank;
+      expect(first).toMatchObject({ type: 'rank', by: 'price', count: 151, ts: Date.now() });
+      expect(first.symbols).toHaveLength(151);
+      expect(new Set(first.symbols).size).toBe(151);
+      expect([...first.symbols].sort()).toEqual([...first151].sort());
+      expect(Object.keys(first).sort()).toEqual(['by', 'count', 'symbols', 'ts', 'type']);
+      run(3000);
+      expect(rankOf().length - 1).toBeGreaterThanOrEqual(2);
+      expect(rankOf().length - 1).toBeLessThanOrEqual(4);
+      expect(rankOf().every((m) => m.by === 'price' && m.count === 151)).toBe(true);
+    });
+    it('rankBy defaults to price when only rankCount is sent', () => {
+      openFull();
+      cfg({ tickRate: 10, rankCount: 50 });
+      expect(rankOf()[0]).toMatchObject({ by: 'price', count: 50 });
+    });
+    it('orders by the changePercent of a snapshot taken in the same step, ties by symbol', () => {
+      openFull({ universeSize: 1500 });
+      for (let i = 0; i < 400; i++) sim.step();
+      cfg({ tickRate: 10, rankBy: 'changePercent', rankCount: 151 });
+      sub(...first151);
+      const quotes = (socket.ofType('snapshot')[0]?.quotes ?? []) as Array<{
+        symbol: string;
+        changePercent: number;
+      }>;
+      const percent = new Map(quotes.map((q) => [q.symbol, q.changePercent]));
+      const { symbols } = rankOf()[0] as Rank;
+      expect(symbols).toHaveLength(151);
+      for (let i = 0; i + 1 < symbols.length; i++) {
+        const a = symbols[i] as string;
+        const b = symbols[i + 1] as string;
+        const pa = percent.get(a) as number;
+        const pb = percent.get(b) as number;
+        expect(pa).toBeLessThanOrEqual(pb);
+        if (pa === pb) expect(a < b).toBe(true);
+      }
+    });
+    it('orders by price and by change as a quote carries them', () => {
+      openFull();
+      for (let i = 0; i < 400; i++) sim.step();
+      for (const by of ['price', 'change'] as const) {
+        cfg({ tickRate: 10, rankBy: by, rankCount: 150 });
+        const { symbols } = rankOf().at(-1) as Rank;
+        const values = symbols.map((s) => sim.quote(sim.indexOf(s) as number)[by]);
+        expect(values).toEqual([...values].sort((a, b) => a - b));
+      }
+    });
+    it('changing the key: a rank by the new key at once, and only that key after it', () => {
+      openFull();
+      cfg({ tickRate: 10, rankBy: 'price', rankCount: 150 });
+      vi.advanceTimersByTime(1500);
+      const before = rankOf().length;
+      cfg({ tickRate: 10, rankBy: 'change' });
+      expect(rankOf()).toHaveLength(before + 1);
+      vi.advanceTimersByTime(3000);
+      const after = rankOf().slice(before);
+      expect(after).toHaveLength(4);
+      expect(after.every((m) => m.by === 'change' && m.count === 150)).toBe(true);
+      expect(conn.currentRankCount).toBe(150);
+    });
+    it('restarts with the new count when the size changes', () => {
+      openFull();
+      cfg({ tickRate: 10, rankCount: 100 });
+      vi.advanceTimersByTime(500);
+      cfg({ tickRate: 10, rankCount: 50 });
+      expect(rankOf().map((m) => m.count)).toEqual([100, 50]);
+      expect(rankOf()[1]?.symbols).toHaveLength(50);
+      vi.advanceTimersByTime(1000);
+      expect(rankOf().map((m) => m.count)).toEqual([100, 50, 50]);
+    });
+    it('leaves the schedule alone when the same values (or none) are sent again', () => {
+      openFull();
+      cfg({ tickRate: 10, rankBy: 'change', rankCount: 100 });
+      vi.advanceTimersByTime(600);
+      cfg({ tickRate: 20, rankBy: 'change', rankCount: 100 });
+      cfg({ tickRate: 20, breadth: 10 });
+      expect(rankOf()).toHaveLength(1);
+      vi.advanceTimersByTime(400);
+      expect(rankOf()).toHaveLength(2);
+    });
+    it('rank off: none after a config with rankCount 0', () => {
+      openFull();
+      cfg({ tickRate: 10, rankCount: 150 });
+      vi.advanceTimersByTime(2000);
+      const before = rankOf().length;
+      expect(before).toBe(3);
+      cfg({ tickRate: 10, rankCount: 0 });
+      vi.advanceTimersByTime(5000);
+      expect(rankOf()).toHaveLength(before);
+      expect(conn.currentRankCount).toBe(0);
+    });
+    it('a new key while off sends nothing', () => {
+      openFull();
+      cfg({ tickRate: 10, rankBy: 'change' });
+      vi.advanceTimersByTime(3000);
+      expect(rankOf()).toHaveLength(0);
+    });
+    it('paused: none while paused, one at the resume, then one a second', () => {
+      openFull();
+      cfg({ tickRate: 10, rankCount: 100 });
+      cfg({ tickRate: 10, paused: true });
+      vi.advanceTimersByTime(5000);
+      expect(rankOf()).toHaveLength(1);
+      cfg({ tickRate: 10, paused: false });
+      expect(rankOf()).toHaveLength(2);
+      vi.advanceTimersByTime(2000);
+      expect(rankOf()).toHaveLength(4);
+    });
+    it('settings sent while paused start at the resume', () => {
+      openFull();
+      cfg({ tickRate: 10, paused: true, rankBy: 'changePercent', rankCount: 100 });
+      vi.advanceTimersByTime(3000);
+      expect(rankOf()).toHaveLength(0);
+      cfg({ tickRate: 10, paused: false });
+      expect(rankOf()[0]).toMatchObject({ by: 'changePercent', count: 100 });
+    });
+    it.each([
+      { rankBy: 'volume' },
+      { rankBy: 'Price' },
+      { rankBy: 1 },
+      { rankBy: null },
+      { rankCount: 20_001 },
+      { rankCount: -1 },
+      { rankCount: 1.5 },
+      { rankCount: '151' },
+      { rankCount: null },
+    ])('refuses %j with invalid_message and changes nothing, the tick rate included', (bad) => {
+      cfg({ tickRate: 30, rankCount: 50, ...bad });
+      expect(socket.sent.at(-1)).toMatchObject({ type: 'error', code: 'invalid_message' });
+      expect([conn.currentTickRate, conn.currentRankBy, conn.currentRankCount]).toEqual([
+        10,
+        'price',
+        0,
+      ]);
+      vi.advanceTimersByTime(3000);
+      expect(rankOf()).toHaveLength(0);
+      expect(socket.closedWith).toBeUndefined();
+    });
+    it('not asked for: never sent', () => {
+      openFull();
+      sub('AAPL');
+      cfg({ tickRate: 30, breadth: 150 });
+      cfg({ tickRate: 60, paused: true });
+      cfg({ tickRate: 60, paused: false });
+      run(5000);
+      expect(rankOf()).toHaveLength(0);
+    });
+    it('reports the asked size when it is above the universe', () => {
+      openFull();
+      cfg({ tickRate: 10, rankCount: 20_000 });
+      const [first] = rankOf();
+      expect(first?.count).toBe(20_000);
+      expect(first?.symbols).toHaveLength(150);
+    });
+    it('skips a rank while the client is behind and sends the next one fresh', () => {
+      openFull();
+      cfg({ tickRate: 10, rankCount: 100 });
+      socket.bufferedAmount = 2 * 1024 * 1024;
+      vi.advanceTimersByTime(3000);
+      expect(rankOf()).toHaveLength(1);
+      socket.bufferedAmount = 0;
+      sim.step();
+      vi.advanceTimersByTime(1000);
+      expect(rankOf()).toHaveLength(2);
+      expect(rankOf()[1]?.symbols).toEqual(sim.rank('price', 100));
+    });
+    it('connections asking for the same rank in one step share one sort', () => {
+      openFull();
+      const spy = vi.spyOn(sim, 'rank');
+      const otherSocket = new FakeSocket();
+      const other = new Connection(otherSocket, { simulator: sim, heartbeatMs: 5000 });
+      other.start();
+      cfg({ tickRate: 10, rankCount: 100 });
+      other.handleFrame(JSON.stringify({ type: 'config', tickRate: 10, rankCount: 100 }), false);
+      expect(spy.mock.results[0]?.value).toBe(spy.mock.results[1]?.value);
+      expect(otherSocket.ofType('rank')[0]?.symbols).toEqual(rankOf()[0]?.symbols);
+      other.dispose();
+      spy.mockRestore();
+    });
+    it('is not kept by the next connection', () => {
+      cfg({ tickRate: 10, rankBy: 'change', rankCount: 100 });
+      conn.dispose();
+      openFull();
+      expect([conn.currentRankBy, conn.currentRankCount]).toEqual(['price', 0]);
+      vi.advanceTimersByTime(3000);
+      expect(rankOf()).toHaveLength(0);
+    });
+  });
+
   describe('state is released', () => {
+    it('stops the rank timer on dispose', () => {
+      openFull();
+      cfg({ tickRate: 10, rankCount: 150 });
+      expect(conn.hasTimers).toBe(true);
+      conn.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+      const before = socket.sent.length;
+      vi.advanceTimersByTime(10_000);
+      expect(socket.sent.length).toBe(before);
+    });
+    it('stops the rank timer when a silent client is terminated', () => {
+      openFull();
+      cfg({ tickRate: 10, rankCount: 150 });
+      vi.advanceTimersByTime(10_000);
+      expect(socket.terminated).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
     it('stops the breadth timer on dispose', () => {
       openFull();
       sub('AAPL');

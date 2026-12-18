@@ -226,7 +226,15 @@ describe('Pause and resume', () => {
     click(button('Pause'));
     await Promise.resolve();
     expect(configs().slice(before)).toEqual([
-      { type: 'config', tickRate: 10, paused: true, rowsPerTick: 20, breadth: 151 },
+      {
+        type: 'config',
+        tickRate: 10,
+        paused: true,
+        rowsPerTick: 20,
+        breadth: 151,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
     expect(button('Resume')).toBeDefined();
     expect(q('[role="status"]')?.textContent).toContain('Live');
@@ -303,7 +311,15 @@ describe('Rows per tick', () => {
     click(button('50%'));
     await Promise.resolve();
     expect(configs().slice(before)).toEqual([
-      { type: 'config', tickRate: 10, paused: false, rowsPerTick: 50, breadth: 151 },
+      {
+        type: 'config',
+        tickRate: 10,
+        paused: false,
+        rowsPerTick: 50,
+        breadth: 151,
+        rankBy: 'price',
+        rankCount: 0,
+      },
     ]);
     expect(pressed().map((b) => b.textContent)).toEqual(['50%']);
   });

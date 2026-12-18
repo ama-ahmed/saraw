@@ -8,6 +8,7 @@ describe('client examples from docs/api', () => {
   const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
   it('has an example for every client message', () => {
     expect(files.sort()).toEqual([
+      'config-rank.json',
       'config-stream.json',
       'config.json',
       'subscribe.json',
@@ -59,6 +60,20 @@ describe('parseClientFrame', () => {
     });
     expect(code('{"type":"config","tickRate":30,"breadth":0,"rowsPerTick":1}')).toBe('ok');
   });
+  it('accepts the rank settings at their limits', () => {
+    for (const by of ['price', 'change', 'changePercent']) {
+      const r = parseClientFrame(
+        `{"type":"config","tickRate":10,"rankBy":"${by}","rankCount":20000}`,
+        false,
+      );
+      expect(r).toEqual({
+        ok: true,
+        message: { type: 'config', tickRate: 10, rankBy: by, rankCount: 20_000 },
+      });
+    }
+    expect(code('{"type":"config","tickRate":10,"rankCount":0}')).toBe('ok');
+    expect(code('{"type":"config","tickRate":10,"rankBy":"change"}')).toBe('ok');
+  });
   it('refuses a config with any unusable setting', () => {
     for (const bad of [
       '"paused":"yes"',
@@ -74,6 +89,15 @@ describe('parseClientFrame', () => {
       '"breadth":1.5',
       '"breadth":"1000"',
       '"breadth":null',
+      '"rankBy":"volume"',
+      '"rankBy":"Price"',
+      '"rankBy":1',
+      '"rankBy":null',
+      '"rankCount":-1',
+      '"rankCount":20001',
+      '"rankCount":1.5',
+      '"rankCount":"151"',
+      '"rankCount":null',
     ]) {
       expect(code(`{"type":"config","tickRate":60,${bad}}`), bad).toBe('invalid_message');
     }
