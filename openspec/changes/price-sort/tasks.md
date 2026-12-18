@@ -49,4 +49,4 @@ contract wins.
 
 ## 5. Wrap-up
 
-- [ ] 5.1 README (features, decisions table), Session log in `docs/ai-workflow.md`, archive.
+- [x] 5.1 README (features, decisions table), Session log in `docs/ai-workflow.md`, archive.

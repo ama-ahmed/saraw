@@ -857,3 +857,40 @@ and `watchlist`. No new package.
   universe smaller than 20,000; `setTickRate` sends a `config` when the rate is unchanged; the
   storage-blocked Pause step and the readout live-region check are weak; the restart-schedule
   test passes either way; the Resume test asserts a `hover:bg-primary` class.
+
+### Session 8: feature 7, price sorting (2026-12-18)
+
+**Asked.** Sort the list by Price, Change and Change %, with rows changing places when their
+values cross. The user asked to run it in the main session with agents rather than a new
+session, to save tokens.
+
+**Decided with the user.** Rows move once a second (not every tick, not on a "Re-sort"
+button). A lighter run: the same proposal and contract gates, then one builder agent per app in
+parallel, one test-engineer agent, and one read-only review round instead of the
+`build-feature` workflow and its evaluate loop of up to 4 rounds.
+
+**Design.** The browser holds live prices only for the rows on screen, so the server ranks:
+`config` gained `rankBy` and `rankCount`, and a new `rank` message carries the symbols in
+ascending order once a second, timed like `breadth` (decision 0021). Measured: 156 KB and
+4.2 ms of sorting a second at 20,000 stocks, 1 KB at 151.
+
+**Run.**
+- Gate 1 (proposal) and gate 2 (contract) approved by the user. As in Session 7, the contract
+  left 4 example-list tests failing until the build updated them.
+- Builders: backend 373 server tests, frontend 498 web tests, in parallel; `pnpm check` 871.
+- test-engineer: `e2e/price-sort.spec.ts` (4 tests, 40 of 40 over 10 repeats),
+  `e2e/ui/price-sort.spec.ts` (20 of 20), a perf case at 5,000 stocks with a price sort (p95
+  3.5 to 4.1 ms, no long frame, 3 of 3). Whole `pnpm e2e`: 236 passed, 1 failed (the
+  stock-list "fast scrolling … within 150 ms" test, 42 symbols subscribed against a limit of
+  39, default symbol sort; 10 of 10 on its own); `pnpm e2e:perf` 7 of 7.
+- Review: nothing blocking, 4 nits. Fixed: the last rank is dropped when the rank field
+  changes, so an old order cannot come back (one test added, `pnpm check` 872). Left: a rank
+  `count` above a test universe's size; Markets holds its last order with a state update during
+  render (React's documented pattern, about once a second); the shared rank array is not frozen.
+
+**Scenario changes after the proposal gate.** None.
+
+**Follow-ups.**
+- Hold the order while the pointer is over the list, so a click never lands on a moving row.
+- The stock-list fast-scroll test failed once under the full suite's load; watch it.
+- FPS by hand on the 120 Hz Mac (still open).

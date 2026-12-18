@@ -15,7 +15,8 @@ updating 60 times a second.
 **What you can do**
 
 - **Markets** (`/`): 151 real tickers with live price, change and change %. Search by symbol
-  or name, and sort by symbol or sector. A toolbar runs the stream like a trading desk's stress
+  or name, and sort by symbol, sector, price, change or change % (a price sort re-orders the rows
+  once a second, see [Price sorting](#price-sorting)). A toolbar runs the stream like a trading desk's stress
   test (see [Live controls](#live-controls)):
   - switch the list to 1,000, 5,000 or 20,000 stocks without restarting anything;
   - pause and resume prices;
@@ -40,6 +41,7 @@ updating 60 times a second.
 - [Tests](#tests)
 - [Architecture](#architecture)
 - [Live controls](#live-controls)
+- [Price sorting](#price-sorting)
 - [Key decisions](#key-decisions)
 - [Quality numbers](#quality-numbers)
 - [How it was built: the AI setup](#how-it-was-built-the-ai-setup)
@@ -285,6 +287,27 @@ long animation frame, 59 messages a second. Switching from 151 to 20,000 under l
 frame. The server simulates every one of the 20,000 stocks 60 times a second for 11 to 12 % of
 one core with no client (limit 15 %).
 
+## Price sorting
+
+Price, Change and Change % sort high to low on the first press, low to high on the second; on a
+phone they are in the sort select. The browser only holds live prices for the rows on screen,
+so it cannot rank 20,000 stocks by itself. The server ranks them: while a price sort is on, the
+app sends `rankBy` and `rankCount` in its `config`, and the server answers with a `rank`
+message once a second, the symbols of the list in ascending order
+([0021](docs/decisions/0021-price-sort-ranked-by-the-server.md)). The app reverses it for high
+to low and applies search and the watchlist view on top. Prices keep updating live between two
+orders, so two neighbouring rows can be out of order for up to a second; while paused or
+offline the order stays as it is.
+
+| Stocks | `rank` message | Server sort |
+|---|---|---|
+| 151 | 1.0 KB | 0.03 ms |
+| 5,000 | 38.9 KB | 0.95 ms |
+| 20,000 | 156 KB | 4.2 ms |
+
+With a price sort on at 5,000 stocks, 60 updates a second and 50 % rows per tick, frame work
+p95 is 3.5 to 4.1 ms with no long animation frame (headless Chromium).
+
 ## Key decisions
 
 Each real choice has a note with the options and what was given up
@@ -312,6 +335,7 @@ Each real choice has a note with the options and what was given up
 | [0018](docs/decisions/0018-watchlist-store.md) | The watchlist: a small store over localStorage, shown as a view of Markets |
 | [0019](docs/decisions/0019-server-build-shutdown-and-smoke-test.md) | Build the server with tsc, shut down with 1001, smoke-test two origins |
 | [0020](docs/decisions/0020-live-controls-universe-and-visible-rows.md) | Live controls: one 20,000-stock universe, gzip by hand, sampled batches, visible rows only |
+| [0021](docs/decisions/0021-price-sort-ranked-by-the-server.md) | Price sorting: the server ranks the stocks and sends the order once a second |
 
 ## Quality numbers
 
@@ -434,6 +458,8 @@ The workflows' stop rules were dry-run with fake agents (57 cases) before they r
   placeholder. On desktop, "Updates per second" sits on its own line under the toolbar: the five
   controls need about 1,090 px and the page column is 1,056 px. On a phone, the two option
   groups of the toolbar are not aligned the same way.
+- **Price-sorted rows move under the pointer** once a second, so a click can land on a row that
+  just moved. Holding the order while the pointer is over the list would fix it.
 - **Breadth pills lag a size change.** After picking another stock count, the pills keep the
   previous list's counts until the server's next breadth (up to about a second), and while
   paused until Resume.
