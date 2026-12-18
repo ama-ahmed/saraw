@@ -43,9 +43,9 @@ contract wins.
 
 ## 4. Tests
 
-- [ ] 4.1 e2e: sort by Price on desktop and Change % on a phone against the real server; rows
+- [x] 4.1 e2e: sort by Price on desktop and Change % on a phone against the real server; rows
   follow the rank within 2 s; axe has no serious violations with a price sort on.
-- [ ] 4.2 `pnpm e2e:perf` still passes with a price sort on at 5,000 stocks (p95 under 8 ms).
+- [x] 4.2 `pnpm e2e:perf` still passes with a price sort on at 5,000 stocks (p95 under 8 ms).
 
 ## 5. Wrap-up
 

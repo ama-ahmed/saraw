@@ -56,6 +56,8 @@ export interface SentFrame {
     paused?: boolean;
     rowsPerTick?: number;
     breadth?: number;
+    rankBy?: string;
+    rankCount?: number;
   };
 }
 
@@ -70,6 +72,10 @@ export interface ReceivedFrame {
   declining?: number;
   /** Symbols of a `quotes` or `snapshot` message. */
   symbols?: string[];
+  /** `by` of a `rank` message (its `count` is in `count`). */
+  by?: string;
+  /** `symbols` of a `rank` message: ascending order of `by`. */
+  rankSymbols?: string[];
 }
 
 type Mode = 'proxy' | 'hold' | 'refuse-version';
@@ -173,6 +179,8 @@ export class SocketSpy {
           count?: number;
           advancing?: number;
           declining?: number;
+          by?: string;
+          symbols?: string[];
         } = {};
         try {
           message = JSON.parse(String(raw));
@@ -190,6 +198,8 @@ export class SocketSpy {
           advancing: message.advancing,
           declining: message.declining,
           symbols: message.quotes?.map((q) => q.symbol),
+          by: message.type === 'rank' ? message.by : undefined,
+          rankSymbols: message.type === 'rank' ? message.symbols : undefined,
         });
         for (const quote of message.quotes ?? []) this.lastQuote.set(quote.symbol, quote);
         route.send(raw);
