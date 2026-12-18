@@ -61,7 +61,7 @@ function Row({
       onClick={() => onPress(sector)}
       data-direction={direction}
       className={cn(
-        'relative grid h-10 w-full grid-cols-[minmax(0,1fr)_48px_60px_56px] items-center gap-2.5 lg:grid-cols-[minmax(0,158px)_minmax(40px,1fr)_58px_56px] lg:gap-2.5 rounded-md px-2.5 text-left text-[13px] leading-[18px] outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-ring lg:h-6',
+        'relative grid h-10 w-full grid-cols-[minmax(0,1fr)_48px_60px_56px] items-center gap-2.5 lg:grid-cols-[minmax(0,158px)_minmax(40px,1fr)_58px_56px] lg:gap-2.5 rounded-md px-2.5 text-left text-[13px] leading-[18px] outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-solid focus-visible:outline-ring lg:h-[22px]',
         pressed &&
           'bg-primary/10 outline-2 outline-offset-1 outline-solid outline-primary hover:bg-primary/10',
       )}
@@ -155,7 +155,7 @@ export const SectorBars = memo(function SectorBars({
             '--rows-3': Math.ceil(rows.length / 3),
           } as React.CSSProperties
         }
-        className="-mx-2.5 mt-1 grid gap-x-6 lg:grid-flow-col lg:grid-cols-2 lg:grid-rows-[repeat(var(--rows-2),auto)] xl:grid-cols-3 xl:grid-rows-[repeat(var(--rows-3),auto)]"
+        className="mt-1 grid gap-x-6 rounded-xl border border-border bg-card px-1.5 py-0.5 lg:grid-flow-col lg:grid-cols-2 lg:grid-rows-[repeat(var(--rows-2),auto)] xl:grid-cols-3 xl:grid-rows-[repeat(var(--rows-3),auto)]"
       >
         {rows.map(({ sector, figures }) => (
           <Row

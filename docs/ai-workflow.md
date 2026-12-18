@@ -976,3 +976,8 @@ order" and the A to Z test ran 30 of 30 over 10 repeats.
 **Follow-ups.**
 - The perf suite's intermittent failure (2 of 7 runs here): capture the failing assertion and
   compare with main.
+
+**After the merge.** The user asked for the white card behind the sector bars back (it had been
+dropped to save height). Restored on `fix/sector-card`; the card first cost 12 px and five list
+e2e tests that compare the visible rows failed, so the rows went from 24 to 22 px with 2 px
+padding: the section is no taller than before. `pnpm check` 968; `pnpm e2e` 290 passed, 1 skipped.
