@@ -623,6 +623,11 @@ export class MarketSocket {
     if (rankBy === this.rankBy) return true;
     this.rankBy = rankBy;
     this.notifySettings();
+    // A rank by the old field no longer applies: dropping it keeps an old order from coming back.
+    if (this.latestRank) {
+      this.latestRank = null;
+      this.notifyRank();
+    }
     this.requestConfig();
     return true;
   }

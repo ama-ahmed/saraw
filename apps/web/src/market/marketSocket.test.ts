@@ -922,6 +922,19 @@ describe('latest rank', () => {
     expect(notified).toBe(1);
   });
 
+  it('is cleared when the field changes, so an old order cannot come back', async () => {
+    const { socket } = await live();
+    FakeSocket.last.receive(rank());
+    let notified = 0;
+    socket.subscribeRank(() => notified++);
+    socket.setRankBy('change');
+    expect(socket.getRank()).toBeNull();
+    expect(notified).toBe(1);
+    socket.setRankBy('price');
+    expect(socket.getRank()).toBeNull();
+    expect(notified).toBe(1);
+  });
+
   it('ignores a rank whose count is not the one last asked for', async () => {
     const { socket } = await live();
     socket.setRankCount(2);
