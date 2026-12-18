@@ -13,9 +13,9 @@
 
 ## 3. Tests
 
-- [ ] 3.1 Update the e2e and `@ui` tests that use the tiles; e2e for "Fixed order"; axe and
+- [x] 3.1 Update the e2e and `@ui` tests that use the tiles; e2e for "Fixed order"; axe and
   screenshots desktop and phone. Full `pnpm e2e`, `pnpm check`.
 
 ## 4. Wrap-up
 
-- [ ] 4.1 README line, Session 10 log, archive.
+- [x] 4.1 README line, Session 10 log, archive.

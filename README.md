@@ -16,7 +16,7 @@ updating 60 times a second.
 
 - **Markets** (`/`): a market dashboard over 151 real tickers (see
   [Markets dashboard](#markets-dashboard)). A summary on top: market breadth as a gauge, the top
-  gainer and loser, the most active stocks, and a tile per sector with its average change. Below
+  gainer and loser, the most active stocks, and a bar per sector with its average change. Below
   it a table with live price, change, change %, the day's range, a line of the day, volume and
   market cap. Only the table scrolls, so the summary and the filters stay in view. Search by
   symbol or name, filter by sector, and sort by any column (a sort by a live value re-orders the
@@ -325,8 +325,9 @@ canvas ([0022](docs/decisions/0022-table-scrolls-on-desktop-and-dashboard-data.m
   height left (at least 220 px) and scrolls in its own box with its header pinned, so zooming
   out or a taller window shows more rows. On a phone the page scrolls with cards, as before.
 - **Summary**: breadth as a gauge, the top gainer and loser, and the 3 most active stocks by
-  volume. **Sectors today**: one tile per sector, best first, with its average change and its
-  up and down counts; pressing a tile filters the table. "Hide summary" folds both away and is
+  volume. **Sectors today**: one row per sector, A to Z (the order never changes with the
+  figures), with a bar for its average change and its up and down counts; pressing a row
+  filters the table. "Hide summary" folds both away and is
   remembered.
 - **Sector filter**: a dropdown, a chip that clears it, and each row's sector chip.
 - **Columns**: Day range (session low to high, a marker at the price, a tick at the previous
