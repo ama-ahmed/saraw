@@ -3,7 +3,7 @@ import { direction, formatChangePercent, MISSING } from '@/lib/format.ts';
 import { cn } from '@/lib/utils.ts';
 import { useQuote } from '@/market/market.tsx';
 import type { History, Range } from '@/market/protocol/history.ts';
-import { rangeFigures } from './rangeFigures.ts';
+import { baseOfPoints, rangeFigures } from './rangeFigures.ts';
 import { RANGE_WORDS } from './summary.ts';
 
 export const CHART_HEADING_ID = 'chart-heading';
@@ -23,7 +23,7 @@ export function ChartHeading({
 }) {
   const quote = useQuote(symbol, { retain: false });
   const points = history.data?.range === range ? history.data.points : undefined;
-  const figures = points ? rangeFigures(points, quote?.price) : null;
+  const figures = points ? rangeFigures(baseOfPoints(points), quote?.price) : null;
   const dir = direction(figures?.change);
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

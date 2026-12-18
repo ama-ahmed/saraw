@@ -1,18 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { Button } from '@/components/ui/button.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { sectorStyle } from '@/list/sector.ts';
 import { HistoryNotFoundError, type Range } from '@/market/protocol/history.ts';
-import type { Stock } from '@/market/protocol/schemas.ts';
+import { type Stock, SYMBOL_PATTERN } from '@/market/protocol/schemas.ts';
+import { type RangeFigures, StockNotFoundError } from '@/market/protocol/summary.ts';
 import { BackLink } from '@/routing/BackLink.tsx';
 import { GoToMarkets } from '@/routing/GoToMarkets.tsx';
 import { ScreenHeading } from '@/routing/screen.tsx';
 import { pageTitle } from '@/routing/titles.ts';
 import { ConnectionBanner } from '@/screens/ConnectionBanner.tsx';
 import { ConnectionChip } from '@/screens/Header.tsx';
-import { useStocks } from '@/stocks/useStocks.ts';
 import { WatchStar } from '@/watchlist/WatchStar.tsx';
 import { CHART_HEADING_ID, ChartHeading } from './ChartHeading.tsx';
 import { ChartSection } from './ChartSection.tsx';
@@ -21,7 +21,8 @@ import { historyQuery } from './historyQuery.ts';
 import { LiveTicks } from './LiveTicks.tsx';
 import { PricePanel } from './PricePanel.tsx';
 import { RangeCards, readRange } from './RangeCards.tsx';
-import { APP_STARTED_AT, resolveStock } from './resolveStock.ts';
+import { resolveStock } from './resolveStock.ts';
+import { cachedStock, summaryQuery } from './summaryQuery.ts';
 import { withParam } from './withParam.ts';
 
 const MAIN = 'mx-auto min-h-screen w-full max-w-[1320px] px-4 py-6 sm:px-8 sm:py-6';
@@ -112,7 +113,11 @@ function Notice({
 
 /** The page of one stock. Reads the list and the history; prices are read by the leaves. */
 export function StockPage({ symbol }: { symbol: string }) {
-  const stocks = useStocks();
+  const client = useQueryClient();
+  // The page never asks for the stock list: one stock's summary, and the selected history.
+  // A symbol that could never be one asks the server nothing.
+  const possible = SYMBOL_PATTERN.test(symbol);
+  const summary = useQuery(summaryQuery(symbol, possible));
   const search = useSearch();
   const [, navigate] = useLocation();
   const { range, dirty } = readRange(search);
@@ -124,19 +129,15 @@ export function StockPage({ symbol }: { symbol: string }) {
     navigate(`/stocks/${encodeURIComponent(symbol)}${rest ? `?${rest}` : ''}`, { replace: true });
   }, [dirty, search, symbol, navigate]);
 
-  const list = {
-    data: stocks.data,
-    dataUpdatedAt: stocks.dataUpdatedAt,
-    isError: stocks.isError,
-  };
-  const listSaysUnknown = resolveStock(symbol, list, false, APP_STARTED_AT).kind === 'unknown';
-  const history = useQuery(historyQuery(symbol, range, !listSaysUnknown));
-  const view = resolveStock(
-    symbol,
-    list,
-    history.error instanceof HistoryNotFoundError,
-    APP_STARTED_AT,
-  );
+  const summaryNotFound = summary.error instanceof StockNotFoundError;
+  // Both start together; a 404 from the summary stops the history.
+  const history = useQuery(historyQuery(symbol, range, possible && !summaryNotFound));
+  const view = resolveStock(symbol, {
+    summary: summary.data?.stock,
+    notFound: summaryNotFound || history.error instanceof HistoryNotFoundError,
+    summaryFailed: summary.isError,
+    cached: cachedStock(client, symbol),
+  });
 
   if (view.kind === 'unknown') {
     return (
@@ -159,8 +160,8 @@ export function StockPage({ symbol }: { symbol: string }) {
           action={
             <Button
               type="button"
-              onClick={() => void stocks.refetch()}
-              disabled={stocks.isFetching}
+              onClick={() => void summary.refetch()}
+              disabled={summary.isFetching}
               className="h-10 px-4 text-sm font-semibold"
             >
               Try again
@@ -179,7 +180,7 @@ export function StockPage({ symbol }: { symbol: string }) {
       stock={stock}
       range={range}
       history={history}
-      historiesEnabled={!listSaysUnknown}
+      ranges={summary.data?.ranges}
       onRange={(next) => {
         navigate(`/stocks/${encodeURIComponent(symbol)}?${withParam(search, 'range', next)}`, {
           replace: true,
@@ -194,14 +195,15 @@ function Ready({
   stock,
   range,
   history,
-  historiesEnabled,
+  ranges,
   onRange,
 }: {
   symbol: string;
   stock: Stock | undefined;
   range: Range;
   history: React.ComponentProps<typeof ChartSection>['history'];
-  historiesEnabled: boolean;
+  /** Each range's figures from the summary, for the cards. */
+  ranges: Partial<Record<Range, RangeFigures>> | undefined;
   onRange: (range: Range) => void;
 }) {
   // The chart's code starts downloading with the page, next to the history requests.
@@ -223,7 +225,7 @@ function Ready({
           <PricePanel symbol={symbol} stock={stock} />
         </div>
         <div className="lg:col-start-1 lg:row-start-1" data-slot="range-cards">
-          <RangeCards symbol={symbol} range={range} enabled={historiesEnabled} onChange={onRange} />
+          <RangeCards symbol={symbol} range={range} ranges={ranges} onChange={onRange} />
         </div>
         <section
           aria-labelledby={CHART_HEADING_ID}

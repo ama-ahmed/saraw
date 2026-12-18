@@ -284,6 +284,10 @@ export async function fetchHistory(
 export const historyUrl = (symbol: string) =>
   new RegExp(`/api/stocks/${symbol.replace('.', '\\.')}/history`);
 
+/** A matcher for one stock's summary, `GET /api/stocks/{symbol}` (not its history). */
+export const summaryUrl = (symbol: string) =>
+  new RegExp(`/api/stocks/${symbol.replace('.', '\\.')}(\\?|$)`);
+
 /** The connection chip. The app also holds one hidden live region (`role="status"`) for the watchlist. */
 export const connectionChip = (page: Page) => page.locator('[role="status"]:not([data-announcer])');
 

@@ -612,9 +612,12 @@ rows 2–3; panel: column 2, rows 1–2; ticks: column 2, row 3).
   `ink-muted`), the return (20/24, 700, gain or loss color, `—` until loaded) and the low to
   high (12/16, `ink-muted`). `surface`, `line` border, 12 px radius, at least 84 px high;
   the selected card has an `accent` border on a 10 % `accent` tint. The return runs from the
-  range's first history point to the latest price, and the low and high take the latest price
-  in, so the cards follow the live price (each card is its own leaf; a tick re-renders the
-  four figures, not the page). The page asks for all four histories when it opens.
+  range's first price to the latest price, and the low and high take the latest price in, so
+  the cards follow the live price (each card is its own leaf; a tick re-renders the four
+  figures, not the page). The first, low and high come with the stock
+  (`GET /api/stocks/{symbol}`); the selected card uses its loaded history, so it matches the
+  chart heading. The page asks for the stock and the selected range's history when it opens,
+  and for another history only when its card is picked; never for the stock list.
 - **Chart section.** One `surface` card, 16 px radius and padding: the heading "AAPL over the
   past day +0.84%" (15/20, 700; the figure in the return's color, the same number as the
   selected card), "High and low marked on the line" on the right in `ink-muted`, then the
@@ -622,7 +625,7 @@ rows 2–3; panel: column 2, rows 1–2; ticks: column 2, row 3).
 - **Price panel.** A `surface` card, a region named "Price": the price (36/42, 700, with the
   flash), change and change percent "since previous close"; "Day range" as a 6 px track with a
   marker at the price between the quote's `low` and `high`; then rows of 13/18 with `line`
-  dividers: "Volume" (the quote's), "Average volume" (the stock list's), "Previous close"
+  dividers: "Volume" (the quote's), "Average volume" (the stock's), "Previous close"
   (`price − change`), "Market cap". `—` before the first quote.
 - **Live ticks.** A `surface` card headed "Live ticks", "Newest first": the last nine updates of
   this stock since the page opened, each `HH:MM:SS` (24 h), ▲ or ▼ with the price in the gain
@@ -655,14 +658,15 @@ rows 2–3; panel: column 2, rows 1–2; ticks: column 2, row 3).
 
 | State | What you see |
 |---|---|
-| Stock list loading, nothing cached | Skeletons in place of the name, symbol and sector; price shows `—`; the chart area loads in parallel |
-| History loading | Range cards active, each `—` until its history loads; the chart card holds a skeleton of the same height (`aria-busy`) |
+| Stock loading, nothing cached | Skeletons in place of the name, symbol and sector; price shows `—`; the chart area loads in parallel. Opened from Markets, the name and sector show at once from the cached list |
+| Stock's figures loading | Range cards active, each `—` until the stock's figures arrive (the selected one until its history loads) |
+| History loading | The chart card holds a skeleton of the same height (`aria-busy`) |
 | No price yet | `—` in price, change, change percent and the panel's quote figures; cards and chart show the history; live ticks wait |
 | History failed | In the card: "Couldn't load the price history", "The server didn't answer. Check that it's running, then try again.", button "Try again". Price, panel, cards and ticks keep working |
 | Chart code failed | In the card: "Couldn't load the chart", "Check your connection, then try again.", button "Try again" |
 | Offline, no history yet | In the card: "You're offline. The chart will load when your connection is back." The offline banner shows above, as on Markets |
-| Stock not found | No price, cards, chart or ticks. Heading "No stock called NOPE", "Check the symbol, or find the stock in Markets.", primary link "Go to Markets" |
-| Stock list failed, nothing cached | "Couldn't load this stock", "The server didn't answer. Check that it's running, then try again.", button "Try again" |
+| Stock not found (the server answers 404 for the stock or its history; a cached list never decides it) | No price, cards, chart or ticks. Heading "No stock called NOPE", "Check the symbol, or find the stock in Markets.", primary link "Go to Markets" |
+| Stock failed, nothing cached (with the stock in a cached list, the page stays up and the cards show `—`) | "Couldn't load this stock", "The server didn't answer. Check that it's running, then try again.", button "Try again" |
 | Reconnecting, offline, out of date | The same banners as Markets, under the header |
 
 **Page not found** (any other address): heading "Page not found", "There's nothing at this

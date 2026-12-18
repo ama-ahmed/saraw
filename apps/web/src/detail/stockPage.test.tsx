@@ -8,6 +8,7 @@ import { FakeSocket } from '@/market/fakeSocket.ts';
 import { resetRouting } from '@/routing/entries.ts';
 import { fake } from '@/testing/fakeCharts.ts';
 import { createHarness, type Harness, jsonResponse, waitFor } from '@/testing/harness.tsx';
+import { summaryResponse, summarySymbol } from '@/testing/summaryMock.ts';
 
 vi.mock('lightweight-charts', async () => (await import('@/testing/fakeCharts.ts')).fakeLib);
 
@@ -40,8 +41,8 @@ const stocks = [
 let h: Harness;
 let fetchMock: ReturnType<typeof vi.fn>;
 let historyStatus: () => number;
-let listStatus: () => number;
-let listDelay: Promise<void> | null;
+let summaryStatus: () => number;
+let summaryDelay: Promise<void> | null;
 
 const text = () => h.container.textContent ?? '';
 const q = <T extends Element>(selector: string) => h.container.querySelector<T>(selector);
@@ -93,8 +94,8 @@ beforeEach(() => {
   resetRouting();
   setViewport(1280);
   historyStatus = () => 200;
-  listStatus = () => 200;
-  listDelay = null;
+  summaryStatus = () => 200;
+  summaryDelay = null;
   fetchMock = vi.fn(async (input: unknown) => {
     const url = String(input);
     const history = /\/api\/stocks\/([^/]+)\/history\?range=(\w+)/.exec(url);
@@ -107,9 +108,12 @@ beforeEach(() => {
       if (status !== 200) return jsonResponse({ code: 'internal_error', message: 'x' }, status);
       return jsonResponse(historyBody(history[2] as R, symbol));
     }
-    await listDelay;
-    const status = listStatus();
-    if (status !== 200) return jsonResponse({ code: 'internal_error', message: 'x' }, status);
+    if (summarySymbol(url) !== undefined) {
+      await summaryDelay;
+      const status = summaryStatus();
+      if (status !== 200) return jsonResponse({ code: 'internal_error', message: 'x' }, status);
+      return summaryResponse(url, stocks) as Response;
+    }
     return jsonResponse({ stocks });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -144,9 +148,25 @@ describe('Stock facts', () => {
     expect(all('h1')).toHaveLength(1);
   });
 
-  it('shows placeholders while the list loads, then the facts', async () => {
+  it('makes no stock list request', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    await drawn();
+    expect(urls().some((u) => /\/api\/stocks(\?|$)/.test(u))).toBe(false);
+    expect(urls().some((u) => u.endsWith('/api/stocks/AAPL'))).toBe(true);
+  });
+
+  it('shows the facts of a cached list at once while the summary is slow', async () => {
+    summaryDelay = new Promise(() => {});
+    h.queryClient.setQueryData(['stocks', 151], stocks, { updatedAt: 1 });
+    await open('/stocks/AAPL');
+    expect(q('h1')?.textContent).toBe('Apple Inc.');
+    expect(text()).toContain('Technology');
+  });
+
+  it('shows placeholders while the summary loads with nothing cached, then the facts', async () => {
     let release: () => void = () => {};
-    listDelay = new Promise<void>((r) => {
+    summaryDelay = new Promise<void>((r) => {
       release = r;
     });
     await open('/stocks/AAPL');
@@ -243,7 +263,7 @@ describe('The page subscribes to its own stock', () => {
     await waitFor(() => expect(sent('subscribe')).toContain('MSFT'));
   });
 
-  it('never subscribes to a symbol that is not in the list', async () => {
+  it('never subscribes to a symbol the server does not know', async () => {
     await open('/stocks/NOPE');
     await waitFor(() => expect(text()).toContain('No stock called NOPE'));
     expect(sent('subscribe')).not.toContain('NOPE');
@@ -251,20 +271,21 @@ describe('The page subscribes to its own stock', () => {
 });
 
 describe('Range tabs', () => {
-  it('selects the Past day card by default, draws 1D and asks for all four histories', async () => {
+  it('selects the Past day card by default and asks for the summary and the 1D history only', async () => {
     await open('/stocks/AAPL');
     await drawn();
     expect(tab('1D')?.getAttribute('aria-selected')).toBe('true');
     expect(q('[role="tablist"]')?.getAttribute('aria-label')).toBe('Range');
     expect(fake.series.data).toHaveLength(288);
-    await waitFor(() =>
-      expect(
-        urls()
-          .filter((u) => u.includes('/history'))
-          .map((u) => u.split('range=')[1])
-          .sort(),
-      ).toEqual(['1D', '1M', '1W', '1Y']),
-    );
+    const histories = () =>
+      urls()
+        .filter((u) => u.includes('/history'))
+        .map((u) => u.split('range=')[1]);
+    expect(histories()).toEqual(['1D']);
+    expect(urls().filter((u) => u.endsWith('/api/stocks/AAPL'))).toHaveLength(1);
+    click(tab('1M'));
+    await waitFor(() => expect(fake.series.data).toHaveLength(360));
+    expect(histories()).toEqual(['1D', '1M']);
   });
 
   it('switching replaces the entry, shows the new range and its text alternative', async () => {
@@ -314,18 +335,23 @@ describe('Range tabs', () => {
 });
 
 describe('Range returns', () => {
-  it('shows each range from its first point to the latest price, and follows the price', async () => {
+  const card = (range: R) => ({
+    change: tab(range)?.querySelector('[data-testid="range-change"]')?.textContent,
+    span: tab(range)?.querySelector('[data-testid="range-span"]')?.textContent,
+  });
+
+  it('shows each range from the summary, the selected one from its history, following the price', async () => {
     await open('/stocks/AAPL');
     await drawn();
-    const card = (range: R) => ({
-      change: tab(range)?.querySelector('[data-testid="range-change"]')?.textContent,
-      span: tab(range)?.querySelector('[data-testid="range-span"]')?.textContent,
-    });
-    // Every history runs from 100 to 102.50 with points between 101 and 101.60.
-    await waitFor(() => expect(card('1Y').change).toBe('+2.50%'));
-    expect(card('1D')).toEqual({ change: '+2.50%', span: '$100.00 – $102.50' });
+    // The summary gives every range first 100, low 100, high 102.50; the 1D history runs from
+    // 100 to 102.50. Before a quote only the selected card knows a latest price.
+    await waitFor(() =>
+      expect(card('1D')).toEqual({ change: '+2.50%', span: '$100.00 – $102.50' }),
+    );
+    expect(card('1W')).toEqual({ change: '—', span: '$100.00 – $102.50' });
     snapshot('AAPL', 103);
     expect(card('1W')).toEqual({ change: '+3.00%', span: '$100.00 – $103.00' });
+    expect(card('1Y').change).toBe('+3.00%');
     snapshot('AAPL', 99, -1, LAST + 2000);
     expect(card('1M')).toEqual({ change: '−1.00%', span: '$99.00 – $102.50' });
     expect(tab('1M')?.querySelector('[data-testid="range-change"]')?.className).toContain(
@@ -333,12 +359,21 @@ describe('Range returns', () => {
     );
   });
 
-  it('shows a dash on a card until its history loads', async () => {
-    historyStatus = () => 500;
+  it('the selected card and the chart heading show the same change', async () => {
+    await open('/stocks/AAPL?range=1M');
+    await drawn();
+    snapshot('AAPL', 101.5);
+    await waitFor(() => expect(card('1M').change).toBe('+1.50%'));
+    expect(q('[data-testid="chart-change"]')?.textContent).toBe(card('1M').change);
+  });
+
+  it('shows a dash on the cards until the summary loads', async () => {
+    summaryDelay = new Promise(() => {});
+    h.queryClient.setQueryData(['stocks', 151], stocks, { updatedAt: 1 });
     await open('/stocks/AAPL');
     await waitFor(() => expect(tab('1W')).toBeDefined());
-    expect(tab('1W')?.querySelector('[data-testid="range-change"]')?.textContent).toBe('—');
-    expect(tab('1W')?.querySelector('[data-testid="range-span"]')?.textContent).toBe('—');
+    snapshot('AAPL', 103);
+    expect(card('1W')).toEqual({ change: '—', span: '—' });
   });
 });
 
@@ -537,7 +572,7 @@ describe('Text alternative', () => {
         body.points[6] = { ...(body.points[6] as { ts: number }), price: 103 };
         return jsonResponse(body);
       }
-      return jsonResponse({ stocks });
+      return summaryResponse(String(input), stocks) ?? jsonResponse({ stocks });
     });
     await open('/stocks/AAPL?range=1W');
     await drawn();
@@ -550,7 +585,7 @@ describe('Text alternative', () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       if (String(input).includes('/history'))
         return jsonResponse(historyBody('1D', 'AAPL', 100, 100));
-      return jsonResponse({ stocks });
+      return summaryResponse(String(input), stocks) ?? jsonResponse({ stocks });
     });
     await open('/stocks/AAPL');
     await drawn();
@@ -707,9 +742,9 @@ describe('Stock not found', () => {
     expect(fake.charts).toHaveLength(0);
   });
 
-  it('does not decide from a cached list alone', async () => {
+  it('a cached list without the stock does not decide it', async () => {
     let release: () => void = () => {};
-    listDelay = new Promise<void>((r) => {
+    summaryDelay = new Promise<void>((r) => {
       release = r;
     });
     h.queryClient.setQueryData(['stocks', 151], stocks.slice(1), { updatedAt: 1 });
@@ -720,25 +755,53 @@ describe('Stock not found', () => {
     await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
   });
 
-  it('decides from a list fetched from the server', async () => {
+  it('a cached list with the stock does not outvote the server', async () => {
+    h.queryClient.setQueryData(
+      ['stocks', 151],
+      [...stocks, { symbol: 'ZZZ', name: 'Gone Inc.', sector: 'Energy' }],
+      { updatedAt: 1 },
+    );
+    await open('/stocks/ZZZ');
+    await waitFor(() => expect(text()).toContain('No stock called ZZZ'));
+  });
+
+  it("decides from the server's 404", async () => {
     await open('/stocks/ZZZ');
     await waitFor(() => expect(text()).toContain('No stock called ZZZ'));
   });
 
   it('knows a symbol that could never be one at once', async () => {
-    listDelay = new Promise(() => {});
+    summaryDelay = new Promise(() => {});
     await open('/stocks/not%20a%20symbol');
     await waitFor(() => expect(text()).toContain('No stock called'));
-    expect(urls().some((u) => u.includes('/history'))).toBe(false);
+    expect(urls().some((u) => u.includes('/api/stocks/'))).toBe(false);
   });
 });
 
-describe('Stock list unavailable', () => {
-  it('says it could not load the stock, then retries', async () => {
-    listStatus = () => 500;
+describe('Stock unavailable', () => {
+  const summaryFailed = () => h.queryClient.getQueryState(['stock', 'AAPL'])?.status === 'error';
+
+  it('stays up with cached facts when the summary fails, its cards showing a dash', async () => {
+    summaryStatus = () => 500;
+    h.queryClient.setQueryData(['stocks', 151], stocks, { updatedAt: 1 });
+    await open('/stocks/AAPL');
+    await drawn();
+    snapshot('AAPL', 103);
+    await waitFor(
+      () => expect(urls().filter((u) => u.endsWith('/api/stocks/AAPL')).length).toBeGreaterThan(1),
+      5000,
+    );
+    await waitFor(() => expect(summaryFailed()).toBe(true), 5000);
+    expect(q('h1')?.textContent).toBe('Apple Inc.');
+    expect(q('[data-testid="live-price"]')?.textContent).toBe('$103.00');
+    expect(tab('1W')?.querySelector('[data-testid="range-change"]')?.textContent).toBe('—');
+  });
+
+  it('says it could not load the stock with nothing cached, then retries', async () => {
+    summaryStatus = () => 500;
     await open('/stocks/AAPL');
     await waitFor(() => expect(text()).toContain("Couldn't load this stock"), 5000);
-    listStatus = () => 200;
+    summaryStatus = () => 200;
     click(button('Try again'));
     await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
   });
@@ -790,15 +853,20 @@ describe('Offline', () => {
     h.queryClient.setQueryData(['stocks', 151], stocks, { updatedAt: 1 });
     onlineManager.setOnline(false);
     h.setOnline(false);
-    listStatus = () => 500;
     await open('/stocks/AAPL', false);
     await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
     expect(text()).toContain("You're offline.");
     expect(text()).toContain("You're offline. The chart will load when your connection is back.");
     expect(urls().some((u) => u.includes('/history'))).toBe(false);
+    expect(tab('1W')?.querySelector('[data-testid="range-span"]')?.textContent).toBe('—');
     onlineManager.setOnline(true);
     await drawn();
     expect(fake.series.data).toHaveLength(288);
+    await waitFor(() =>
+      expect(tab('1W')?.querySelector('[data-testid="range-span"]')?.textContent).toBe(
+        '$100.00 – $102.50',
+      ),
+    );
   });
 });
 
@@ -839,9 +907,9 @@ describe('Star a stock from its page', () => {
     expect(h.watchlist.has('AAPL')).toBe(true);
   });
 
-  it('keeps an empty slot while the list loads, then shows the star in it', async () => {
+  it('keeps an empty slot while the summary loads, then shows the star in it', async () => {
     let release: () => void = () => {};
-    listDelay = new Promise<void>((r) => {
+    summaryDelay = new Promise<void>((r) => {
       release = r;
     });
     await open('/stocks/AAPL');
@@ -861,7 +929,7 @@ describe('Star a stock from its page', () => {
   });
 
   it('shows none when the stock could not be loaded', async () => {
-    listStatus = () => 500;
+    summaryStatus = () => 500;
     await open('/stocks/AAPL');
     await waitFor(() => expect(text()).toContain("Couldn't load this stock"), 5000);
     expect(q('[data-watch-star]')).toBeNull();

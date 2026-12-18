@@ -6,6 +6,7 @@ import { FakeSocket } from '@/market/fakeSocket.ts';
 import { resetRouting } from '@/routing/entries.ts';
 import { fake } from '@/testing/fakeCharts.ts';
 import { createHarness, type Harness, jsonResponse, waitFor } from '@/testing/harness.tsx';
+import { summaryResponse } from '@/testing/summaryMock.ts';
 
 // The chart library's module is held back until `gate.release()`, as a slow download would be.
 const gate = vi.hoisted(() => {
@@ -33,6 +34,10 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
+      const summary = summaryResponse(String(input), [
+        { symbol: 'AAPL', name: 'Apple Inc.', sector: 'Technology' },
+      ]);
+      if (summary) return summary;
       if (/\/history/.test(String(input))) {
         if (historyStatus !== 200) return jsonResponse({ code: 'internal_error' }, historyStatus);
         const points = Array.from({ length: 288 }, (_, i) => ({

@@ -253,3 +253,15 @@ export interface HistoryResponse {
   intervalMs: number;
   points: HistoryPoint[];
 }
+
+/** One range's figures in `GET /api/stocks/{symbol}`: first, lowest and highest history price. */
+export interface RangeFigures {
+  first: number;
+  low: number;
+  high: number;
+}
+
+/** Body of `GET /api/stocks/{symbol}` (docs/api/rest.md): the list entry plus range figures. */
+export interface StockSummaryResponse extends StockEntry {
+  ranges: Record<HistoryRange, RangeFigures>;
+}

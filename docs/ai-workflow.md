@@ -1019,3 +1019,36 @@ volume. The two unit tests ran 10 of 10, the e2e test 10 of 10.
 **Follow-ups.**
 - On 1D the "Previous close" label sits at the chart's left edge and can come close to the
   high's label when the day's high is early and near the close.
+
+### Session 12: feature 11, one stock endpoint (2026-12-18)
+
+The user saw the stock page ask for the whole stock list (`/api/stocks?count=151`) on a
+refresh, and for all four histories without a click; and, from the list, every history twice
+with the first four cancelled. The double calls were React StrictMode in dev only (the
+production preview asked once); the user chose to leave them. For the rest they chose a new
+endpoint, `GET /api/stocks/{symbol}`: the stock's details plus each range's first, low and
+high (decision 0024). Run in this session.
+
+- Gate 1 (proposal `stock-summary`) and gate 2 (contract: `docs/api/rest.md`, the example
+  `get-api-stocks-symbol.json`, no packages) approved.
+- Server: the route builds the four ranges with the history function at one moment, so the
+  figures equal the history's; 404 as the history endpoint; `Cache-Control` as 1D. 13 tests.
+- Web: `market/protocol/summary.ts` (tolerant reader: a bad range is dropped alone),
+  `summaryQuery` (`['stock', symbol]`, not persisted); `resolveStock` decides from the summary,
+  404s and a cached list's facts (never from a list alone); the cards take the summary's
+  figures and the selected card its history; `useStocks` left the page.
+- Browser check: refresh and a click from Markets both make two requests (summary, 1D
+  history), in dev and in the production preview; picking 1M adds one.
+- Final: `pnpm check` 1008 tests; `pnpm e2e` 296 passed, 1 skipped; `pnpm e2e:perf` 7 of 7,
+  p95 4.0 to 4.2 ms; `pnpm e2e:smoke` 6 of 6; first JS 193.78 KB gzipped (was 192.09).
+
+**Scenario change during the build.** navigation's "The stock count follows the user between
+screens" said a stock outside the address's count shows "not found", which needs the list
+request this change removes. Brought to the user, who chose to open the page. The requirement
+is replaced by "The stock count carries over between screens" (stock outside the count: the
+page shows the stock, and its Markets link goes to `/`). Tests: the unit tests in
+`stockPage.test.tsx`, `liveControls.test.tsx` (count tests) and `resolveStock.test.ts` ran 10
+of 10 (one earlier run of 10 had a single failure that did not come back in 32 more runs and
+left no output); the e2e tests for the changed scenarios (two requests on open, a pick loads
+its history, slow summary, cached list without the stock, stock unavailable, stock outside the
+count, card figures) ran 10 of 10 each, 80 runs.

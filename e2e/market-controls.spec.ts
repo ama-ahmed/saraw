@@ -820,14 +820,17 @@ test.describe('The stock count follows the user between screens', () => {
     await expect.poll(() => where(page)).toBe('/stocks/AAPL');
   });
 
-  test('Stock outside the count: "No stock called" for a generated symbol without stocks', async ({
+  test('Stock outside the count: a generated symbol without stocks shows its page', async ({
     page,
     request,
   }) => {
     const generated = await lastGenerated(request);
     await page.goto(`/stocks/${generated.symbol}`);
-    await expect(heading(page)).toHaveText(`No stock called ${generated.symbol}`);
-    await expect(page.getByRole('link', { name: 'Go to Markets' })).toBeVisible();
+    await expect(heading(page)).toHaveText(generated.name);
+    await expect(page.getByRole('link', { name: 'Markets', exact: true })).toHaveAttribute(
+      'href',
+      '/',
+    );
   });
 });
 

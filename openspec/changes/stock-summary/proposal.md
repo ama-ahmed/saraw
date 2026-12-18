@@ -40,6 +40,9 @@ None.
   "Stock facts", "Stock not found", "Stock list unavailable" and "Range returns" are replaced by
   "Stock facts from the summary", "Unknown stock", "Stock unavailable", "Range returns from the
   summary" and "Histories on demand".
+- `navigation`: "The stock count follows the user between screens" is replaced by "The stock
+  count carries over between screens": a stock outside the address's count now opens instead
+  of showing "not found" (decided by the user during the build, when the clash came up).
 
 ## Impact
 

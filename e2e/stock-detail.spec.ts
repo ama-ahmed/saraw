@@ -10,6 +10,7 @@ import {
   STOCKS_URL,
   scrollListTo,
   spyOnSocket,
+  summaryUrl,
 } from './support.ts';
 
 // Browser scenarios of openspec/changes/stock-detail/specs (navigation, stock-list and
@@ -418,9 +419,29 @@ test.describe('Stock facts', () => {
     await expect(page.getByText('Technology', { exact: true })).toBeVisible();
   });
 
-  test('a slow list shows placeholders, then the facts', async ({ page }) => {
+  test('the page asks for the stock and its selected history, never the stock list', async ({
+    page,
+  }) => {
+    const api: string[] = [];
+    page.on('request', (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.startsWith('/api/')) api.push(`${url.pathname}${url.search}`);
+    });
+    await page.goto('/stocks/AAPL');
+    await waitForChart(page);
+    await expect(heading(page)).toHaveText('Apple Inc.');
+    // The live price arrives, so every card shows its return.
+    await expect(tab(page, '1Y').getByTestId('range-change')).toHaveText(/^[+−]?\d+\.\d{2}%$/);
+    expect(api.filter((u) => STOCKS_URL.test(u))).toEqual([]);
+    expect(api.filter((u) => summaryUrl('AAPL').test(u))).toHaveLength(1);
+    expect(api.filter((u) => historyUrl('AAPL').test(u))).toEqual([
+      '/api/stocks/AAPL/history?range=1D',
+    ]);
+  });
+
+  test('a slow summary shows placeholders, then the facts', async ({ page }) => {
     const slow = gate();
-    await page.route(STOCKS_URL, async (route) => {
+    await page.route(summaryUrl('AAPL'), async (route) => {
       await slow.opened;
       await route.continue();
     });
@@ -602,24 +623,28 @@ test.describe('The page subscribes to its own stock', () => {
 
 test.describe('Range tabs', () => {
   test('1D is selected by default and the chart shows the 1D history', async ({ page }) => {
-    // The page asks for all four ranges (the cards show each one's return).
+    // Only the selected range's history is asked for; the cards' figures come with the stock.
     const ranges: string[] = [];
     page.on('request', (r) => {
       if (historyUrl('AAPL').test(r.url()))
         ranges.push(new URL(r.url()).searchParams.get('range') ?? '');
     });
     await page.goto('/stocks/AAPL');
-    await expect.poll(() => [...ranges].sort()).toEqual(['1D', '1M', '1W', '1Y']);
     await expect(tab(page, '1D')).toHaveAttribute('aria-selected', 'true');
     await expect(caption(page)).toContainText('over the past day');
     await waitForChart(page);
+    expect(ranges).toEqual(['1D']);
   });
 
   test('picking 1W selects it, updates the address, the chart and its text', async ({ page }) => {
     await page.goto('/stocks/AAPL');
     await waitForChart(page);
-    // The 1W history is already loaded for its card: the switch needs no new request.
+    // The 1W history is asked for only now, on the pick.
+    const week = page.waitForResponse(
+      (r) => historyUrl('AAPL').test(r.url()) && r.url().includes('range=1W'),
+    );
     await tab(page, '1W').click();
+    await week;
     await expect(tab(page, '1W')).toHaveAttribute('aria-selected', 'true');
     await expect(tab(page, '1D')).toHaveAttribute('aria-selected', 'false');
     await expect(page).toHaveURL(/\/stocks\/AAPL\?range=1W$/);
@@ -785,7 +810,7 @@ test.describe('Stock not found', () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
-  test('a cached list without the stock does not decide it: the page waits for the server list', async ({
+  test('a cached list without the stock does not decide it: the page waits for the server', async ({
     page,
     request,
   }) => {
@@ -800,7 +825,7 @@ test.describe('Stock not found', () => {
     }, CACHE_KEY);
 
     const slow = gate();
-    await page.route(STOCKS_URL, async (route) => {
+    await page.route(summaryUrl('MSFT'), async (route) => {
       await slow.opened;
       await route.continue();
     });
@@ -813,16 +838,16 @@ test.describe('Stock not found', () => {
   });
 });
 
-test.describe('Stock list unavailable', () => {
+test.describe('Stock unavailable', () => {
   test('a 500 shows "Couldn\'t load this stock" and "Try again" brings the page', async ({
     page,
   }) => {
-    await page.route(STOCKS_URL, (route) => route.fulfill({ status: 500, body: '{}' }));
+    await page.route(summaryUrl('AAPL'), (route) => route.fulfill({ status: 500, body: '{}' }));
     await page.goto('/stocks/AAPL');
     await expect(page.getByText("Couldn't load this stock")).toBeVisible({ timeout: 15_000 });
     await expect(tryAgain(page)).toBeVisible();
 
-    await page.unroute(STOCKS_URL);
+    await page.unroute(summaryUrl('AAPL'));
     await tryAgain(page).click();
     await expect(heading(page)).toHaveText('Apple Inc.');
     await waitForChart(page);

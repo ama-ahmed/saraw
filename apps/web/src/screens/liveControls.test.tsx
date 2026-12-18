@@ -18,6 +18,7 @@ import {
 import { stubBoxSize } from '@/testing/layout.ts';
 import { memoryStorage } from '@/testing/memoryStorage.ts';
 import { openSettings } from '@/testing/settings.ts';
+import { summaryResponse } from '@/testing/summaryMock.ts';
 import { WATCHLIST_KEY } from '@/watchlist/store.ts';
 import { Markets } from './Markets.tsx';
 import { StatsReadout } from './StatsReadout.tsx';
@@ -587,10 +588,14 @@ describe('The stock count follows the user between screens', () => {
     expect(q('li a[href^="/stocks/"]')?.getAttribute('href')).toMatch(/\?stocks=1000$/);
   });
 
-  it('the stock page finds its stock in the list of that count, and links back with it', async () => {
+  it('the stock page shows a stock of that count without the list, and links back with it', async () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input);
-      if (url.includes('/history')) return jsonResponse({ code: 'not_found', message: 'x' }, 404);
+      const summary = summaryResponse(url, makeStocks(20_000));
+      if (summary) return summary;
+      // A history that fails: a 404 would mean the stock does not exist.
+      if (url.includes('/history'))
+        return jsonResponse({ code: 'internal_error', message: 'x' }, 500);
       const count = Number(/count=(\d+)/.exec(url)?.[1] ?? 151);
       return jsonResponse({ stocks: makeStocks(count) });
     });
@@ -598,7 +603,7 @@ describe('The stock count follows the user between screens', () => {
     await h.render(<App />);
     act(() => FakeSocket.last.hello());
     await waitFor(() => expect(q('h1')?.textContent).toBe('Company 4999'));
-    expect(urls().some((u) => u.endsWith('/api/stocks?count=5000'))).toBe(true);
+    expect(urls().some((u) => /\/api\/stocks(\?|$)/.test(u))).toBe(false);
     expect(
       all('a')
         .find((a) => a.textContent === 'Markets')
@@ -606,24 +611,34 @@ describe('The stock count follows the user between screens', () => {
     ).toBe('/?stocks=5000');
   });
 
-  it('Stock outside the count: not found', async () => {
+  it('Stock outside the count: the page shows it, and links back to the default count', async () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input);
-      if (url.includes('/history')) return jsonResponse({ code: 'not_found', message: 'x' }, 404);
+      const summary = summaryResponse(url, makeStocks(20_000));
+      if (summary) return summary;
+      if (url.includes('/history'))
+        return jsonResponse({ code: 'internal_error', message: 'x' }, 500);
       return jsonResponse({ stocks: makeStocks(151) });
     });
     window.history.replaceState(null, '', '/stocks/S4999');
     await h.render(<App />);
-    await waitFor(() => expect(text()).toContain('No stock called S4999'));
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Company 4999'));
+    expect(text()).not.toContain('No stock called');
     expect(
-      all('a').some((a) => a.textContent === 'Go to Markets' && a.getAttribute('href') === '/'),
-    ).toBe(true);
+      all('a')
+        .find((a) => a.textContent === 'Markets')
+        ?.getAttribute('href'),
+    ).toBe('/');
   });
 
   it('the range keeps stocks in the address', async () => {
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input);
-      if (url.includes('/history')) return jsonResponse({ code: 'not_found', message: 'x' }, 404);
+      const summary = summaryResponse(url, makeStocks(20_000));
+      if (summary) return summary;
+      // A history that fails: a 404 would mean the stock does not exist.
+      if (url.includes('/history'))
+        return jsonResponse({ code: 'internal_error', message: 'x' }, 500);
       return jsonResponse({ stocks: makeStocks(Number(/count=(\d+)/.exec(url)?.[1] ?? 151)) });
     });
     window.history.replaceState(null, '', '/stocks/AAPL?stocks=5000&range=1W');
