@@ -10,7 +10,7 @@ updating 60 times a second.
 
 | Stock page | Watchlist on a phone |
 |---|---|
-| ![The stock page of Apple Inc. with its live price, range tabs and a 1D line chart](docs/screens/stock-desktop.png) | ![The Watchlist view on a 375 px phone, as cards](docs/screens/watchlist-phone.png) |
+| ![The stock page of Apple Inc.: range cards over a 1D chart with its high and low marked, the price panel and live ticks on the right](docs/screens/stock-desktop.png) | ![The Watchlist view on a 375 px phone, as cards](docs/screens/watchlist-phone.png) |
 
 **What you can do**
 
@@ -28,8 +28,11 @@ updating 60 times a second.
   - pick 1, 10, 30 or 60 updates a second.
 
   A readout always shows frames per second, the slowest frames, cells and messages per second.
-- **A stock page** (`/stocks/AAPL`): the live price, and a history chart for 1D, 1W, 1M or
-  1Y that keeps up with the live price. The chart's code loads only when you open a stock.
+- **A stock page** (`/stocks/AAPL`): a trading desk. Four range cards (past day, week, month,
+  year) with each one's return and low to high; a history chart in the color of the return,
+  with its high and low marked and, on 1D, the previous close; a price panel with the day
+  range, volume, previous close and market cap; and the last nine live ticks. Everything
+  follows the live price. The chart's code loads only when you open a stock.
 - **A watchlist**: star a stock in the list or on its page. It is kept in this browser, and the
   "Watchlist" view of Markets (`/?view=watchlist`) shows only those stocks.
 - **The connection is always visible**: Connecting, Live, Reconnecting or Offline. The last
@@ -370,6 +373,7 @@ Each real choice has a note with the options and what was given up
 | [0020](docs/decisions/0020-live-controls-universe-and-visible-rows.md) | Live controls: one 20,000-stock universe, gzip by hand, sampled batches, visible rows only |
 | [0021](docs/decisions/0021-price-sort-ranked-by-the-server.md) | Price sorting: the server ranks the stocks and sends the order once a second |
 | [0022](docs/decisions/0022-table-scrolls-on-desktop-and-dashboard-data.md) | Markets dashboard: the table scrolls in its own box on desktop; whole-list figures come from the server |
+| [0023](docs/decisions/0023-keep-lightweight-charts.md) | Stock page: keep Lightweight Charts (56 KB gzipped, on demand), not the full TradingView library |
 
 ## Quality numbers
 

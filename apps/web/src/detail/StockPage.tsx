@@ -14,17 +14,21 @@ import { ConnectionBanner } from '@/screens/ConnectionBanner.tsx';
 import { ConnectionChip } from '@/screens/Header.tsx';
 import { useStocks } from '@/stocks/useStocks.ts';
 import { WatchStar } from '@/watchlist/WatchStar.tsx';
+import { CHART_HEADING_ID, ChartHeading } from './ChartHeading.tsx';
 import { ChartSection } from './ChartSection.tsx';
 import { preloadChart } from './chart/lazyChart.ts';
 import { historyQuery } from './historyQuery.ts';
-import { LivePrice, PriceBlockEmpty } from './LivePrice.tsx';
-import { RangeTabs, readRange } from './RangeTabs.tsx';
+import { LiveTicks } from './LiveTicks.tsx';
+import { PricePanel } from './PricePanel.tsx';
+import { RangeCards, readRange } from './RangeCards.tsx';
 import { APP_STARTED_AT, resolveStock } from './resolveStock.ts';
 import { withParam } from './withParam.ts';
 
-const MAIN = 'mx-auto min-h-screen w-full max-w-[1120px] px-4 py-6 sm:px-8 sm:py-8';
+const MAIN = 'mx-auto min-h-screen w-full max-w-[1320px] px-4 py-6 sm:px-8 sm:py-6';
 const H1 =
   'text-[26px] leading-8 font-bold tracking-[-0.02em] break-words outline-none sm:text-[32px] sm:leading-[38px]';
+/** The desk header's company name: the main heading, beside the symbol. */
+const DESK_H1 = 'text-xl leading-7 font-medium text-muted-foreground break-words outline-none';
 
 function TopRow({ withStatus }: { withStatus: boolean }) {
   return (
@@ -39,39 +43,50 @@ function TopRow({ withStatus }: { withStatus: boolean }) {
   );
 }
 
-function TitleRow({ symbol, stock }: { symbol: string; stock: Stock | undefined }) {
+/**
+ * The desk's header, on one line from 640 px: back link, avatar, symbol, the company name (the
+ * page's main heading), sector, connection chip and the watch star.
+ */
+function DeskHeader({ symbol, stock }: { symbol: string; stock: Stock | undefined }) {
   return (
-    <div className="mt-6 flex items-center gap-4">
-      <span
-        aria-hidden="true"
-        className="flex size-12 shrink-0 items-center justify-center rounded-full text-xl font-bold"
-        style={stock ? sectorStyle(stock.sector) : undefined}
-      >
-        {stock ? symbol.charAt(0) : <Skeleton className="size-12 rounded-full bg-skeleton" />}
-      </span>
-      <div className="min-w-0 flex-1">
-        <ScreenHeading className={H1}>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-border pb-4">
+      <BackLink />
+      <span aria-hidden="true" className="hidden h-[22px] w-px bg-border sm:block" />
+      <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:basis-full max-sm:order-1">
+        <span
+          aria-hidden="true"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full text-[15px] font-bold"
+          style={stock ? sectorStyle(stock.sector) : undefined}
+        >
+          {stock ? symbol.charAt(0) : <Skeleton className="size-9 rounded-full bg-skeleton" />}
+        </span>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <span className="text-xl leading-7 font-bold">{symbol}</span>
+          <ScreenHeading className={DESK_H1}>
+            {stock ? (
+              stock.name
+            ) : (
+              <>
+                <span className="sr-only">{symbol}</span>
+                <Skeleton aria-hidden="true" className="h-6 w-48 max-w-full bg-skeleton" />
+              </>
+            )}
+          </ScreenHeading>
           {stock ? (
-            stock.name
+            <span className="self-center rounded-full bg-primary/10 px-2.5 py-px text-xs leading-5 font-semibold text-primary">
+              {stock.sector}
+            </span>
           ) : (
-            <>
-              <span className="sr-only">{symbol}</span>
-              <Skeleton aria-hidden="true" className="h-8 w-56 max-w-full bg-skeleton" />
-            </>
-          )}
-        </ScreenHeading>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3">
-          <span className="text-[15px] leading-5 font-[650]">{symbol}</span>
-          {stock ? (
-            <span className="text-sm leading-5 text-muted-foreground">{stock.sector}</span>
-          ) : (
-            <Skeleton aria-hidden="true" className="h-4 w-24 bg-skeleton" />
+            <Skeleton aria-hidden="true" className="h-5 w-24 self-center bg-skeleton" />
           )}
         </div>
       </div>
-      {/* The star's place stays empty while the stock is not known. */}
-      <div className="size-10 shrink-0" data-slot="watchlist-slot">
-        {stock ? <WatchStar symbol={symbol} /> : null}
+      <div className="ml-auto flex items-center gap-2">
+        <ConnectionChip />
+        {/* The star's place stays empty while the stock is not known. */}
+        <div className="size-10 shrink-0" data-slot="watchlist-slot">
+          {stock ? <WatchStar symbol={symbol} /> : null}
+        </div>
       </div>
     </div>
   );
@@ -164,6 +179,7 @@ export function StockPage({ symbol }: { symbol: string }) {
       stock={stock}
       range={range}
       history={history}
+      historiesEnabled={!listSaysUnknown}
       onRange={(next) => {
         navigate(`/stocks/${encodeURIComponent(symbol)}?${withParam(search, 'range', next)}`, {
           replace: true,
@@ -178,31 +194,53 @@ function Ready({
   stock,
   range,
   history,
+  historiesEnabled,
   onRange,
 }: {
   symbol: string;
   stock: Stock | undefined;
   range: Range;
   history: React.ComponentProps<typeof ChartSection>['history'];
+  historiesEnabled: boolean;
   onRange: (range: Range) => void;
 }) {
-  // The chart's code starts downloading with the page, next to the history request.
+  // The chart's code starts downloading with the page, next to the history requests.
   useEffect(preloadChart, []);
   return (
     <main className={MAIN}>
       <title>{pageTitle(stock ? `${symbol}, ${stock.name}` : symbol)}</title>
-      <TopRow withStatus />
+      <DeskHeader symbol={symbol} stock={stock} />
       <ConnectionBanner />
-      <TitleRow symbol={symbol} stock={stock} />
-      {stock ? <LivePrice symbol={symbol} /> : <PriceBlockEmpty />}
-      <RangeTabs range={range} onChange={onRange} />
-      <div className="mt-4">
-        <ChartSection
-          symbol={symbol}
-          name={stock?.name ?? symbol}
-          range={range}
-          history={history}
-        />
+      {/*
+        One column in reading order (price panel, range cards, chart, ticks); from 1,024 px a
+        grid: cards over the chart on the left, the panel over the ticks on the right.
+      */}
+      <div
+        className="mt-5 flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-5 lg:gap-y-4"
+        data-testid="desk"
+      >
+        <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1" data-slot="price-panel">
+          <PricePanel symbol={symbol} stock={stock} />
+        </div>
+        <div className="lg:col-start-1 lg:row-start-1" data-slot="range-cards">
+          <RangeCards symbol={symbol} range={range} enabled={historiesEnabled} onChange={onRange} />
+        </div>
+        <section
+          aria-labelledby={CHART_HEADING_ID}
+          className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 lg:col-start-1 lg:row-span-2 lg:row-start-2"
+          data-slot="chart-section"
+        >
+          <ChartHeading symbol={symbol} range={range} history={history} />
+          <ChartSection
+            symbol={symbol}
+            name={stock?.name ?? symbol}
+            range={range}
+            history={history}
+          />
+        </section>
+        <div className="lg:col-start-2 lg:row-start-3" data-slot="live-ticks">
+          {stock ? <LiveTicks symbol={symbol} /> : null}
+        </div>
       </div>
     </main>
   );

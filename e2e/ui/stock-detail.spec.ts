@@ -122,18 +122,18 @@ test.describe('stock page keyboard access at 1280 x 800', () => {
           const ring = style.boxShadow !== 'none';
           const label =
             el.getAttribute('role') === 'tab'
-              ? `tab:${el.textContent?.trim()}`
+              ? `tab:${el.firstElementChild?.textContent?.trim()}`
               : (el.textContent?.trim() || el.tagName).slice(0, 30);
           return { label, outlined: outline || ring };
         }),
       );
-      if (stops.at(-1)?.label === 'tab:1D') break;
+      if (stops.at(-1)?.label === 'tab:Past day') break;
     }
 
     const labels = stops.map((s) => s.label);
     // The wanted stops appear in this order; other stops (Simulated prices) may sit between.
     let from = 0;
-    for (const label of ['Markets', 'tab:1D']) {
+    for (const label of ['Markets', 'tab:Past day']) {
       const at = labels.indexOf(label, from);
       expect(at, `${label} in tab order ${labels.join(' > ')}`).toBeGreaterThanOrEqual(from);
       from = at + 1;

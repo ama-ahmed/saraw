@@ -21,7 +21,7 @@ the trading desk, with the return cards moved above the chart.
   gain or loss colour of that change; the highest and lowest points labelled; on 1D a dashed
   line at the previous close.
 - **A price panel on the right:** the live price (with its flash) and change since previous
-  close, a day range bar with a marker at the price, today's volume against the average day,
+  close, a day range bar with a marker at the price, today's volume next to the average volume,
   the previous close and the market cap.
 - **Live ticks under it:** the last nine price updates of this stock since the page opened,
   newest first, each with its time, direction, price and change from the update before.

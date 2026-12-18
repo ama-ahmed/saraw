@@ -1,7 +1,7 @@
 # Design
 
 The look and the rules for every screen of the Mini Trading App. Feature 2 (the live stock list)
-is the first screen and sets the rules; the stock page (feature 3, [below](#stock-page-feature-3))
+is the first screen and sets the rules; the stock page (feature 3, [below](#stock-page-feature-3-desk-layout-from-feature-10))
 and the watchlist (feature 4, [below](#watchlist-feature-4)) follow them.
 
 - Mockup: [design/mockup.html](design/mockup.html) (open in a browser; `?state=` picks a state:
@@ -160,7 +160,7 @@ sector's colors. Decorative (`aria-hidden`), since the symbol is written next to
 Markets follows design option D of the "Stock list design options" canvas (OpenSpec change
 `markets-dashboard`, decision 0022): a header, a market summary and the sector bars, a filter
 bar, then the table. Markets is at most 1,360 px wide, centered, with 24 px side padding (16 px
-on phone), so the table's columns fit at 1280 px; the stock page keeps 1,120 px and 32 px.
+on phone), so the table's columns fit at 1280 px; the stock page is at most 1,320 px with 32 px.
 
 **What scrolls.** On desktop (640 px and wider) Markets fills the window and only the table
 scrolls: the summary, the sector bars and the filters stay in view, and the table grows and shrinks
@@ -566,97 +566,104 @@ per second, rows per tick), `NativeSelect` (phone sort, Stocks and Sector: the O
 `Table`. The gauge, the range bar and the 1D line are small inline SVGs, no chart
 library.
 
-## Stock page (feature 3)
+## Stock page (feature 3, desk layout from feature 10)
 
 The job: **check one stock**. Where is it now, and how did it get here? The live price leads,
-the chart answers the second question, and nothing else competes with them.
+the range cards answer "how did it do" for four spans at a glance, the chart shows the path,
+and the live ticks show the price moving. Design G on the canvas; decision note 0023 keeps
+Lightweight Charts.
 
 ### Layout
 
-Content width at most 1,120 px, centered, 32 px side padding (16 px on phone); Markets is wider
-(1,360 px, see [Layout](#layout)). The page scrolls; nothing is fixed.
+Content width at most 1,320 px, centered, 32 px side padding (16 px on phone). The page
+scrolls; nothing is fixed. From 1,024 px a grid of `minmax(0, 1fr)` and 360 px, 20 px apart:
 
 ```
-Desktop (640 px and wider)
-< Markets                                      (●) Live
-
-(A)  Apple Inc.                                                      [ slot ]
-     AAPL   Technology
-
-$231.04
-▲ +1.24   ▲ +0.54%   since previous close
-
-[ 1D | 1W | 1M | 1Y ]
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                                              $229.41   Tue, Dec 16, 2:30 PM  │  label
-│  chart: area line, price scale on the right                          231.04  │  360 px
-│                                                                              │
-│  10 AM        12 PM        2 PM        4 PM        6 PM                      │
-└──────────────────────────────────────────────────────────────────────────────┘
-                                                          Chart by TradingView
+Desktop (1,024 px and wider)
+< Markets | (A) AAPL  Apple Inc.  [Technology]                       (●) Live   ☆
+──────────────────────────────────────────────────────────────────────────────────────
+┌ Past day ─┐┌ Past week ┐┌ Past month ┐┌ Past year ┐   ┌ $231.04 ──────────────────┐
+│ +0.84%    ││ −1.31%    ││ −9.30%     ││ +20.13%   │   │ ▲ +1.24 ▲ +0.54% since …  │
+│ $226 – 230││ $224 – 235││ $229 – 253 ││ $184 – 235│   │ Day range ───────|──────  │
+└───────────┘└───────────┘└────────────┘└───────────┘   │ $229.73          $230.59  │
+┌ AAPL over the past day +0.84%   High and low marked ┐ │ Volume                24K │
+│        High $230.64                                 │ │ Average volume        52M │
+│   /\/\      ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·   │ │ Previous close    $229.80 │
+│ Previous close $229.80          /\/\/\/\/\  $230.35 │ │ Market cap         $3.48T │
+│        \/\/\/\/\_/\/\/\/\_/                         │ └───────────────────────────┘
+│              Low $226.43                            │ ┌ Live ticks   Newest first ┐
+│  11 PM    2 AM    5 AM    8 AM    11 AM    2 PM     │ │ 21:14:39  ▼ $230.37 −0.01 │
+│                                Chart by TradingView │ │ … nine rows               │
+└─────────────────────────────────────────────────────┘ └───────────────────────────┘
 ```
 
-```
-Phone (below 640 px)
-< Markets
-(●) Live
-(A)  Apple Inc.                       [ slot ]
-     AAPL   Technology
-$231.04
-▲ +1.24   ▲ +0.54%
-since previous close
-[  1D  |  1W  |  1M  |  1Y  ]           full width
-┌──────────────────────────────────────────────┐
-│ $229.41   Tue, Dec 16, 2:30 PM               │
-│ chart                                        │  260 px
-└──────────────────────────────────────────────┘
-                          Chart by TradingView
-```
+Below 1,024 px one column, in reading order: price panel, range cards (two by two on a phone,
+four across from 640 px), chart, live ticks. The DOM is in that order too; the desktop grid
+places the parts with explicit columns and rows (cards: column 1, row 1; chart: column 1,
+rows 2–3; panel: column 2, rows 1–2; ticks: column 2, row 3).
 
-- **Back link.** "Markets" with a chevron, a quiet ghost button, 40 px tap area on phone.
-- **Title row.** A 48 px letter avatar in the sector's colors; the company name is the page's
-  `<h1>` (32/38, phone 26/32, 700, letter spacing -0.02em, wraps if long); under it the symbol
-  (15/20, 650) and the sector (14/20, `ink-muted`) side by side with 12 px between. At the end
-  of the row, an empty 40 x 40 px slot keeps the place of the watchlist star (feature 4).
-- **Price block.** The price is the largest number on the page: 40/44, 700, tabular figures,
-  `ink`, with the same flash as a list row. Change and change percent under it, 15/20, 600,
-  with sign, icon and color as on Markets, then "since previous close" in `ink-muted`.
-- **Range tabs.** A segmented control in the style of the updates-per-second control (shadcn
-  `Tabs`): 1D, 1W, 1M, 1Y; the selected one on `surface` with a `line-strong` border, the
-  others `ink-muted`; 32 px high on desktop, 40 px on phone, where it takes the full width.
-- **Chart card.** `surface`, `line` border, 16 px radius, 16 px padding. The crosshair label sits
-  in the card's top row, right-aligned on desktop and left-aligned on phone: price in 15/20 650
-  tabular figures, date and time in 13/18 `ink-muted`; empty (keeping its height) when nothing
-  is pointed at. The credit "Chart by TradingView" sits under the card, right-aligned, 12/16,
-  `ink-muted`, underlined on hover.
+- **Header.** One line from 640 px, with a `line` border under it: back link "Markets"
+  (40 px tap area on phone), a divider, a 36 px letter avatar, the symbol (20/28, 700), the
+  company name as the page's `<h1>` (20/28, 500, `ink-muted`), the sector as an `accent` chip;
+  then, at the end, the connection chip and the 40 x 40 px watchlist slot. On a phone the avatar
+  and names take their own line under the back link.
+- **Range cards.** The tab list named "Range" (Base UI `Tabs`, arrow keys move and select).
+  Each card is a tab: the name ("Past day", "Past week", "Past month", "Past year", 12/16
+  `ink-muted`), the return (20/24, 700, gain or loss color, `—` until loaded) and the low to
+  high (12/16, `ink-muted`). `surface`, `line` border, 12 px radius, at least 84 px high;
+  the selected card has an `accent` border on a 10 % `accent` tint. The return runs from the
+  range's first history point to the latest price, and the low and high take the latest price
+  in, so the cards follow the live price (each card is its own leaf; a tick re-renders the
+  four figures, not the page). The page asks for all four histories when it opens.
+- **Chart section.** One `surface` card, 16 px radius and padding: the heading "AAPL over the
+  past day +0.84%" (15/20, 700; the figure in the return's color, the same number as the
+  selected card), "High and low marked on the line" on the right in `ink-muted`, then the
+  chart and the credit.
+- **Price panel.** A `surface` card, a region named "Price": the price (36/42, 700, with the
+  flash), change and change percent "since previous close"; "Day range" as a 6 px track with a
+  marker at the price between the quote's `low` and `high`; then rows of 13/18 with `line`
+  dividers: "Volume" (the quote's), "Average volume" (the stock list's), "Previous close"
+  (`price − change`), "Market cap". `—` before the first quote.
+- **Live ticks.** A `surface` card headed "Live ticks", "Newest first": the last nine updates of
+  this stock since the page opened, each `HH:MM:SS` (24 h), ▲ or ▼ with the price in the gain
+  or loss color, and the change from the update before (signed, no `$`). A new top row tints
+  once as a price flash does (not under reduced motion, not when the connection is not live).
+  "Waiting for the first update…" until the first. It is an ordered list, not a live region,
+  and starts empty on each visit.
 
 ### The chart
 
-- An area chart: line in `accent`, 2 px; fill from `accent` at 16 % opacity at the line to
-  transparent at the bottom. One color whatever the direction: green and red stay reserved for
-  the change figures, which already say up or down.
-- Horizontal grid lines in `line`, no vertical ones. Axis text 12 px, system font, `ink-muted`.
-  Price scale on the right, with the current value labeled in `accent`; prices as `$1,234.56`.
+- An area chart, line 2 px, in the color of the range's change: `gain`, `loss` or `ink-muted`
+  when flat; the fill from that color at 16 % to transparent. It turns when the live price
+  crosses the range's first point.
+- High and low: a small dot on the line at the range's highest and lowest point, labeled
+  "High $230.64" above and "Low $226.43" below (11/16, 600, `ink-muted`, on a `surface`
+  backing). The labels are HTML over the canvas so they stay inside the chart's edges; they
+  move when the live price makes a new high or low.
+- On 1D only, the previous close (`price − change`) as a dashed `ink-muted` line labeled
+  "Previous close $229.80" at its left end.
+- Horizontal grid lines in `line`, no vertical ones. Axis text 12 px, `ink-muted`. Price scale
+  on the right with the current value labeled in the line's color; prices as `$1,234.56`.
 - Time labels in the browser's time zone: 1D hours ("2 PM"), 1W and 1M day and month ("Dec
   16"), 1Y month and year ("Dec 2025"). The crosshair label always gives date and time ("Tue,
   Dec 16, 2:30 PM"), on 1Y the date only ("Dec 16, 2025").
 - Crosshair: dashed `ink-muted` lines and a 4 px dot on the line. No zoom and no panning: a
   swipe on a phone scrolls the page.
-- The last point follows the live price quietly; nothing else on the chart moves.
+- The last point follows the live price (at most four times a second); nothing else redraws.
 
 ### States
 
 | State | What you see |
 |---|---|
 | Stock list loading, nothing cached | Skeletons in place of the name, symbol and sector; price shows `—`; the chart area loads in parallel |
-| History loading | Tabs active; the chart card holds a skeleton of the same height (`aria-busy`) |
-| No price yet | `—` in price, change and change percent; the chart shows the history |
-| History failed | In the card: "Couldn't load the price history", "The server didn't answer. Check that it's running, then try again.", button "Try again". Price and tabs keep working |
+| History loading | Range cards active, each `—` until its history loads; the chart card holds a skeleton of the same height (`aria-busy`) |
+| No price yet | `—` in price, change, change percent and the panel's quote figures; cards and chart show the history; live ticks wait |
+| History failed | In the card: "Couldn't load the price history", "The server didn't answer. Check that it's running, then try again.", button "Try again". Price, panel, cards and ticks keep working |
 | Chart code failed | In the card: "Couldn't load the chart", "Check your connection, then try again.", button "Try again" |
 | Offline, no history yet | In the card: "You're offline. The chart will load when your connection is back." The offline banner shows above, as on Markets |
-| Stock not found | No price, tabs or chart. Heading "No stock called NOPE", "Check the symbol, or find the stock in Markets.", primary link "Go to Markets" |
+| Stock not found | No price, cards, chart or ticks. Heading "No stock called NOPE", "Check the symbol, or find the stock in Markets.", primary link "Go to Markets" |
 | Stock list failed, nothing cached | "Couldn't load this stock", "The server didn't answer. Check that it's running, then try again.", button "Try again" |
-| Reconnecting, offline, out of date | The same banners as Markets, under the title row |
+| Reconnecting, offline, out of date | The same banners as Markets, under the header |
 
 **Page not found** (any other address): heading "Page not found", "There's nothing at this
 address.", primary link "Go to Markets".
@@ -713,7 +720,7 @@ Markets                                (●) Live
 └──────────────────────────────────────────────┘
 ```
 
-- **The switch.** "All" and "Watchlist" as a segmented control in the style of the range tabs
+- **The switch.** "All" and "Watchlist" as a segmented control in the style of the old range tabs (now cards)
   (shadcn `Tabs`), the first part of the [filter bar](#filter-bar), so it reads as the list's
   control, not part of the title: `w-fit` and 36 px high on desktop, on its own line, full
   width and 40 px high on phone. "Watchlist"

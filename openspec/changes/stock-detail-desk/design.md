@@ -22,10 +22,12 @@
   at the previous close labelled "Previous close". Markers are recomputed when the live price
   sets a new high or low, not on every tick.
 - **Price panel.** Price, change and change % since previous close (the existing `LivePrice`),
-  then "Day range" (quote `low` and `high`, a 6 px track with a marker at the price), "Volume"
-  (a bar against 1.25 × the larger of today's volume and `averageVolume`, a tick at the average,
-  and "N% of an average day"), then "Previous close" (`price − change`) and "Market cap" rows.
-  `—` until the first quote; market cap and average volume from the cached stock list.
+  then "Day range" (quote `low` and `high`, a 6 px track with a marker at the price), then rows:
+  "Volume", "Average volume", "Previous close" (`price − change`) and "Market cap". `—` until
+  the first quote; market cap and average volume from the cached stock list. A share of the
+  average day ("N% of an average day") was planned and dropped during the build: the quote's
+  volume counts since the server started (thousands) while `averageVolume` is a real-size day
+  (tens of millions), so it read "0%" for every stock.
 - **Live ticks.** A list of the last nine quotes of this symbol since the page opened, kept in
   the ticks component's own state (rule 6: not in React Query, not in the page). Each row: local
   time `HH:MM:SS`, ▲ or ▼, the price in its colour and the signed change from the previous
@@ -43,5 +45,5 @@
   chart's; picking another range then costs nothing.
 - **Live ticks are only this visit's.** The server keeps no tick history; the list starts empty
   each time the page opens. Said in the empty state.
-- **The volume compares a server run with a day.** `volume` counts since the server started and
-  `averageVolume` is a typical day; the wording says "of an average day", as Markets does.
+- **Volume and average volume are not comparable** (a server run against a real-size day), so
+  they are shown side by side, not as a share.

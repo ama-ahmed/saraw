@@ -17,7 +17,15 @@ const card = (page: Page, symbol: string) =>
   page.locator('ul[aria-label="Stocks"] > li').filter({ hasText: symbol });
 /** The company name inside a phone card: the second line of its link. */
 const cardName = (page: Page, symbol: string) => card(page, symbol).locator('span.truncate').nth(1);
-const tab = (page: Page, range: string) => page.getByRole('tab', { name: range, exact: true });
+const RANGE_NAME: Record<string, string> = {
+  '1D': 'Past day',
+  '1W': 'Past week',
+  '1M': 'Past month',
+  '1Y': 'Past year',
+};
+/** A range card: a tab whose name starts with the range's name ("Past week +1.2% ..."). */
+const tab = (page: Page, range: string) =>
+  page.getByRole('tab', { name: new RegExp(`^${RANGE_NAME[range]}\\b`) });
 const credit = (page: Page) => page.getByRole('link', { name: 'Chart by TradingView' });
 const canvas = (page: Page) => page.getByTestId('chart-card').locator('canvas').first();
 

@@ -110,21 +110,22 @@ SHALL show a dashed line at the previous close (price minus change) labelled "Pr
 ### Requirement: Price panel
 Next to the chart the page SHALL show a price panel: the live price, change and change % since
 previous close (as in "Live price"), the day range (the quote's `low` and `high`) as a bar with
-a marker at the price, today's volume with its share of the average day's volume as "N% of an
-average day", the previous close (price minus change) and the market cap. Figures from quotes
+a marker at the price, the volume (the quote's) and the average volume (the stock list's) side
+by side, the previous close (price minus change) and the market cap. Figures from quotes
 SHALL show `—` until the first quote.
 
 #### Scenario: Panel figures
 - **GIVEN** the page of `AAPL` and a quote with price `231.04`, change `-0.62`, low `228.68`,
   high `232.10` and volume `22100`, and a stock list with average volume `31400` and market cap
   `3480000000000`
-- **THEN** the panel shows "Day range" with `$228.68` and `$232.10`, "Volume" `22.1K` with "70%
-  of an average day", "Previous close" `$231.66` and "Market cap" `$3.48T`
+- **THEN** the panel shows "Day range" with `$228.68` and `$232.10`, "Volume" `22.1K`, "Average
+  volume" `31.4K`, "Previous close" `$231.66` and "Market cap" `$3.48T`
 
 #### Scenario: Before the first quote
 - **GIVEN** the connection is still `connecting`
 - **WHEN** the page of `AAPL` opens
-- **THEN** the day range, volume and previous close show `—` and the market cap is shown
+- **THEN** the day range, volume and previous close show `—`, and the average volume and market
+  cap are shown
 
 ### Requirement: Live ticks
 Under the price panel the page SHALL list the last nine price updates of the stock received

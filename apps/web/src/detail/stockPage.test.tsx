@@ -26,7 +26,13 @@ function historyBody(range: R, symbol = 'AAPL', first = 100, last = 102.5) {
 }
 
 const stocks = [
-  { symbol: 'AAPL', name: 'Apple Inc.', sector: 'Technology' },
+  {
+    symbol: 'AAPL',
+    name: 'Apple Inc.',
+    sector: 'Technology',
+    marketCap: 3.48e12,
+    averageVolume: 31_400,
+  },
   { symbol: 'MSFT', name: 'Microsoft Corporation', sector: 'Technology' },
   { symbol: 'BRK.B', name: 'Berkshire Hathaway Inc. Class B', sector: 'Financials' },
 ];
@@ -42,8 +48,12 @@ const q = <T extends Element>(selector: string) => h.container.querySelector<T>(
 const all = (selector: string) => [...h.container.querySelectorAll(selector)];
 const button = (name: string) =>
   all('button').find((b) => b.textContent?.trim() === name) as HTMLButtonElement | undefined;
-const tab = (name: string) =>
-  all('[role="tab"]').find((b) => b.textContent === name) as HTMLElement | undefined;
+const RANGE_NAME = { '1D': 'Past day', '1W': 'Past week', '1M': 'Past month', '1Y': 'Past year' };
+/** A range card (a tab), found by its name, which is the first line of its text. */
+const tab = (range: R) =>
+  all('[role="tab"]').find((b) => b.textContent?.startsWith(RANGE_NAME[range])) as
+    | HTMLElement
+    | undefined;
 const click = (el: Element | undefined | null) => act(() => (el as HTMLElement).click());
 const urls = () => fetchMock.mock.calls.map((call) => String(call[0]));
 const sent = (type: string) =>
@@ -186,7 +196,14 @@ describe('Live price', () => {
   });
 
   it('flashes once in the up tint for a higher price and in the down tint for a lower one', async () => {
-    const animate = vi.fn((_keyframes: unknown, _options: unknown) => ({ cancel: () => {} }));
+    const animate = vi.fn(function (this: Element, _keyframes: unknown, _options: unknown) {
+      return { cancel: () => {} };
+    });
+    // The live ticks tint their new rows too; this test is about the price.
+    const onPrice = () =>
+      animate.mock.calls.filter((_, i) =>
+        (animate.mock.contexts[i] as Element | undefined)?.closest('[data-testid="live-price"]'),
+      );
     (Element.prototype as unknown as { animate: unknown }).animate = animate;
     try {
       await open('/stocks/AAPL');
@@ -200,14 +217,13 @@ describe('Live price', () => {
         .getPropertyValue('--loss-tint')
         .trim();
       const tintOf = (call: number) =>
-        ((animate.mock.calls[call]?.[0] ?? []) as { backgroundColor: string }[])[0]
-          ?.backgroundColor;
+        ((onPrice()[call]?.[0] ?? []) as { backgroundColor: string }[])[0]?.backgroundColor;
       tick('AAPL', 231.5, LAST + 2000);
-      expect(animate).toHaveBeenCalledTimes(1);
+      expect(onPrice()).toHaveLength(1);
       // The page defines no tint variable under happy-dom, so the flash uses the design's values.
       expect(tintOf(0)).toBe(gain || '#E3F6EC');
       tick('AAPL', 231.2, LAST + 3000);
-      expect(animate).toHaveBeenCalledTimes(2);
+      expect(onPrice()).toHaveLength(2);
       expect(tintOf(1)).toBe(loss || '#FDECEA');
       expect(tintOf(1)).not.toBe(tintOf(0));
     } finally {
@@ -235,13 +251,20 @@ describe('The page subscribes to its own stock', () => {
 });
 
 describe('Range tabs', () => {
-  it('selects 1D by default and loads that history', async () => {
+  it('selects the Past day card by default, draws 1D and asks for all four histories', async () => {
     await open('/stocks/AAPL');
     await drawn();
     expect(tab('1D')?.getAttribute('aria-selected')).toBe('true');
-    expect(urls().filter((u) => u.includes('/history'))).toEqual([
-      expect.stringContaining('/api/stocks/AAPL/history?range=1D'),
-    ]);
+    expect(q('[role="tablist"]')?.getAttribute('aria-label')).toBe('Range');
+    expect(fake.series.data).toHaveLength(288);
+    await waitFor(() =>
+      expect(
+        urls()
+          .filter((u) => u.includes('/history'))
+          .map((u) => u.split('range=')[1])
+          .sort(),
+      ).toEqual(['1D', '1M', '1W', '1Y']),
+    );
   });
 
   it('switching replaces the entry, shows the new range and its text alternative', async () => {
@@ -287,6 +310,176 @@ describe('Range tabs', () => {
     });
     await waitFor(() => expect(tab('1W')?.getAttribute('aria-selected')).toBe('true'));
     expect(document.activeElement).toBe(tab('1W'));
+  });
+});
+
+describe('Range returns', () => {
+  it('shows each range from its first point to the latest price, and follows the price', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    const card = (range: R) => ({
+      change: tab(range)?.querySelector('[data-testid="range-change"]')?.textContent,
+      span: tab(range)?.querySelector('[data-testid="range-span"]')?.textContent,
+    });
+    // Every history runs from 100 to 102.50 with points between 101 and 101.60.
+    await waitFor(() => expect(card('1Y').change).toBe('+2.50%'));
+    expect(card('1D')).toEqual({ change: '+2.50%', span: '$100.00 – $102.50' });
+    snapshot('AAPL', 103);
+    expect(card('1W')).toEqual({ change: '+3.00%', span: '$100.00 – $103.00' });
+    snapshot('AAPL', 99, -1, LAST + 2000);
+    expect(card('1M')).toEqual({ change: '−1.00%', span: '$99.00 – $102.50' });
+    expect(tab('1M')?.querySelector('[data-testid="range-change"]')?.className).toContain(
+      'text-loss',
+    );
+  });
+
+  it('shows a dash on a card until its history loads', async () => {
+    historyStatus = () => 500;
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(tab('1W')).toBeDefined());
+    expect(tab('1W')?.querySelector('[data-testid="range-change"]')?.textContent).toBe('—');
+    expect(tab('1W')?.querySelector('[data-testid="range-span"]')?.textContent).toBe('—');
+  });
+});
+
+describe('Chart heading and marks', () => {
+  const host = () => fake.chart.host;
+
+  it('names the range and its change, in the colour of the change', async () => {
+    await open('/stocks/AAPL?range=1W');
+    await drawn();
+    await waitFor(() =>
+      expect(q('#chart-heading')?.textContent).toBe('AAPL over the past week +2.50%'),
+    );
+    expect(q('section[aria-labelledby="chart-heading"] figure')).not.toBeNull();
+    expect(fake.series.options.lineColor).toBe('#0B7A4B');
+    expect(host().dataset.trend).toBe('up');
+  });
+
+  it('turns the line to the loss colour when the price falls below the start', async () => {
+    await open('/stocks/AAPL?range=1W');
+    await drawn();
+    // A 1W quote has to fall in the last point's interval or later for the chart to take it.
+    snapshot('AAPL', 95, -1, LAST + INTERVAL['1W']);
+    await waitFor(() => expect(host().dataset.trend).toBe('down'));
+    expect(fake.series.options.lineColor).toBe('#C23A2E');
+    expect(q('[data-testid="chart-change"]')?.textContent).toBe('−5.00%');
+  });
+
+  it('marks the high and the low, and moves the mark on a new high', async () => {
+    await open('/stocks/AAPL?range=1W');
+    await drawn();
+    expect(host().dataset.high).toBe('102.50');
+    expect(host().dataset.low).toBe('100.00');
+    expect(q('[data-testid="chart-high"]')?.textContent).toBe('High $102.50');
+    expect(q('[data-testid="chart-low"]')?.textContent).toBe('Low $100.00');
+    expect(fake.series.markers).toHaveLength(2);
+    snapshot('AAPL', 104, 1.24, LAST + INTERVAL['1W']);
+    await waitFor(() => expect(host().dataset.high).toBe('104.00'));
+    expect(q('[data-testid="chart-high"]')?.textContent).toBe('High $104.00');
+  });
+
+  it('draws the previous close as a dashed line on the past day only', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    snapshot('AAPL', 103, 1.24);
+    await waitFor(() => expect(host().dataset.previousClose).toBe('101.76'));
+    expect(fake.series.priceLines).toHaveLength(1);
+    expect(fake.series.priceLines[0]?.options).toMatchObject({ price: 101.76, lineStyle: 2 });
+    expect(q('[data-testid="chart-previous-close"]')?.textContent).toBe('Previous close $101.76');
+    click(tab('1W'));
+    await waitFor(() => expect(fake.series.data).toHaveLength(336));
+    expect(fake.series.priceLines).toHaveLength(0);
+    expect(host().dataset.previousClose).toBeUndefined();
+  });
+});
+
+describe('Price panel', () => {
+  const value = (id: string) => q(`[data-testid="${id}"]`)?.textContent;
+
+  it('shows the day range, volumes, previous close and market cap', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    act(() =>
+      FakeSocket.last.receive({
+        type: 'snapshot',
+        quotes: [
+          {
+            symbol: 'AAPL',
+            price: 231.04,
+            change: -0.62,
+            changePercent: -0.27,
+            low: 228.68,
+            high: 232.1,
+            volume: 22_100,
+            ts: LAST + 1000,
+          },
+        ],
+      }),
+    );
+    h.frame();
+    expect(value('day-low')).toBe('$228.68');
+    expect(value('day-high')).toBe('$232.10');
+    expect(q<HTMLElement>('[data-testid="day-marker"]')?.style.left).toMatch(/^\d+(\.\d+)?%$/);
+    expect(value('volume')).toBe('22.1K');
+    expect(value('average-volume')).toBe('31.4K');
+    expect(value('previous-close')).toBe('$231.66');
+    expect(value('market-cap')).toBe('$3.48T');
+  });
+
+  it('shows dashes before the first quote, with the list figures already there', async () => {
+    await open('/stocks/AAPL');
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    expect(value('day-low')).toBe('—');
+    expect(value('volume')).toBe('—');
+    expect(value('previous-close')).toBe('—');
+    expect(value('market-cap')).toBe('$3.48T');
+    expect(value('average-volume')).toBe('31.4K');
+  });
+});
+
+describe('Live ticks', () => {
+  const rows = () => all('ol[aria-label="Price updates"] li').map((li) => li.textContent ?? '');
+
+  it('waits for the first update, then lists the last nine, newest first', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    expect(text()).toContain('Waiting for the first update…');
+    snapshot('AAPL', 100);
+    for (let i = 1; i <= 10; i++)
+      tick('AAPL', 100 + i * (i % 2 ? 0.5 : -0.25), LAST + 1000 * (i + 1));
+    expect(rows()).toHaveLength(9);
+    // Newest first: tick 10 (100 − 2.50 = 97.50) after tick 9 (100 + 4.50).
+    expect(rows()[0]).toMatch(/^\d{2}:\d{2}:\d{2}▼ down, \$97\.50−7\.00$/);
+    expect(rows()[1]).toMatch(/^\d{2}:\d{2}:\d{2}▲ up, \$104\.50\+6\.50$/);
+    expect(text()).not.toContain('Waiting for the first update…');
+  });
+
+  it('is not a live region', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    snapshot('AAPL', 100);
+    tick('AAPL', 101, LAST + 2000);
+    const list = q('ol[aria-label="Price updates"]');
+    expect(list).not.toBeNull();
+    for (let el: Element | null = list; el; el = el.parentElement) {
+      expect(el.getAttribute('aria-live')).toBeNull();
+      expect(['status', 'alert', 'log']).not.toContain(el.getAttribute('role'));
+    }
+  });
+
+  it('starts empty on each visit', async () => {
+    await open('/stocks/AAPL');
+    await drawn();
+    snapshot('AAPL', 100);
+    tick('AAPL', 101, LAST + 2000);
+    expect(rows().length).toBeGreaterThan(0);
+    act(() => window.history.pushState(null, '', '/stocks/MSFT'));
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Microsoft Corporation'));
+    act(() => window.history.pushState(null, '', '/stocks/AAPL'));
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    expect(rows()).toHaveLength(0);
+    expect(text()).toContain('Waiting for the first update…');
   });
 });
 
@@ -610,20 +803,25 @@ describe('Offline', () => {
 });
 
 describe('Layout', () => {
-  it('keeps the price block, tabs and chart in page order', async () => {
+  it('reads: price panel, range cards, chart, then live ticks', async () => {
     setViewport(375, 812);
     await open('/stocks/BRK.B');
     await drawn();
     expect(q('h1')?.textContent).toBe('Berkshire Hathaway Inc. Class B');
-    const order = ['h1', '[data-testid="live-price"]', '[role="tablist"]', 'figure'].map(
-      (s) => q(s) as Element,
-    );
+    const order = [
+      'h1',
+      '[data-testid="live-price"]',
+      '[role="tablist"]',
+      'figure',
+      '#ticks-heading',
+    ].map((s) => q(s) as Element);
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1]?.compareDocumentPosition(order[i] as Node)).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
     }
-    expect(tab('1D')?.className).toContain('min-w-14');
+    // Cards are tall enough to tap (40 px at least).
+    expect(tab('1D')?.className).toContain('min-h-[84px]');
   });
 });
 
