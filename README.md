@@ -14,17 +14,20 @@ updating 60 times a second.
 
 **What you can do**
 
-- **Markets** (`/`): 151 real tickers with live price, change and change %. Search by symbol
-  or name, and sort by symbol, sector, price, change or change % (a price sort re-orders the rows
-  once a second, see [Price sorting](#price-sorting)). A toolbar runs the stream like a trading desk's stress
-  test (see [Live controls](#live-controls)):
+- **Markets** (`/`): a market dashboard over 151 real tickers (see
+  [Markets dashboard](#markets-dashboard)). A summary on top: market breadth as a gauge, the top
+  gainer and loser, the most active stocks, and a tile per sector with its average change. Below
+  it a table with live price, change, change %, the day's range, a line of the day, volume and
+  market cap. Only the table scrolls, so the summary and the filters stay in view. Search by
+  symbol or name, filter by sector, and sort by any column (a sort by a live value re-orders the
+  rows once a second, see [Price sorting](#price-sorting)). A "Stream settings" panel runs the
+  stream like a trading desk's stress test (see [Live controls](#live-controls)):
   - switch the list to 1,000, 5,000 or 20,000 stocks without restarting anything;
   - pause and resume prices;
   - send 5, 20 or 50 % of the rows on screen per update;
   - pick 1, 10, 30 or 60 updates a second.
 
-  A readout always shows frames per second, the slowest frames, cells and messages per second,
-  and two pills count the stocks going up and down.
+  A readout always shows frames per second, the slowest frames, cells and messages per second.
 - **A stock page** (`/stocks/AAPL`): the live price, and a history chart for 1D, 1W, 1M or
   1Y that keeps up with the live price. The chart's code loads only when you open a stock.
 - **A watchlist**: star a stock in the list or on its page. It is kept in this browser, and the
@@ -42,6 +45,7 @@ updating 60 times a second.
 - [Architecture](#architecture)
 - [Live controls](#live-controls)
 - [Price sorting](#price-sorting)
+- [Markets dashboard](#markets-dashboard)
 - [Key decisions](#key-decisions)
 - [Quality numbers](#quality-numbers)
 - [How it was built: the AI setup](#how-it-was-built-the-ai-setup)
@@ -201,7 +205,7 @@ specs then run the real apps together.
 flowchart LR
   subgraph server["apps/server (Node, Fastify)"]
     sim["Price simulator<br/>one step per tick"]
-    sock["Price socket /ws?v=1<br/>per connection: subscriptions, tick rate,<br/>pause, rows per tick, breadth,<br/>batched quotes, heartbeat"]
+    sock["Price socket /ws?v=1<br/>per connection: subscriptions, tick rate,<br/>pause, rows per tick, breadth,<br/>rank, summary, batched quotes, heartbeat"]
     rest["REST /api<br/>stocks?count= (ETag, gzip) · history"]
     sim --> sock
     sim --> rest
@@ -222,7 +226,7 @@ flowchart LR
     rq --> chart
   end
 
-  sock <-- "WebSocket: hello, config, snapshot, quotes, breadth" --> ms
+  sock <-- "WebSocket: hello, config, snapshot, quotes, breadth, rank, summary" --> ms
   rest -- "HTTP JSON" --> rq
 ```
 
@@ -259,7 +263,10 @@ openspec/       specs (what the system does) and archived changes (how each feat
 
 ## Live controls
 
-Feature 6 added a stress mode modelled on tablecn's rapid data-grid demo, with the same kind of controls on the Markets toolbar
+Feature 6 added a stress mode modelled on tablecn's rapid data-grid demo, with the same kind of
+controls. Since feature 8 Stocks, Rows per tick and Updates per second sit in the "Stream
+settings" panel that slides in from the right; its button shows the current setup
+(`151 stocks · 10/s · 20%`), and Pause and the readout stay in the header
 ([0020](docs/decisions/0020-live-controls-universe-and-visible-rows.md),
 spec [`market-controls`](openspec/specs/market-controls/spec.md)):
 
@@ -270,7 +277,7 @@ spec [`market-controls`](openspec/specs/market-controls/spec.md)):
 | **Rows per tick** 5 / 20 / 50 % | Each batch considers a random ⌈P % × subscribed⌉ of the rows this tab subscribed to |
 | **Updates per second** 1 / 10 / 30 / 60 | The connection's tick rate, as before |
 | **Stats readout** | fps, p95 frame time, cells/s (rows updated × 3 cells) and messages/s, over the last second. It renders on its own, never the list |
-| **Breadth pills** | Advancing and declining counts for the whole chosen list, sent by the server once a second |
+| **Breadth gauge** (summary) | Advancing and declining counts for the whole chosen list, sent by the server once a second |
 
 **Only the visible rows stream, unlike tablecn.** tablecn's demo updates every row it holds in
 memory. Here the list subscribes the rows on screen plus one screen above and below, and the
@@ -282,8 +289,8 @@ the server's list and breadth work. We kept this design rather than add a "strea
 switch.
 
 **At 20,000 stocks** (2026-12-18, production build, headless Chromium, 60 updates a second,
-50 % rows per tick, scrolling for 10 s): frame work p50 3.2 ms, **p95 4.6 ms**, max 6.0 ms, no
-long animation frame, 59 messages a second. Switching from 151 to 20,000 under load: no long
+50 % rows per tick, scrolling the table for 10 s, with every dashboard column): frame work p50
+3.7 ms, **p95 5.1 ms**, max 7.1 ms, no long animation frame, 62 messages a second. Switching from 151 to 20,000 under load: no long
 frame. The server simulates every one of the 20,000 stocks 60 times a second for 11 to 12 % of
 one core with no client (limit 15 %).
 
@@ -307,6 +314,31 @@ offline the order stays as it is.
 
 With a price sort on at 5,000 stocks, 60 updates a second and 50 % rows per tick, frame work
 p95 is 3.5 to 4.1 ms with no long animation frame (headless Chromium).
+
+## Markets dashboard
+
+Feature 8 turned Markets into a dashboard, chosen by the user from five designs on a design
+canvas ([0022](docs/decisions/0022-table-scrolls-on-desktop-and-dashboard-data.md), change
+`markets-dashboard`).
+
+- **Only the table scrolls on desktop.** The screen is one window high; the table takes the
+  height left (at least 220 px) and scrolls in its own box with its header pinned, so zooming
+  out or a taller window shows more rows. On a phone the page scrolls with cards, as before.
+- **Summary**: breadth as a gauge, the top gainer and loser, and the 3 most active stocks by
+  volume. **Sectors today**: one tile per sector, best first, with its average change and its
+  up and down counts; pressing a tile filters the table. "Hide summary" folds both away and is
+  remembered.
+- **Sector filter**: a dropdown, a chip that clears it, and each row's sector chip.
+- **Columns**: Day range (session low to high, a marker at the price, a tick at the previous
+  close), 1D (a small line of the day), Volume and Market cap, all sortable.
+
+The browser only holds prices for the rows on screen, so everything that needs the whole list
+comes from the server, as breadth and price ranks already did: a `summary` message once a second
+(sectors, movers, most active), `rankBy: "volume"`, and per quote the session `low`, `high` and
+`volume`. Market cap and average volume come with the stock list; the 1D line comes with a row's
+first quote (`spark`, 32 points of the same history as the stock page's chart). Market caps and
+volumes are simulated. Cost at 20,000 stocks: one summary takes 0.6 ms, a quote grows from 86 to
+126 bytes.
 
 ## Key decisions
 
@@ -336,6 +368,7 @@ Each real choice has a note with the options and what was given up
 | [0019](docs/decisions/0019-server-build-shutdown-and-smoke-test.md) | Build the server with tsc, shut down with 1001, smoke-test two origins |
 | [0020](docs/decisions/0020-live-controls-universe-and-visible-rows.md) | Live controls: one 20,000-stock universe, gzip by hand, sampled batches, visible rows only |
 | [0021](docs/decisions/0021-price-sort-ranked-by-the-server.md) | Price sorting: the server ranks the stocks and sends the order once a second |
+| [0022](docs/decisions/0022-table-scrolls-on-desktop-and-dashboard-data.md) | Markets dashboard: the table scrolls in its own box on desktop; whole-list figures come from the server |
 
 ## Quality numbers
 
@@ -345,11 +378,11 @@ Measured on 2026-12-18 on the final build.
 | | Measured | Target |
 |---|---|---|
 | FPS by hand, 5,000 rows at 60 updates/s, 120 Hz Mac | **pending: to be measured by hand** | 110+ |
-| Frame work, 20,000 stocks at 60 updates/s and 50 % rows per tick, headless Chromium (10 s run) | p50 3.2 ms, **p95 4.6 ms**, max 6.0 ms; 0 long animation frames | p95 under 8 ms, no long frame over 50 ms |
-| Same at 5,000 stocks | p50 3.1 ms, p95 4.6 ms, max 5.7 ms; 0 long animation frames | same |
-| Messages received in those runs | 59 per second | at least 50 per second |
+| Frame work, 20,000 stocks at 60 updates/s and 50 % rows per tick, headless Chromium (10 s run) | p50 3.7 ms, **p95 5.1 ms**, max 7.1 ms; 0 long animation frames | p95 under 8 ms, no long frame over 50 ms |
+| Same at 5,000 stocks | p50 3.7 ms, p95 5.0 ms, max 6.7 ms; 0 long animation frames | same |
+| Messages received in those runs | 62 per second | at least 50 per second |
 | Switching from 151 to 20,000 stocks under load | 0 long animation frames | no frame over 200 ms |
-| First JavaScript download | **190.3 KB** gzipped | at most 200 KB gzipped |
+| First JavaScript download | **189.9 KB** gzipped | at most 200 KB gzipped |
 | Chart chunk, loaded on demand | 55.0 KB gzipped | not in the first download |
 | Server CPU, 1,000 subscriptions at 60 ticks/s | 8.6 % of one core (Session 2) | under 50 % |
 | Server CPU simulating 20,000 stocks, no client, built server | 1.13 to 1.15 s per 10 s (11 to 12 % of one core) | under 1.5 s per 10 s |
@@ -443,6 +476,8 @@ The workflows' stop rules were dry-run with fake agents (57 cases) before they r
   with a wide margin, but the hand measurement has not been recorded yet.
 - **Prices are simulated**, and history is computed from a seed, so it is the same on every
   start and ends at the live price; there is no real market feed, market hours or splits.
+  Market caps and average volumes are approximate figures, and volume starts at 0 when the
+  server starts.
 - **One server instance.** Subscriptions live in the memory of the process that holds the
   socket. Several instances would each run their own simulator; a real feed would need a shared
   source (a pub/sub fan-out) behind them.
@@ -455,14 +490,16 @@ The workflows' stop rules were dry-run with fake agents (57 cases) before they r
 - **Small known visual nits**: the chart's last-price label can cover a price-scale label
   (both are drawn by the chart library); the change on the stock page shows two arrows; the
   chart's loading placeholder is flat; "Try again" after a chart drawing error briefly shows the
-  placeholder. On desktop, "Updates per second" sits on its own line under the toolbar: the five
-  controls need about 1,090 px and the page column is 1,056 px. On a phone, the two option
-  groups of the toolbar are not aligned the same way.
+  placeholder.
 - **Price-sorted rows move under the pointer** once a second, so a click can land on a row that
   just moved. Holding the order while the pointer is over the list would fix it.
-- **Breadth pills lag a size change.** After picking another stock count, the pills keep the
-  previous list's counts until the server's next breadth (up to about a second), and while
-  paused until Resume.
+- **The gauge waits after a size change.** After picking another stock count, the breadth
+  gauge and the summary show `—` until the server's next figures for that size (up to about a
+  second), and while paused until Resume.
+- **The summary streams while hidden.** "Hide summary" only hides it; the server keeps sending
+  it once a second (0.6 ms of work at 20,000 stocks).
+- **A row's sector chip is not a Tab stop**, so each star stays right after its row's link;
+  keyboard users filter with the Sector dropdown.
 - **Any list size costs one build.** The server accepts any `count` from 1 to 20,000 and keeps
   the last 8 sizes in memory. A size not in that cache is built, hashed and gzipped on the event
   loop (about 10 ms at 20,000), so a client asking for many different sizes in a row would slow
