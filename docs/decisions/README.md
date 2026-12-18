@@ -26,3 +26,4 @@ One note per real choice, with what we gave up. Template: `.claude/skills/decisi
 | [0020](0020-live-controls-universe-and-visible-rows.md) | Live controls: one 20,000-stock universe, gzip by hand, sampled batches, visible rows only |
 | [0021](0021-price-sort-ranked-by-the-server.md) | Price sorting: the server ranks the stocks and sends the order once a second |
 | [0022](0022-table-scrolls-on-desktop-and-dashboard-data.md) | Markets dashboard: only the table scrolls on desktop; each new datum travels with its rhythm |
+| [0023](0023-keep-lightweight-charts.md) | Stock page: keep Lightweight Charts, not the full TradingView library |
