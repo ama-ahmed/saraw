@@ -42,7 +42,7 @@ import { RemovalRequestContext, useWatchlistSymbols } from '@/watchlist/watchlis
 import { ConnectionBanner } from './ConnectionBanner.tsx';
 import { FilterBar } from './FilterBar.tsx';
 import { MarketsHeader } from './MarketsHeader.tsx';
-import { SectorTiles } from './SectorTiles.tsx';
+import { SectorBars } from './SectorBars.tsx';
 import { SummaryStrip } from './SummaryStrip.tsx';
 import { type MarketsViewName, readView } from './ViewSwitch.tsx';
 
@@ -398,7 +398,7 @@ export function Markets() {
           {summaryHidden ? null : (
             <>
               <SummaryStrip stockCount={stockCount} nameOf={nameOf} />
-              <SectorTiles
+              <SectorBars
                 stockCount={stockCount}
                 sectors={sectors}
                 selected={activeSector}

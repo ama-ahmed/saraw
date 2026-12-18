@@ -20,7 +20,7 @@ a calm list where the numbers are easy to read and the live movement is visible 
 noisy. A second audience is the reviewer of this take-home, who wants to push the list hard
 (up to 20,000 rows, 60 updates a second) and see that it holds up: the stream settings (stock
 count, rows per tick, updates per second), Pause and the stats readout are for them. The
-summary and the sector tiles serve both: the whole list's picture at a glance, whatever its
+summary and the sector bars serve both: the whole list's picture at a glance, whatever its
 size.
 
 ## Tone
@@ -59,11 +59,11 @@ said directly. In this app:
 | `line` | `#E2E7EA` | Row dividers, card and chip borders | |
 | `line-strong` | `#CDD5DA` | Input and button borders | |
 | `line-outline` | `#7D8A96` | The dashed outline of the empty states (no match, empty watchlist); the previous-close tick of the day range | 3.5:1 on surface, 3.3:1 on paper |
-| `accent` | `#2251B8` | Primary buttons, focus ring, selected sort, pressed sector tile, most-active bars | 7.2:1 on surface |
-| `gain` | `#0B7A4B` | Up: text, icon, live dot, gauge arc; background of a strongly up sector tile | 5.4:1 on surface; white on it 5.4:1 |
-| `gain-tint` | `#E3F6EC` | Up flash background, Change % pill (up), mildly up sector tile | gain text on it 4.8:1, ink-muted 5.3:1 |
-| `loss` | `#C23A2E` | Down: text, icon, gauge arc; background of a strongly down sector tile | 5.3:1 on surface; white on it 5.3:1 |
-| `loss-tint` | `#FDECEA` | Down flash background, Change % pill (down), mildly down sector tile | loss text on it 4.7:1, ink-muted 5.2:1 |
+| `accent` | `#2251B8` | Primary buttons, focus ring, selected sort, pressed sector row, most-active bars | 7.2:1 on surface |
+| `gain` | `#0B7A4B` | Up: text, icon, live dot, gauge arc, sector bar (up) | 5.4:1 on surface; white on it 5.4:1 |
+| `gain-tint` | `#E3F6EC` | Up flash background, Change % pill (up) | gain text on it 4.8:1, ink-muted 5.3:1 |
+| `loss` | `#C23A2E` | Down: text, icon, gauge arc, sector bar (down) | 5.3:1 on surface; white on it 5.3:1 |
+| `loss-tint` | `#FDECEA` | Down flash background, Change % pill (down) | loss text on it 4.7:1, ink-muted 5.2:1 |
 | `warn` / `warn-tint` | `#7A4F00` / `#FFF4DB` | Reconnecting banner | 6.5:1 |
 | `skeleton` | `#E9EDF0` | Loading placeholders, the most-active bars' track | |
 
@@ -109,14 +109,14 @@ this screen than a distinctive face. The character comes from weight and size in
 | Stats readout | 13/20 | labels 400 `ink-muted`, values 600 `ink` | Values in tabular figures |
 | Section headings ("Sectors today") | 15/20 | 700 | Summary section headings 13/18 600 `ink-muted` |
 | Summary figures (`54% up`) | 22/26 | 700 | Tabular figures |
-| Sector tile: name, change %, counts | 13/18, 20/24, 12/16 | 600, 700, 600 | Tabular figures |
+| Sector row: name, change %, counts | 13/18, 13/18, 12/16 | 600, 700, 400 | Tabular figures |
 | Volume, market cap | 14/20 | 400 | Tabular figures |
 | Day range ends | 12/16 | 400 `ink-muted` | Tabular figures |
 
 **Every number uses `font-variant-numeric: tabular-nums`** (Tailwind `tabular-nums`): prices,
 changes, counts, volumes, market caps, the Stream settings button's values, the
 updates-per-second and rows-per-tick buttons, the Stocks select, the stats readout, the summary
-and the sector tiles, so digits never jump as they change.
+and the sector bars, so digits never jump as they change.
 
 ## Numbers
 
@@ -158,12 +158,12 @@ sector's colors. Decorative (`aria-hidden`), since the symbol is written next to
 ## Layout
 
 Markets follows design option D of the "Stock list design options" canvas (OpenSpec change
-`markets-dashboard`, decision 0022): a header, a market summary and the sector tiles, a filter
+`markets-dashboard`, decision 0022): a header, a market summary and the sector bars, a filter
 bar, then the table. Markets is at most 1,360 px wide, centered, with 24 px side padding (16 px
 on phone), so the table's columns fit at 1280 px; the stock page keeps 1,120 px and 32 px.
 
 **What scrolls.** On desktop (640 px and wider) Markets fills the window and only the table
-scrolls: the summary, the tiles and the filters stay in view, and the table grows and shrinks
+scrolls: the summary, the sector bars and the filters stay in view, and the table grows and shrinks
 with the window (a resize or a browser zoom changes how many rows show). On a phone the page
 scrolls as a whole, so the address bar can collapse.
 
@@ -178,12 +178,13 @@ Markets                         fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 
 │     ▲ 82 · ▼ 61 · 8 flat│ Loser   XOM   Exxon Mobil…  (▼ −1.34%) │ AAPL  ━━━━━              12.4M │
 │                        │                                │ TSLA  ━━━━                9.6M │
 └────────────────────────┴────────────────────────────────┴───────────────────────────────┘
-Sectors today                      Average change of each sector's stocks. Pick one to filter.
-┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌─────  → scrolls
-│ Technology   │ │ Health Care  │ │ Financials   │ │ Consumer     │ │ Energy       │ │ Uti…     sideways
-│              │ │              │ │              │ │ Discretionary│ │              │ │
-│ +0.42%  ▲15 ▼7│ │ +0.12%  ▲9 ▼8│ │ −0.18%  ▲6 ▼9│ │ −0.31%  ▲7 ▼9│ │ −0.61%  ▲1 ▼4│ │
-└──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘ └─────
+Sectors today              Average change of each sector's stocks, A to Z. Pick one to filter.
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│ Communication Services  │▬     +0.16% ▲6▼4 │ Financials   ▬│      −0.18% ▲6▼9 │ Real Estate │▬▬  +0.15% ▲3▼2 │
+│ Consumer Discretionary ▬│      −0.31% ▲7▼9 │ Health Care   │▬     +0.12% ▲9▼8 │ Technology  │▬▬▬ +0.42% ▲15▼7│
+│ Consumer Staples        │      +0.02% ▲6▼6 │ Industrials   │      +0.03% ▲8▼7 │ Utilities  ▬│    −0.09% ▲2▼6 │
+│ Energy             ▬▬▬▬│      −0.61% ▲1▼4 │ Materials     │▬     +0.08% ▲5▼3 │                               │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
 
 [ All | Watchlist 3 ]  [ Search by name or symbol         ]  Sector [ All sectors  v ]  (Energy ✕)
 
@@ -198,7 +199,7 @@ Sectors today                      Average change of each sector's stocks. Pick 
 ```
 
 - **A full-height column.** Markets is a flex column `height: 100dvh`. The header, a connection
-  banner when there is one, the summary, the tiles and the filter bar keep their natural height
+  banner when there is one, the summary, the sector bars and the filter bar keep their natural height
   (`flex: none`), 16 px apart; the table box takes the rest (`flex: 1`, at least 220 px). The
   page itself does not scroll, unless the window is shorter than those blocks plus 220 px: then
   the page scrolls to reach the table, which stays 220 px high.
@@ -259,11 +260,13 @@ Markets                                (●) Live
 │ TSLA  ━━━━━━━━                         9.6M  │
 └──────────────────────────────────────────────┘
 Sectors today
-┌────────────┐ ┌────────────┐ ┌────────────┐ ┌──    → scrolls sideways
-│ Technology │ │ Health Care│ │ Financials │ │
-│ +0.42%     │ │ +0.12%     │ │ −0.18%     │ │
-│ ▲15 ▼7     │ │ ▲9 ▼8      │ │ ▲6 ▼9      │ │
-└────────────┘ └────────────┘ └────────────┘ └──
+┌──────────────────────────────────────────────┐
+│ Communication        │▬   +0.16%   ▲6 ▼4      │
+│ Services                                      │
+│ Consumer            ▬│    −0.31%   ▲7 ▼9      │
+│ Discretionary                                 │
+│ …  (one row per sector, A to Z, 40 px)        │
+└──────────────────────────────────────────────┘
 [      All      |     Watchlist  3     ]
 [ Search by name or symbol                     ]
 [ Symbol, A to Z  v ] [ All sectors          v ]
@@ -280,8 +283,8 @@ Sectors today
 - The page scrolls; nothing is pinned. One column, 12 px between lines.
 - **Cards are exactly 68 px**, as before: symbol, company, price, change percent and the star.
   Sector, the day fields, volume and market cap are left out on phone; the sector filter and
-  the tiles still work.
-- The summary sections stack; the tiles keep one row that scrolls sideways.
+  the sector bars still work.
+- The summary sections stack; the sector bars take one column, A to Z, 40 px rows.
 - Every control is 40 px high; Pause and Hide summary share a line, half each.
 - Everything works at 375 px wide without sideways scrolling of the page.
 
@@ -328,7 +331,7 @@ Sectors today
   Fixed width (the wider of the two labels) so the header does not shift. The label says the
   state, so no `aria-pressed`. Leaving Markets resumes.
 - **Hide summary / Show summary.** `Button`, outline, with a chevron (up while shown, down while
-  hidden). It folds away the summary and the sector tiles together, and the table takes the
+  hidden). It folds away the summary and the sector bars together, and the table takes the
   height. `aria-expanded` says the state and `aria-controls` names the folded region. The
   choice is kept in this browser (`localStorage`) and in the Markets view for Back.
 
@@ -413,43 +416,39 @@ never re-render the list.
 ### Sectors today
 
 Under the summary, 16 px below it: a heading row, "Sectors today" (`<h2>`, 15/20, 700) and on the
-right "Average change of each sector's stocks. Pick one to filter the table." (13/18,
-`ink-muted`; on phone under the heading), then the tiles 10 px below.
+right "Average change of each sector's stocks, A to Z. Pick one to filter the table." (13/18,
+`ink-muted`; on phone under the heading), then the rows 4 px below (change `sector-bars`).
 
-- **One row of tiles** in a group named "Sectors today". Each tile is a `<button>` with
-  `aria-pressed`, 160 px wide (148 px on phone), at least 84 px high, 12 px radius, 12 px × 14 px
-  padding, **12 px apart**. When they do not fit, the row scrolls sideways inside itself
-  (`overflow-x: auto`, `scroll-snap-type: x proximity`, 4 px padding so focus outlines are not
-  cut), never the page.
-- **Inside a tile:** the full sector name at the top (13/18, 600; up to two lines, then an
-  ellipsis); at the bottom the average change % (20/24, 700, sign, tabular figures) on the left
-  and the counts `▲ 15  ▼ 7` (12/16, 600, tabular figures) on the right.
-- **Order:** the order of the latest `summary` (best average change first). Before the first
-  summary (or from a server that sends none), the sectors of the loaded list A to Z, with `—`
-  for the change and the counts, still pressable.
-- **Heat colours**, by the size and direction of the average change, from the existing tokens
-  only:
-
-  | Average change | Background | Border | Name, change % | Counts | Contrast |
-  |---|---|---|---|---|---|
-  | Below 0.05 % either way (flat), or `—` | `surface` | `line` | `ink`, `ink-muted` | `ink-muted` | 16.0:1, 6.0:1 |
-  | +0.05 % to +0.50 % | `gain-tint` | none | `ink`, `gain` | `ink-muted` | 14.2:1, 4.8:1, 5.3:1 |
-  | Above +0.50 % | `gain` | none | white, white | white | 5.4:1 |
-  | −0.05 % to −0.50 % | `loss-tint` | none | `ink`, `loss` | `ink-muted` | 14.0:1, 4.7:1, 5.2:1 |
-  | Below −0.50 % | `loss` | none | white, white | white | 5.3:1 |
-
-  Never colour alone: the sign and the ▲/▼ counts say the direction; colour is only a second
-  signal. The colour changes at once when a new summary arrives;
-  no transition.
-- **Pressed** (the sector filter is that sector): a 2 px `accent` outline with 2 px offset,
-  `aria-pressed="true"`. Pressing a tile sets the filter to its sector; pressing the pressed
-  tile clears it.
-- **Accessible name:** "Energy, down 0.61% on average, 1 up, 4 down" (before the first summary:
-  "Energy, no figures yet"). Hover adds a 1 px `line-strong` border and the pointer cursor.
+- **Diverging bars** in a group named "Sectors today", straight on the page background (no
+  card, so the section stays short): one `<button>` row per sector with `aria-pressed`; the
+  rows reach 10 px past the heading on each side so their text lines up with it.
+- **Order:** sector name A to Z, never re-ordered by the figures; only the bars, numbers and
+  counts change. The server's `summary` (best first) is re-sorted by name. Before the first
+  summary, the loaded list's sectors with `—`, still pressable.
+- **Columns:** the grid fills column by column (A to Z down the first column): three columns
+  (4 + 4 + 3) from 1,280 px, two (6 + 5) from 1,024 px, one below; 24 px between columns. At
+  1280 x 800 the section (4 rows of 24 px) is a little shorter than the row of tiles it
+  replaced, so the table keeps its height.
+- **Inside a row** (13/18): the full sector name (600, `ink`; 158 px from 1,024 px, on a phone
+  the rest of the row and up to two lines), the bar track, the average change % (700, `gain`,
+  `loss` or `ink-muted`, sign, tabular figures, right-aligned) and the counts `▲12 ▼8` (12/16,
+  `ink-muted`, tabular figures). Rows 24 px from 1,024 px, 40 px on a phone; 10 px between
+  parts, 10 px side padding, 6 px radius.
+- **Bar:** a 10 px track with a 1 px `line-strong` centre line running 4 px above and below it.
+  A rise draws a `gain` bar right of the line, a fall a `loss` bar left of it, 3 px radius. Its
+  length is |average| ÷ max(largest |average| shown, 0.2 %) × half the track, so the biggest
+  move reaches the end and a calm day does not stretch tiny moves. Under 0.005 % no bar.
+- **Never colour alone:** the change % carries its sign and the counts ▲ and ▼; the bar is
+  hidden from assistive technology.
+- **States:** hover `muted` background; pressed (the filter is that sector) `primary` at 10 %
+  behind the row and a 2 px `primary` outline with 1 px offset; focus the usual 2 px `ring`
+  outline. Pressing a row sets the filter to its sector; pressing the pressed row clears it.
+- **Accessible name:** the visible name plus "…, down 0.61% on average, 1 up, 4 down" (before
+  the first summary "…, no figures yet"), so it starts with what the screen shows.
 
 ### Filter bar
 
-One line, 16 px below the tiles (or the header when the summary is hidden), 12 px between parts;
+One line, 16 px below the sector bars (or the header when the summary is hidden), 12 px between parts;
 it wraps on narrow windows.
 
 - **All | Watchlist.** The view switch (see [Watchlist](#watchlist-feature-4)), first.
@@ -466,7 +465,7 @@ it wraps on narrow windows.
   active.
 - **How the filter works.** It applies after the order (by symbol, sector, a price `rank` or
   market cap), together with the search and the Watchlist view. The Sector select, the chip,
-  the tiles and each row's sector chip all set the same filter. It is part of the Markets view
+  the sector bars and each row's sector chip all set the same filter. It is part of the Markets view
   kept for Back, like search, and not in the address. It changes no subscription beyond the rows
   shown.
 
@@ -485,10 +484,10 @@ order. Company names are found with search rather than sorted.
 |---|---|---|
 | Loading the list | "Loading stocks" under the title, 8 skeleton rows (or cards) in the list's shape, `aria-busy` on the list. Skeletons pulse gently, not at all for reduced motion | `desktop-loading.png`, phone board |
 | Live | Prices, the green Live chip, flashes on change | `desktop-live.png`, phone board |
-| Paused | The button reads "Resume" (filled `accent`); prices, the summary and the sector tiles hold still, no flashes; `cells/s` reads 0. The connection chip still says Live: the connection is up, only the stream is paused. Rows scrolled into view still get their price | |
+| Paused | The button reads "Resume" (filled `accent`); prices, the summary and the sector bars hold still, no flashes; `cells/s` reads 0. The connection chip still says Live: the connection is up, only the stream is paused. Rows scrolled into view still get their price | |
 | Loading another stock count | The first time a size is picked in the page session: the loading state in the table box; the header, the panel and the filters stay usable, and the Stocks select and the Stream settings button already show the new size. A size loaded before shows at once from memory | |
 | No price yet for a row | Em dash in Price, Change, Change %, Day range, 1D and Volume, until the snapshot arrives | |
-| No summary yet, or a server that sends none | `—` in the movers and most active; the tiles show the list's sectors A to Z with `—` and still filter. The gauge works from `breadth` alone | |
+| No summary yet, or a server that sends none | `—` in the movers and most active; the sector bars show the list's sectors A to Z with `—` and still filter. The gauge works from `breadth` alone | |
 | Summary hidden | Only the header, the filter bar and the table; the table box is taller. "Show summary" brings both back | |
 | Sector filter with no match (for example with a search) | The "No stocks match" state as for a search; "Clear search" clears the search, the chip clears the sector | |
 | No search results | "No stocks match "zzz"", "Try a symbol like AAPL or part of a company name.", button "Clear search" | `desktop-empty.png`, phone board |
@@ -510,7 +509,7 @@ from the connection chip, never from the list.
 - Skipped when `prefers-reduced-motion: reduce` is set, when the connection is not `live`, and
   while the list is scrolling fast (the table box on desktop, the page on a phone). Rows that
   scroll into view do not flash for their first value.
-- Nothing else moves on its own: the summary, the sector tiles (their colours and order) and the
+- Nothing else moves on its own: the summary, the sector bars (their lengths and figures; the order is fixed) and the
   1D lines change at once, without transitions. The stream settings panel slides only when the
   user opens or closes it, and not at all for reduced motion.
 
@@ -521,11 +520,11 @@ from the connection chip, never from the list.
   `aria-rowindex`. On phone the cards are a list (`<ul>`/`<li>`) with each item's text readable
   in order: symbol, company, price, change.
 - Prices are not live regions: announcing 60 updates a second would make the page unusable with
-  a screen reader. Neither are the stats readout, the summary and the sector tiles, which
+  a screen reader. Neither are the stats readout, the summary and the sector bars, which
   change every second. The connection chip is the only visible live region (polite); the watchlist
   adds one visually hidden region that speaks only after the user presses a star (see below).
 - Keyboard: Tab reaches "Stream settings", Pause, Hide summary, the
-  sector tiles, the view switch, search, the sort select (phone), Sector, the chip, the table box
+  sector rows, the view switch, search, the sort select (phone), Sector, the chip, the table box
   (desktop), the sort headers (desktop), then per row the row's link, its sector chip (desktop)
   and its star, and the retry buttons, in that order. In the stream settings panel: Stocks, Rows
   per tick, Updates per second (arrow keys move inside both toggle groups), the close button.
@@ -533,10 +532,10 @@ from the connection chip, never from the list.
   outline with 2 px offset.
 - Every control has an accessible name: "Search stocks", "Sort stocks", "Sector", "Stream
   settings, …" (with its values), "Pause" or "Resume", "Hide summary" or "Show summary",
-  "Stocks", "Rows per tick" and "Updates per second" (the groups), "Close", each tile, chip and
+  "Stocks", "Rows per tick" and "Updates per second" (the groups), "Close", each sector row, chip and
   option its text (see their sections), and the table box "Stock list".
 - Touch targets at least 40 px high on phone: search, sort select, Sector, Stream settings,
-  Pause, Hide summary, each sector tile, the sector chip, both view
+  Pause, Hide summary, each sector row, the sector chip, both view
   options, every star, and in the panel every control, option and the close button.
 - Zero serious or critical axe violations at 1280 x 800 and 375 x 812, in the live, loading,
   empty and error states, with the summary shown and hidden, and with the panel open.
@@ -560,7 +559,7 @@ up without overrides:
 
 Extra variables for this app: `--gain`, `--gain-tint`, `--loss`, `--loss-tint`, `--warn`,
 `--warn-tint`, and one tint/letter pair per sector. shadcn components used on this screen:
-`Input`, `Button` (Stream settings, Pause / Resume, Hide summary, the tiles and chips),
+`Input`, `Button` (Stream settings, Pause / Resume, Hide summary, the sector rows and chips),
 `Sheet` (the stream settings panel, added with the pinned shadcn CLI), `ToggleGroup` (updates
 per second, rows per tick), `NativeSelect` (phone sort, Stocks and Sector: the OS picker),
 `Badge` (chips, the Change % pill), `Skeleton`, `Alert` (banners),
@@ -704,7 +703,7 @@ Markets                         fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 
 Phone (below 640 px)
 Markets                                (●) Live
 3 stocks in your watchlist
-  … stream settings, Pause, Hide summary, readout, summary and tiles, as on All …
+  … stream settings, Pause, Hide summary, readout, summary and sector bars, as on All …
 [      All      |     Watchlist  3     ]       full width
 [ Search by name or symbol                     ]
 [ Symbol, A to Z  v ] [ All sectors          v ]
@@ -722,7 +721,7 @@ Markets                                (●) Live
   selected), 6 px after the word; screen readers hear "Watchlist 3".
 - **The star column (desktop).** A last column 56 px wide with no visible header (its header
   cell is named "Watchlist" for screen readers). Every other column keeps its share.
-- **Summary and tiles in the Watchlist view.** They still describe the whole list (the server
+- **Summary and sector bars in the Watchlist view.** They still describe the whole list (the server
   counts the first N stocks, not the starred ones), so they stay as on All. The sector filter
   applies to the watchlist too.
 - **The star on a card (phone).** At the very end of the card, after the price block, with
@@ -769,7 +768,7 @@ of the stocks left.
   watchlist." or "AAPL removed from your watchlist.". Changes from another tab are not
   announced.
 - Tab order on Markets: as in [Accessibility](#accessibility) above; the selected view option
-  comes after the sector tiles and before the search box, and per row the star comes last. The arrow keys move between "All" and "Watchlist".
+  comes after the sector rows and before the search box, and per row the star comes last. The arrow keys move between "All" and "Watchlist".
 - Touch targets on phone: both view options and every star at least 40 px high.
 - Zero serious or critical axe violations at 1280 x 800 and 375 x 812 in the Watchlist view
   with stocks, the empty watchlist and the stock page with its star.

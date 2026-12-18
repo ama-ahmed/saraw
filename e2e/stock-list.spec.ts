@@ -1109,10 +1109,10 @@ test.describe('Desktop table and phone cards', () => {
         'Watchlist option': page.getByRole('tab', { name: /^Watchlist/ }),
         'first card star': page.getByRole('button', { name: /^Watch / }).first(),
       };
-      // One tile per sector of the summary (they arrive within a second).
+      // One row per sector (the figures arrive within a second).
       const tiles = page.getByRole('group', { name: 'Sectors today' }).getByRole('button');
       await expect.poll(() => tiles.count()).toBeGreaterThan(3);
-      for (let i = 0; i < (await tiles.count()); i++) controls[`sector tile ${i}`] = tiles.nth(i);
+      for (let i = 0; i < (await tiles.count()); i++) controls[`sector row ${i}`] = tiles.nth(i);
 
       for (const [name, locator] of Object.entries(controls)) {
         await expect(locator, `${name} exists`).toHaveCount(1);

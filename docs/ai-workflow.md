@@ -944,3 +944,35 @@ repeats. The "Desktop toolbar"/"Touch targets" lists dropped the label too.
 - `stockPage.test.tsx` "Live price older than the history" failed once under the full unit
   suite; 5 of 5 alone. Watch it.
 - FPS by hand on the 120 Hz Mac (still open).
+
+### Session 10: feature 9, sector bars (2026-12-18)
+
+The user looked at five other designs for the sector section on the design canvas and picked
+S2, diverging bars, with one change: the order is A to Z and never moves with the figures. A
+web-only change (`sector-bars`), run lighter, in this session: no contract, the orchestrator
+built and tested it.
+
+- Gate 1 (proposal) approved; no contract gate (no protocol change, no packages).
+- Build: `SectorTiles.tsx` became `SectorBars.tsx`. One row per sector, A to Z, a bar from a
+  centre line (right for a rise, left for a fall, scaled to the biggest move with a 0.2 % floor),
+  signed change and ▲/▼ counts, the same filter behaviour and screen-reader sentence.
+- Browser check: two columns of 32 px rows in a card took 120 px more than the tiles; the
+  table lost a row at 1280 x 800 and four list e2e tests that count visible rows failed. Now
+  three columns from 1,280 px, 24 px rows, no card: 100 px, a little less than the tiles. On a
+  phone the names wrap to two lines (three sectors start "Consume…"). The Market cap column
+  went from 8 % to 9 % so its header fits on one line.
+- Tests: unit tests for A to Z order, a later summary in another order, and bar direction and
+  length; e2e for A to Z with figures, "Fixed order" across summaries, and "All sectors in
+  view" (replaces the sideways-scroll test).
+- Final: `pnpm check` 968 tests; `pnpm e2e` 290 passed, 1 skipped; first JS 190.1 KB gzipped.
+  `pnpm e2e:perf` passed 5 of 7 full runs; one failure was the long-frame limit on the
+  20,000-stock test, the other was not captured. p95 4.3 to 4.6 ms at 20,000 stocks in the
+  passing runs.
+
+**Scenario changes after the proposal gate.** "Sectors today" (stock-list): two columns from
+1,024 px became two from 1,024 px and three from 1,280 px. "All sectors in view", "Fixed
+order" and the A to Z test ran 30 of 30 over 10 repeats.
+
+**Follow-ups.**
+- The perf suite's intermittent failure (2 of 7 runs here): capture the failing assertion and
+  compare with main.
