@@ -15,8 +15,10 @@ export const MAX_ROWS_PER_TICK = 100;
 export const MAX_BREADTH = 20_000;
 /** The most stocks a `rank` can order: the server's universe (docs/api/socket.md). */
 export const MAX_RANK_COUNT = 20_000;
+/** The most stocks a `summary` can cover: the server's universe (docs/api/socket.md). */
+export const MAX_SUMMARY = 20_000;
 /** The quote fields a `rank` can order the stocks by. */
-export const RANK_FIELDS = ['price', 'change', 'changePercent'] as const;
+export const RANK_FIELDS = ['price', 'change', 'changePercent', 'volume'] as const;
 export type RankBy = (typeof RANK_FIELDS)[number];
 export const CONNECT_TIMEOUT_MS = 10_000;
 export const DEAD_AFTER_HEARTBEATS = 2.5;
@@ -29,6 +31,12 @@ export const Quote = z.object({
   change: z.number(),
   changePercent: z.number(),
   ts: z.number().int(),
+  // Day fields (docs/api/socket.md, "day fields"): optional, an older server sends none.
+  low: z.number().positive().optional(),
+  high: z.number().positive().optional(),
+  volume: z.number().int().min(0).optional(),
+  /** Only in a snapshot: the day at 32 prices, oldest first. The store keeps the last one. */
+  spark: z.array(z.number().positive()).min(2).optional(),
 });
 export type Quote = z.infer<typeof Quote>;
 
@@ -92,6 +100,36 @@ export const RankMessage = z
   });
 export type RankMessage = z.infer<typeof RankMessage>;
 
+export const SectorSummary = z.object({
+  sector: z.string().min(1),
+  count: z.number().int().min(1),
+  advancing: z.number().int().min(0),
+  declining: z.number().int().min(0),
+  changePercent: z.number(),
+});
+export type SectorSummary = z.infer<typeof SectorSummary>;
+
+const Mover = z.object({ symbol: z.string().regex(SYMBOL_PATTERN), changePercent: z.number() });
+const Active = z.object({
+  symbol: z.string().regex(SYMBOL_PATTERN),
+  volume: z.number().int().min(0),
+  averageVolume: z.number().int().positive(),
+});
+export type Mover = z.infer<typeof Mover>;
+export type Active = z.infer<typeof Active>;
+
+/** Sectors, movers and most active of the first `count` stocks (docs/api/socket.md). */
+export const SummaryMessage = z.object({
+  type: z.literal('summary'),
+  count: z.number().int().min(1).max(MAX_SUMMARY),
+  sectors: z.array(SectorSummary),
+  gainers: z.array(Mover),
+  losers: z.array(Mover),
+  mostActive: z.array(Active),
+  ts: z.number().int(),
+});
+export type SummaryMessage = z.infer<typeof SummaryMessage>;
+
 export type ServerMessage =
   | HelloMessage
   | SnapshotMessage
@@ -99,7 +137,8 @@ export type ServerMessage =
   | HeartbeatMessage
   | ErrorMessage
   | BreadthMessage
-  | RankMessage;
+  | RankMessage
+  | SummaryMessage;
 
 // Client messages the web app sends (built in code, so types only).
 export type ClientMessage =
@@ -114,6 +153,7 @@ export type ClientMessage =
       breadth?: number;
       rankBy?: RankBy;
       rankCount?: number;
+      summary?: number;
     };
 
 // REST: docs/api/rest.md
@@ -124,6 +164,9 @@ export const Stock = z.object({
   symbol: z.string().regex(SYMBOL_PATTERN),
   name: z.string().min(1),
   sector: z.string().min(1),
+  /** Simulated, fixed for the server run. Missing from an older server. */
+  marketCap: z.number().positive().optional(),
+  averageVolume: z.number().positive().optional(),
 });
 export type Stock = z.infer<typeof Stock>;
 

@@ -60,3 +60,40 @@ export function direction(change: number | null | undefined): Direction {
   if (!isNumber(change) || roundsToZero(change)) return 'flat';
   return change > 0 ? 'up' : 'down';
 }
+
+const compactVolume = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumSignificantDigits: 3,
+});
+
+const compactCap = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  notation: 'compact',
+  maximumSignificantDigits: 3,
+});
+
+const rangePrice = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+/** Shares, compact with 3 significant digits: `12.4M`, `850K`, `1.21B`, `640`. */
+export function formatVolume(value: number | null | undefined): string {
+  return isNumber(value) && value >= 0 ? compactVolume.format(value) : MISSING;
+}
+
+/** Dollars, compact with 3 significant digits: `$3.48T`, `$675B`, `$850M`. */
+export function formatMarketCap(value: number | null | undefined): string {
+  return isNumber(value) && value > 0 ? compactCap.format(value) : MISSING;
+}
+
+/** A price without the currency sign, 2 decimals: `229.12`. */
+export function formatRangePrice(value: number | null | undefined): string {
+  return isNumber(value) ? rangePrice.format(value) : MISSING;
+}
+
+/** A whole percent: `54`. */
+export function formatWholePercent(value: number): string {
+  return String(Math.round(value));
+}

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setRenderProbe } from '@/lib/renderProbe.ts';
 import { FakeSocket, quote } from '@/market/fakeSocket.ts';
 import { createHarness, type Harness, makeStocks } from '@/testing/harness.tsx';
+import { stubBoxSize } from '@/testing/layout.ts';
 import { DEFAULT_SORT } from './order.ts';
 import { StockList } from './StockList.tsx';
 
@@ -24,7 +25,15 @@ function setViewport(width: number, height = 800) {
 async function show(total: number) {
   const rows = makeStocks(total);
   const symbols = rows.map((s) => s.symbol);
-  await h.render(<StockList rows={rows} symbols={symbols} sort={DEFAULT_SORT} onSort={() => {}} />);
+  await h.render(
+    <StockList
+      rows={rows}
+      symbols={symbols}
+      sort={DEFAULT_SORT}
+      onSort={() => {}}
+      onSector={() => {}}
+    />,
+  );
   return rows;
 }
 
@@ -32,6 +41,7 @@ beforeEach(() => {
   // happy-dom's animations reject when cancelled; the flash has its own tests
   Element.prototype.animate = (() => ({ cancel: () => {} })) as unknown as Element['animate'];
   setViewport(1280, 800);
+  stubBoxSize();
   renders.clear();
   setRenderProbe((component, key) => {
     const name = `${component}:${key}`;
@@ -41,6 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   setRenderProbe(null);
   h.cleanup();
 });
@@ -154,6 +165,7 @@ describe('Live price per visible row', () => {
     const changed = [...renders].filter(([key, value]) => value !== (before.get(key) ?? 0));
     expect(changed.map(([key]) => key).sort()).toEqual([
       'ChangeValue:AAPL',
+      'DayCells:AAPL',
       'PercentValue:AAPL',
       'PriceValue:AAPL',
     ]);

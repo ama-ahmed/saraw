@@ -35,20 +35,20 @@ design if they differ.
 
 ## 3. Frontend
 
-- [ ] 3.1 Market client: quote schema with the optional day fields and `spark`; the quote store
+- [x] 3.1 Market client: quote schema with the optional day fields and `spark`; the quote store
   keeps the last `spark`; `summary` setting, schema and latest-summary store; `rankBy` volume.
   Tests for the `live-quotes` scenarios.
-- [ ] 3.2 Layout: Markets as a full-height column on desktop, the table box with the element
+- [x] 3.2 Layout: Markets as a full-height column on desktop, the table box with the element
   virtualizer and sticky header, the window virtualizer on a phone; on-screen range,
   subscription window, flash pause and scroll restore read the active scroller. Tests for "Only
   the table scrolls on desktop", "Only the visible rows exist" and "The list keeps its place".
-- [ ] 3.3 Summary strip, Sectors today, Hide summary (persisted), Sector filter (dropdown, chip,
+- [x] 3.3 Summary strip, Sectors today, Hide summary (persisted), Sector filter (dropdown, chip,
   row sector button, count), breadth pills removed. Tests for those requirements.
-- [ ] 3.5 Stream settings panel: add shadcn's `sheet` with the pinned CLI
+- [x] 3.5 Stream settings panel: add shadcn's `sheet` with the pinned CLI
   (`pnpm --filter @app/web exec shadcn add sheet`, no new package), move Stocks, Rows per tick
   and Updates per second into it, the header button with the current values. Tests for
   `market-controls` "Stream settings panel" and the existing control scenarios through the panel.
-- [ ] 3.4 Columns: Sector chip, Change % pill, Day range, 1D, Volume, Market cap; sort by volume
+- [x] 3.4 Columns: Sector chip, Change % pill, Day range, 1D, Volume, Market cap; sort by volume
   (rank) and market cap (static). Tests for "Day range, 1D, volume and market cap" and "Desktop
   table and phone cards".
 

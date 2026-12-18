@@ -30,6 +30,11 @@ export class QuoteStore {
         const known = this.pending.get(quote.symbol) ?? this.committed.get(quote.symbol);
         if (known && quote.ts < known.ts) continue;
       }
+      // The spark comes with a snapshot only; later quotes keep the last one of the symbol.
+      if (quote.spark === undefined) {
+        const known = this.pending.get(quote.symbol) ?? this.committed.get(quote.symbol);
+        if (known?.spark) quote.spark = known.spark;
+      }
       this.pending.set(quote.symbol, quote);
       added = true;
     }
@@ -75,7 +80,11 @@ export class QuoteStore {
         old.ts === quote.ts &&
         old.price === quote.price &&
         old.change === quote.change &&
-        old.changePercent === quote.changePercent
+        old.changePercent === quote.changePercent &&
+        old.low === quote.low &&
+        old.high === quote.high &&
+        old.volume === quote.volume &&
+        old.spark === quote.spark
       ) {
         continue;
       }

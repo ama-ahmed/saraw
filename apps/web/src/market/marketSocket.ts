@@ -8,6 +8,7 @@ import {
   MAX_RANK_COUNT,
   MAX_ROWS_PER_TICK,
   MAX_SUBSCRIBED_SYMBOLS,
+  MAX_SUMMARY,
   MAX_TICK_RATE,
   MIN_ROWS_PER_TICK,
   MIN_TICK_RATE,
@@ -15,6 +16,7 @@ import {
   RANK_FIELDS,
   type RankBy,
   type RankMessage,
+  type SummaryMessage,
   SYMBOL_PATTERN,
 } from './protocol/schemas.ts';
 import type { QuoteSource } from './quoteStore.ts';
@@ -73,6 +75,7 @@ const SERVER_DEFAULTS = {
   breadth: 0,
   rankBy: 'price',
   rankCount: 0,
+  summary: 0,
 } as const;
 
 const OPEN = 1;
@@ -130,6 +133,9 @@ export class MarketSocket {
   private rankCount: number = SERVER_DEFAULTS.rankCount;
   private latestRank: RankMessage | null = null;
   private rankListeners = new Set<() => void>();
+  private summarySetting: number = SERVER_DEFAULTS.summary;
+  private latestSummary: SummaryMessage | null = null;
+  private summaryListeners = new Set<() => void>();
   private settingsListeners = new Set<() => void>();
   private configQueued = false;
 
@@ -225,6 +231,22 @@ export class MarketSocket {
     this.rankListeners.add(listener);
     return () => {
       this.rankListeners.delete(listener);
+    };
+  };
+
+  getSummarySetting = (): number => this.summarySetting;
+
+  /**
+   * The latest valid `summary` for the size set, or null. After the size changes it can still
+   * belong to the previous size until a new one arrives (readers compare `count`). Kept across
+   * disconnects; cleared at size 0.
+   */
+  getSummary = (): SummaryMessage | null => this.latestSummary;
+
+  subscribeSummary = (listener: () => void): (() => void) => {
+    this.summaryListeners.add(listener);
+    return () => {
+      this.summaryListeners.delete(listener);
     };
   };
 
@@ -397,6 +419,12 @@ export class MarketSocket {
         this.latestBreadth = message;
         this.notifyBreadth();
         break;
+      case 'summary':
+        // One already on its way when the app changed or turned off its setting.
+        if (message.count !== this.summarySetting) break;
+        this.latestSummary = message;
+        this.notifySummary();
+        break;
       case 'rank':
         // One already on its way when the app changed or turned off its rank settings.
         if (message.by !== this.rankBy || message.count !== this.rankCount) break;
@@ -431,7 +459,8 @@ export class MarketSocket {
       this.rowsPerTick !== SERVER_DEFAULTS.rowsPerTick ||
       this.breadthSetting !== SERVER_DEFAULTS.breadth ||
       this.rankBy !== SERVER_DEFAULTS.rankBy ||
-      this.rankCount !== SERVER_DEFAULTS.rankCount
+      this.rankCount !== SERVER_DEFAULTS.rankCount ||
+      this.summarySetting !== SERVER_DEFAULTS.summary
     ) {
       this.sendConfig();
     }
@@ -532,6 +561,10 @@ export class MarketSocket {
     for (const listener of [...this.breadthListeners]) listener();
   }
 
+  private notifySummary(): void {
+    for (const listener of [...this.summaryListeners]) listener();
+  }
+
   private notifyRank(): void {
     for (const listener of [...this.rankListeners]) listener();
   }
@@ -540,7 +573,7 @@ export class MarketSocket {
     for (const listener of [...this.settingsListeners]) listener();
   }
 
-  /** Every `config` carries all six settings, and always the tick rate (it is required). */
+  /** Every `config` carries all seven settings, and always the tick rate (it is required). */
   private sendConfig(): void {
     const tickRate = this.getTickRate();
     if (tickRate === null) return;
@@ -552,6 +585,7 @@ export class MarketSocket {
       breadth: this.breadthSetting,
       rankBy: this.rankBy,
       rankCount: this.rankCount,
+      summary: this.summarySetting,
     });
   }
 
@@ -641,6 +675,20 @@ export class MarketSocket {
     if (rankCount === 0 && this.latestRank) {
       this.latestRank = null;
       this.notifyRank();
+    }
+    this.requestConfig();
+    return true;
+  }
+
+  /** How many stocks `summary` covers, 0 to 20,000; 0 turns it off and clears the last one. */
+  setSummary(summary: number): boolean {
+    if (!Number.isInteger(summary) || summary < 0 || summary > MAX_SUMMARY) return false;
+    if (summary === this.summarySetting) return true;
+    this.summarySetting = summary;
+    this.notifySettings();
+    if (summary === 0 && this.latestSummary) {
+      this.latestSummary = null;
+      this.notifySummary();
     }
     this.requestConfig();
     return true;

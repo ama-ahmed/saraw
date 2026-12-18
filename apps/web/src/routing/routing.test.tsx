@@ -11,6 +11,7 @@ import {
   typeInto,
   waitFor,
 } from '@/testing/harness.tsx';
+import { stubBoxSize } from '@/testing/layout.ts';
 import { getCurrentKey, resetRouting } from './entries.ts';
 
 vi.mock('lightweight-charts', async () => (await import('@/testing/fakeCharts.ts')).fakeLib);
@@ -63,6 +64,7 @@ function setViewport(width: number, height = 800) {
 
 beforeEach(() => {
   setViewport(1280);
+  stubBoxSize();
   fake.reset();
   resetRouting();
   vi.stubGlobal(
@@ -199,21 +201,19 @@ describe('Focus, scroll and title follow the screen', () => {
 });
 
 describe('Back and Forward, and the list keeps its place', () => {
-  it('restores the search, the sort and the scroll position when the list comes back', async () => {
-    const scrollTo = vi.fn();
-    window.scrollTo = scrollTo;
+  const box = () => q<HTMLElement>('section[aria-label="Stock list"]') as HTMLElement;
+
+  it('restores the search, the sort and the table box scroll position when the list comes back', async () => {
     await open('/');
     await waitFor(() => expect(rowLink('AAPL')).toBeDefined());
     const listState = window.history.state;
     typeInto(q<HTMLInputElement>('input') as HTMLInputElement, 'inc');
     click(all('th button').find((b) => b.textContent === 'Sector'));
     click(all('th button').find((b) => b.textContent === 'Sector'));
-    Object.defineProperty(window, 'scrollY', { value: 1000, configurable: true });
+    box().scrollTop = 1000;
     await waitFor(() => expect(rowLink('AAPL')).toBeDefined());
     click(rowLink('AAPL'));
     await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
-    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
-    scrollTo.mockClear();
 
     // Back: the browser returns to the entry of the list.
     window.history.replaceState(listState, '', '/');
@@ -224,8 +224,45 @@ describe('Back and Forward, and the list keeps its place', () => {
     expect(q<HTMLInputElement>('input')?.value).toBe('inc');
     const sector = all('th').find((th) => th.textContent === 'Sector');
     expect(sector?.getAttribute('aria-sort')).toBe('descending');
-    expect(scrollTo).toHaveBeenCalledWith(0, 1000);
+    await waitFor(() => expect(box().scrollTop).toBe(1000));
     await waitFor(() => expect(document.activeElement).toBe(q('h1')));
+  });
+
+  it('keeps the sector filter when the list comes back', async () => {
+    await open('/');
+    await waitFor(() => expect(rowLink('AAPL')).toBeDefined());
+    const listState = window.history.state;
+    click(q('button[aria-label="Show only Financials"]'));
+    await waitFor(() => expect(rowLink('AAPL')).toBeUndefined());
+    click(rowLink('JPM'));
+    await waitFor(() => expect(q('h1')?.textContent).toBe('JPMorgan Chase & Co.'));
+    window.history.replaceState(listState, '', '/');
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Markets'));
+    expect(q<HTMLSelectElement>('#sector-filter')?.value).toBe('Financials');
+    expect(rowLink('AAPL')).toBeUndefined();
+  });
+
+  it('on a phone restores the page scroll position', async () => {
+    setViewport(375, 812);
+    const scrollTo = vi.fn();
+    window.scrollTo = scrollTo;
+    await open('/');
+    await waitFor(() => expect(rowLink('AAPL')).toBeDefined());
+    const listState = window.history.state;
+    Object.defineProperty(window, 'scrollY', { value: 1000, configurable: true });
+    click(rowLink('AAPL'));
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Apple Inc.'));
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+    scrollTo.mockClear();
+    window.history.replaceState(listState, '', '/');
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() => expect(q('h1')?.textContent).toBe('Markets'));
+    expect(scrollTo).toHaveBeenCalledWith(0, 1000);
   });
 
   it('keeps a price sort when the list comes back, and asks for the rank again', async () => {

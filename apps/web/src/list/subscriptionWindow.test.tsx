@@ -3,6 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeSocket } from '@/market/fakeSocket.ts';
 import { createHarness, type Harness, makeStocks } from '@/testing/harness.tsx';
+import { stubBoxSize } from '@/testing/layout.ts';
 import { DEFAULT_SORT } from './order.ts';
 import { StockList } from './StockList.tsx';
 import { SubscriptionWindow, windowFor } from './subscriptionWindow.ts';
@@ -37,6 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   h.cleanup();
 });
@@ -126,13 +128,16 @@ describe('Subscriptions follow the visible rows', () => {
 
 describe('the list wires the window to the viewport', () => {
   it('subscribes to the first rows of a 12-row viewport and releases them on unmount', async () => {
-    (window as unknown as { happyDOM: { setViewport: (v: object) => void } }).happyDOM.setViewport({
-      width: 1280,
-      height: 720,
-    });
+    stubBoxSize(764); // under the 44 px header, 12 rows of 60 px
     act(() => FakeSocket.last.hello());
     await h.render(
-      <StockList rows={stocks} symbols={symbols} sort={DEFAULT_SORT} onSort={() => {}} />,
+      <StockList
+        rows={stocks}
+        symbols={symbols}
+        sort={DEFAULT_SORT}
+        onSort={() => {}}
+        onSector={() => {}}
+      />,
     );
     await flushMicrotasks();
     const first = sent().filter((m) => m.type === 'subscribe');
