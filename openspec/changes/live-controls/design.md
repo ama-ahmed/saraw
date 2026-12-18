@@ -99,7 +99,7 @@ $50 get a new cent price at each step, so at 60 ticks/s a batch can really carry
 subscribed rows. Cheap stocks (under $10) still change less often; the stats readout shows the
 real number.
 
-- Cost: 4.6 % of a core at 20,000 (measured), against 1.6 % before. The spec caps it at 10 %.
+- Cost: 4.6 % of a core at 20,000 (measured), against 1.6 % before. The spec first capped it at 10 %; the built server measured 7–14.5 % before the hot loop was optimized and 0.83–1.07 s per 10 s after, so the user raised the cap to 15 % at the run report.
 - Alternative: rows per tick also forces unchanged symbols into batches. Rejected: it breaks
   the v1 rule that a `quotes` entry means a changed price.
 - Alternative: leave the simulator and accept that 20 % and 50 % look alike at high tick rates.
@@ -193,7 +193,7 @@ Desktop (≥ 640 px), two rows:
 ▲ 812 advancing  ▼ 640 declining                          fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 60
 ```
 
-Phone (375 px): search; then sort and Stocks side by side; Pause, Rows per tick; Updates per
+Phone (375 px): search; then sort and Stocks side by side; Pause; Rows per tick (a line each, decided at the run report); Updates per
 second; then the readout as a 4-column grid and the pills. Controls 40 px high on a phone.
 Existing components only: `NativeSelect` for Stocks, `Button` for Pause (label switches
 "Pause"/"Resume", `aria-pressed` not used since the label already says it), `ToggleGroup` for
@@ -234,7 +234,7 @@ None. Server gzip uses `node:zlib`; the web controls use shadcn components alrea
 - **[Simulator change alters the look at defaults]** Old clients (rows per tick 100) see more
   rows flash per batch. → The web default of 20 % keeps today's look; documented in the README.
 - **[Server CPU is spent even when nobody asks for 20,000]** About 3 points of a core more than
-  today. → Measured, capped at 10 % in the spec; revisit with a universe cap if needed.
+  today. → Measured, capped at 15 % in the spec (raised from 10 % at the run report); revisit with a universe cap if needed.
 - **[Random sampling can leave a row stale]** At 5 % a row waits 20 batches on average, longer
   sometimes. → It is the meaning of the setting; tests check every symbol appears within 5 s at
   60 ticks/s.

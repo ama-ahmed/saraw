@@ -74,5 +74,5 @@ additions at most), and nothing on the socket beyond one small message a second.
 - 0013's measurement (2026-12-17): 5,000 stocks 386,050 bytes, 31,971 gzipped at level 9;
   level 6 gives 33 KB in 2.5 ms, so level 9 is not worth its time on the first request.
 - To be measured in the change's run: gzip sizes of `count=151|1000|5000|20000` from the built
-  server, its CPU at 20,000 (target under 10 % of a core), and the perf spec at 20,000 stocks,
+  server, its CPU at 20,000 (target under 15 % of a core, raised from 10 % at the run report after a run at 1.00 s), and the perf spec at 20,000 stocks,
   60 ticks/s, 50 % rows per tick (p95 frame work under 8 ms, no long frame over 50 ms).
