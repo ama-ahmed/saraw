@@ -154,7 +154,8 @@ not an inner box, so the phone's address bar can collapse.
 Markets                                         (i) Simulated prices   (●) Live
 151 stocks
 
-[ Search by name or symbol ]  Stocks [151 v]  [Pause]  Rows per tick [5%|20%|50%]  Updates per second [1|10|30|60]
+[ Search by name or symbol ]  Stocks [151 v]  [Pause]  Rows per tick [5%|20%|50%]
+                                               Updates per second [1|10|30|60]
 (▲ 812 advancing) (▼ 640 declining)                 fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 60
 
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -183,7 +184,8 @@ Markets
 (i) Simulated prices                    (●) Live
 [ Search by name or symbol                     ]
 [ Symbol, A to Z  v ]         Stocks [ 151  v ]
-[Pause]             Rows per tick [5%|20%|50%]
+[Pause]
+Rows per tick                    [5%|20%|50%]
 Updates per second               [1|10|30|60]
   fps       p95        cells/s     msg/s
   120       8.4 ms     2,340       60
@@ -235,14 +237,15 @@ Added by feature 6 (OpenSpec change `live-controls`, design decision 9), modelle
 rapid data-grid demo: everything a tester needs to load the list and see what it costs, always
 on screen. Existing shadcn components only.
 
-**Desktop (640 px and wider): two rows** under the title (diagram [above](#desktop-640-px-and-wider-a-table)).
+**Desktop (640 px and wider): three lines** under the title (diagram [above](#desktop-640-px-and-wider-a-table)).
 
-- Row 1, left to right: search, Stocks, Pause, Rows per tick, Updates per second, 16 px apart.
-  Search takes the width left over, at least 220 px and at most 384 px. Each label sits 12 px
-  before its control. When the row has no room (below about 1,100 px wide), it wraps: Rows per
-  tick and Updates per second move to a line of their own, right-aligned. It never scrolls
-  sideways.
-- Row 2: the breadth pills on the left, the stats readout on the right, 8 px below row 1.
+- Row 1, left to right: search, Stocks, Pause, Rows per tick, 16 px apart. Search takes the
+  width left over, at least 220 px and at most 384 px. Each label sits 12 px before its control.
+- Updates per second sits on its own line under row 1, right-aligned. The page column is at most
+  1,056 px wide (1,120 px less its padding) and all five controls need about 1,090 px, so they
+  never fit on one line (decided at the run report, 2026-12-18). On narrower windows row 1 wraps
+  further, never scrolling sideways.
+- Then the breadth pills on the left and the stats readout on the right, 8 px below.
 - Controls are 32 px high (search 36 px), as the updates-per-second control is today.
 
 **Phone (below 640 px): one column** (diagram [above](#phone-below-640-px-cards)), 12 px between
@@ -250,11 +253,12 @@ lines:
 
 1. Search, full width.
 2. Sort select on the left; "Stocks" and its select on the right.
-3. Pause on the left; "Rows per tick" and its options on the right. If the line is too narrow
-   (large text), the options wrap under Pause instead of overflowing.
-4. "Updates per second" and its options, as today.
-5. The readout as a grid of 4 equal columns: label (13/18, `ink-muted`) above value (13/20, 600).
-6. The breadth pills, side by side.
+3. Pause, on its own line.
+4. "Rows per tick" and its options. Pause and Rows per tick need about 355 px together, more than
+   the 343 px a 375 px screen leaves, so they take a line each (decided at the run report).
+5. "Updates per second" and its options, as today.
+6. The readout as a grid of 4 equal columns: label (13/18, `ink-muted`) above value (13/20, 600).
+7. The breadth pills, side by side.
 
 Every control is 40 px high on a phone; each option of a toggle group at least 40 px wide.
 
@@ -476,7 +480,8 @@ Markets                                         (i) Simulated prices   (●) Liv
 3 stocks in your watchlist
 
 [ All | Watchlist  3 ]
-[ Search by name or symbol ]  Stocks [151 v]  [Pause]  Rows per tick [5%|20%|50%]  Updates per second [1|10|30|60]
+[ Search by name or symbol ]  Stocks [151 v]  [Pause]  Rows per tick [5%|20%|50%]
+                                               Updates per second [1|10|30|60]
 (▲ 812 advancing) (▼ 640 declining)                 fps 120 · p95 8.4 ms · cells/s 2,340 · msg/s 60
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Symbol ▲                Sector             Price    Change  Change %         │
@@ -495,7 +500,8 @@ Markets
 [      All      |     Watchlist  3     ]       full width
 [ Search by name or symbol                     ]
 [ Symbol, A to Z  v ]         Stocks [ 151  v ]
-[Pause]             Rows per tick [5%|20%|50%]
+[Pause]
+Rows per tick                    [5%|20%|50%]
 Updates per second               [1|10|30|60]
   fps       p95        cells/s     msg/s
   120       8.4 ms     2,340       60

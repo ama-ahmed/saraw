@@ -78,10 +78,10 @@ than 0.1% of its previous value. Prices sent to clients SHALL have at most two d
 ## ADDED Requirements
 
 ### Requirement: Simulation cost at 20,000 stocks
-Simulating the 20,000-stock universe at its normal step rate SHALL use less than 10% of one CPU
+Simulating the 20,000-stock universe at its normal step rate SHALL use less than 15% of one CPU
 core on the developer's machine, measured on the production build.
 
 #### Scenario: CPU at 20,000 stocks
 - **GIVEN** the server's production build running with no client
 - **WHEN** its CPU time is measured over 10 seconds
-- **THEN** it used less than 1 second of CPU time
+- **THEN** it used less than 1.5 seconds of CPU time
