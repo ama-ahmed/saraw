@@ -186,8 +186,8 @@ its box scrolls sideways inside the box.
 #### Scenario: Touch targets on a phone
 - **GIVEN** a 375 x 812 viewport
 - **WHEN** the list is shown
-- **THEN** the search box, the sort select, the Sector dropdown, the "Stocks" control, "Pause",
-  each rows-per-tick option, each updates-per-second option, "Hide summary", each sector tile,
+- **THEN** the search box, the sort select, the Sector dropdown, "Stream settings", "Pause",
+  "Hide summary", each sector tile,
   the "Simulated prices" label, both view options and each card's star take taps over an area
   at least 40 px high
 

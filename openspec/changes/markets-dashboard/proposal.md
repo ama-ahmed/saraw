@@ -18,6 +18,11 @@ only overview is two breadth pills, and a row shows price and change only.
   gainer and loser, and the 3 most active stocks by volume. **Sectors today**: one tile per
   sector with its average change % and how many of its stocks are up and down, best to worst.
   A **Hide summary** button folds both away so the table gets the room.
+- **Stream settings panel.** The header keeps what a tester watches: Live, the stats readout and
+  Pause. Stocks, Rows per tick and Updates per second move into a panel that slides in from the
+  right, opened by a "Stream settings" button that shows the current values ("151 stocks ·
+  10/s · 20 %"). The panel applies each change at once and closes with Escape or its close
+  button. The breadth pills are replaced by the gauge.
 - **Sector filter**: a "Sector" dropdown, a removable chip for the chosen sector, and the sector
   tiles and each row's sector chip set it too.
 - **New columns**: Day range (low to high since the session began, a marker at the price and a

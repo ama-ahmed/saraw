@@ -18,8 +18,9 @@ design if they differ.
   and `server/quotes.json` with the new fields. Verify: additions only.
 - [ ] 1.3 Decision 0022 (scroll container on desktop, page scroll on a phone; where each new
   datum travels), with the `decision-record` skill; index updated.
-- [ ] 1.4 `docs/design.md`: the Markets layout of option D (summary strip, sector row, filter bar,
-  table columns, Hide summary, desktop and phone), replacing the breadth pills.
+- [ ] 1.4 `docs/design.md`: the Markets layout of option D (header, stream settings panel, summary
+  strip, sector row, filter bar, table columns, Hide summary, desktop and phone), replacing the
+  toolbar layout and the breadth pills.
 
 ## 2. Backend
 
@@ -43,6 +44,10 @@ design if they differ.
   the table scrolls on desktop", "Only the visible rows exist" and "The list keeps its place".
 - [ ] 3.3 Summary strip, Sectors today, Hide summary (persisted), Sector filter (dropdown, chip,
   row sector button, count), breadth pills removed. Tests for those requirements.
+- [ ] 3.5 Stream settings panel: add shadcn's `sheet` with the pinned CLI
+  (`pnpm --filter @app/web exec shadcn add sheet`, no new package), move Stocks, Rows per tick
+  and Updates per second into it, the header button with the current values. Tests for
+  `market-controls` "Stream settings panel" and the existing control scenarios through the panel.
 - [ ] 3.4 Columns: Sector chip, Change % pill, Day range, 1D, Volume, Market cap; sort by volume
   (rank) and market cap (static). Tests for "Day range, 1D, volume and market cap" and "Desktop
   table and phone cards".

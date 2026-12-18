@@ -89,8 +89,20 @@ own message (no change for old clients).
   Z. Filtering applies after the order (static or ranked), with search and the watchlist view.
 - Hide summary: kept in the Markets view and in `localStorage` (a preference).
 - Sort keys gain `volume` (ranked by the server) and `marketCap` (static, sorted in the index).
-- The toolbar (Stocks, Pause, Rows per tick, Updates per second, stats readout) stays as it is,
-  minus the breadth pills.
+- Header: title and stock count on the left; on the right the stats readout, the Live chip,
+  "Stream settings", Pause and Hide summary. The breadth pills are gone (the gauge shows them).
+
+### 6. Stream settings panel
+
+- A side sheet from the right, 360 px wide (full width on a phone), on Base UI's Dialog through
+  shadcn's `sheet` component, added with the pinned shadcn CLI: no new package, since
+  `@base-ui/react` is installed.
+- It holds Stocks, Rows per tick and Updates per second, the same controls with the same
+  behaviour, each applied at once, and a short line on what each one does for a stress test.
+- The opening button reads the current values, so the setup stays visible with the panel
+  closed: "151 stocks · 10/s · 20 %".
+- Modal: focus moves into the panel and returns to the button when it closes; Escape, the close
+  button and a click outside close it. The prices keep streaming behind it.
 
 ### 5. Desktop sizes
 
@@ -103,8 +115,9 @@ None.
 
 ## Risks / Trade-offs
 
-- **Many tests scroll the window.** e2e and perf tests that use `window.scrollTo` or the mouse
-  wheel over the page must scroll the table box on desktop. Listed as test tasks.
+- **Many tests scroll the window, and some use the toolbar.** e2e and perf tests that use `window.scrollTo` or the mouse
+  wheel over the page must scroll the table box on desktop; tests that pick a stock count, rows per tick or updates
+  per second open the settings panel first. Listed as test tasks.
 - **Fewer rows on small laptops** while the summary is open: mitigated by Hide summary and by
   the table growing with the window.
 - **Quote size grows by about 30 bytes** (low, high, volume): at 60 updates/s and 40 symbols,
