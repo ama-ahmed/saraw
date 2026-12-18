@@ -995,18 +995,23 @@ test.describe('Stream settings panel', () => {
     await openSettings(page);
     for (let i = 0; i < 12; i++) {
       await page.keyboard.press('Tab');
-      expect(
-        await page.evaluate(
+      // The dialog library may pass focus through the page for a moment and hand it back to the
+      // panel at once: read where it settles.
+      await expect
+        .poll(
           () =>
-            document.activeElement?.closest('[role="dialog"]') !== null ||
-            // The dialog library's own focus guards hand focus back to the panel.
-            document.activeElement?.hasAttribute('data-base-ui-focus-guard') ||
-            // After the last stop focus leaves the document (the browser's own chrome).
-            document.activeElement === document.body ||
-            `outside the panel: ${document.activeElement?.outerHTML.slice(0, 120)}`,
-        ),
-        `focus after ${i + 1} Tab presses is in the panel`,
-      ).toBe(true);
+            page.evaluate(
+              () =>
+                document.activeElement?.closest('[role="dialog"]') !== null ||
+                // The dialog library's own focus guards hand focus back to the panel.
+                document.activeElement?.hasAttribute('data-base-ui-focus-guard') ||
+                // After the last stop focus leaves the document (the browser's own chrome).
+                document.activeElement === document.body ||
+                `outside the panel: ${document.activeElement?.outerHTML.slice(0, 120)}`,
+            ),
+          { message: `focus after ${i + 1} Tab presses is in the panel`, timeout: 1000 },
+        )
+        .toBe(true);
     }
   });
 
