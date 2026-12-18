@@ -62,7 +62,13 @@ describe('GET /api/stocks', () => {
     const res = await app.inject({ method: 'GET', url: '/api/stocks' });
     expect(shapeOf(res.json())).toEqual(shapeOf(example('get-api-stocks.json')));
     for (const s of res.json<{ stocks: object[] }>().stocks) {
-      expect(Object.keys(s).sort()).toEqual(['name', 'sector', 'symbol']);
+      expect(Object.keys(s).sort()).toEqual([
+        'averageVolume',
+        'marketCap',
+        'name',
+        'sector',
+        'symbol',
+      ]);
     }
     await app.close();
   });

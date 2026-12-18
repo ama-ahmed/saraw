@@ -13,7 +13,10 @@ import {
 
 export interface RestOptions {
   /** The universe: the stocks every list is a prefix of. Called on the first request of each size. */
-  catalog: () => readonly Pick<Stock, 'symbol' | 'name' | 'sector'>[];
+  catalog: () => readonly Pick<
+    Stock,
+    'symbol' | 'name' | 'sector' | 'marketCap' | 'averageVolume'
+  >[];
   /** Size of the list `GET /api/stocks` answers without `count` (`STOCK_COUNT`). */
   defaultCount: number;
   /** The one origin allowed to read `/api` responses, already checked. Unset: no CORS headers. */
@@ -165,7 +168,13 @@ export function registerRest(app: FastifyInstance, options: RestOptions): void {
     const stocks: StockEntry[] = options
       .catalog()
       .slice(0, count)
-      .map(({ symbol, name, sector }) => ({ symbol, name, sector }));
+      .map(({ symbol, name, sector, marketCap, averageVolume }) => ({
+        symbol,
+        name,
+        sector,
+        marketCap,
+        averageVolume,
+      }));
     const body = JSON.stringify({ stocks } satisfies StockListResponse);
     const etag = `"${createHash('sha256').update(body).digest('hex').slice(0, 16)}"`;
     const entry: ListEntry = { body, etag };

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../app.ts';
-import { BreadthMessage, RankMessage } from '../protocol/index.ts';
+import { BreadthMessage, RankMessage, SummaryMessage } from '../protocol/index.ts';
 import { type Json, TestClient } from './test-client.ts';
 
 function example(name: string): unknown {
@@ -16,11 +16,20 @@ function example(name: string): unknown {
  */
 const INTEGER_FIELDS: Record<string, readonly string[]> = {
   hello: ['.version', '.tickRate', '.heartbeatMs'],
-  snapshot: ['.quotes[].ts'],
-  quotes: ['.seq', '.quotes[].ts'],
+  snapshot: ['.quotes[].ts', '.quotes[].volume'],
+  quotes: ['.seq', '.quotes[].ts', '.quotes[].volume'],
   heartbeat: ['.ts'],
   breadth: ['.count', '.advancing', '.declining', '.unchanged', '.ts'],
   rank: ['.count', '.ts'],
+  summary: [
+    '.count',
+    '.ts',
+    '.sectors[].count',
+    '.sectors[].advancing',
+    '.sectors[].declining',
+    '.mostActive[].volume',
+    '.mostActive[].averageVolume',
+  ],
   error: [],
 };
 
@@ -59,11 +68,19 @@ beforeAll(async () => {
   const port = typeof address === 'object' && address ? address.port : 0;
   client = await TestClient.connect(`ws://127.0.0.1:${port}/ws?v=1`);
   await client.waitForType('hello');
-  client.send({ type: 'config', tickRate: 10, breadth: 1000, rankBy: 'price', rankCount: 1000 });
+  client.send({
+    type: 'config',
+    tickRate: 10,
+    breadth: 1000,
+    rankBy: 'price',
+    rankCount: 1000,
+    summary: 1000,
+  });
   client.send({ type: 'subscribe', symbols: ['AAPL', 'MSFT', 'NOPE'] });
   await client.waitForType('error');
   await client.waitForType('breadth');
   await client.waitForType('rank');
+  await client.waitForType('summary');
   await client.waitForType('quotes');
   await client.waitForType('heartbeat');
 });
@@ -73,7 +90,16 @@ afterAll(async () => {
 });
 
 describe('server output matches docs/api/examples/socket/server', () => {
-  for (const type of ['hello', 'snapshot', 'quotes', 'heartbeat', 'breadth', 'rank', 'error']) {
+  for (const type of [
+    'hello',
+    'snapshot',
+    'quotes',
+    'heartbeat',
+    'breadth',
+    'rank',
+    'summary',
+    'error',
+  ]) {
     it(`${type} has the same fields and types as its example`, () => {
       const real = client.ofType(type)[0];
       expect(real).toBeDefined();
@@ -99,6 +125,22 @@ describe('server output matches docs/api/examples/socket/server', () => {
       Object.keys(example('rank') as Json).sort(),
     );
   });
+  it('summary parses with the same schema as its example and covers count stocks', () => {
+    const real = SummaryMessage.parse(client.ofType('summary')[0]);
+    expect(SummaryMessage.safeParse(example('summary')).success).toBe(true);
+    expect(real.count).toBe(1000);
+    expect(real.sectors.reduce((sum, s) => sum + s.count, 0)).toBe(1000);
+    expect(real.mostActive).toHaveLength(5);
+    expect(Object.keys(client.ofType('summary')[0] as Json).sort()).toEqual(
+      Object.keys(example('summary') as Json).sort(),
+    );
+  });
+  it('snapshot quotes carry spark and quotes do not', () => {
+    const snapshot = client.ofType('snapshot')[0] as { quotes: Array<Json> };
+    for (const q of snapshot.quotes) expect((q.spark as number[]).length).toBe(32);
+    const quotes = client.ofType('quotes')[0] as { quotes: Array<Json> };
+    for (const q of quotes.quotes) expect(q.spark).toBeUndefined();
+  });
   it('hello has the same fixed values', () => {
     expect(client.ofType('hello')[0]).toEqual({ ...(example('hello') as Json), heartbeatMs: 50 });
   });
@@ -115,7 +157,7 @@ describe('server output matches docs/api/examples/socket/server', () => {
 });
 
 describe('the example checks fail when an example and the code disagree', () => {
-  const types = ['hello', 'snapshot', 'quotes', 'heartbeat', 'breadth', 'rank', 'error'];
+  const types = ['hello', 'snapshot', 'quotes', 'heartbeat', 'breadth', 'rank', 'summary', 'error'];
   const firstField = (value: Json) => Object.keys(value)[0] as string;
 
   for (const type of types) {

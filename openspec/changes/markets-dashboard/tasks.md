@@ -24,12 +24,12 @@ design if they differ.
 
 ## 2. Backend
 
-- [ ] 2.1 Universe: `marketCap` and `averageVolume` per stock (approximate real figures for the
+- [x] 2.1 Universe: `marketCap` and `averageVolume` per stock (approximate real figures for the
   151 real stocks, seeded for generated ones), in the stock list and its ETag/gzip.
-- [ ] 2.2 Simulator: volume per step, session low/high in typed arrays, `quote()` carries them,
+- [x] 2.2 Simulator: volume per step, session low/high in typed arrays, `quote()` carries them,
   `spark(index)` from the 1D history downsampled to 32; `summary(n)` memoized per step like
   `rank`; `rank` by `volume`. Unit tests for every `market-simulation` scenario and the cost.
-- [ ] 2.3 Socket: snapshot quotes with `spark`; `config.summary` and the summary timer like
+- [x] 2.3 Socket: snapshot quotes with `spark`; `config.summary` and the summary timer like
   breadth; protocol schemas; example tests list the new examples. Tests for every
   `price-stream` scenario of this change.
 

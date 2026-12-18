@@ -16,6 +16,8 @@ export const LIMITS = {
   maxBreadth: 20_000,
   breadthIntervalMs: 1_000,
   maxRankCount: 20_000,
+  maxSummary: 20_000,
+  summaryIntervalMs: 1_000,
   rankIntervalMs: 1_000,
   heartbeatMs: 5_000,
   maxSymbolsPerMessage: 1_000,
@@ -37,7 +39,7 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-export const RANK_BY = ['price', 'change', 'changePercent'] as const;
+export const RANK_BY = ['price', 'change', 'changePercent', 'volume'] as const;
 export type RankBy = (typeof RANK_BY)[number];
 
 const SymbolText = z.string().regex(SYMBOL_PATTERN);
@@ -55,6 +57,7 @@ export const ConfigMessage = z.object({
   breadth: z.number().int().min(0).max(LIMITS.maxBreadth).optional(),
   rankBy: z.enum(RANK_BY).optional(),
   rankCount: z.number().int().min(0).max(LIMITS.maxRankCount).optional(),
+  summary: z.number().int().min(0).max(LIMITS.maxSummary).optional(),
 });
 
 export const ClientMessage = z.discriminatedUnion('type', [
@@ -96,7 +99,66 @@ export interface Quote {
   change: number;
   changePercent: number;
   ts: number;
+  /** Lowest price since the server started (the reference price included). */
+  low: number;
+  /** Highest price since the server started (the reference price included). */
+  high: number;
+  /** Shares traded since the server started (simulated), whole, never decreasing. */
+  volume: number;
+  /** Only in a `snapshot`: 32 prices of the 1D history, oldest first, the last equal to `price`. */
+  spark?: number[];
 }
+
+export interface SectorSummary {
+  sector: string;
+  count: number;
+  advancing: number;
+  declining: number;
+  changePercent: number;
+}
+export interface Mover {
+  symbol: string;
+  changePercent: number;
+}
+export interface Active {
+  symbol: string;
+  volume: number;
+  averageVolume: number;
+}
+
+/** What `summary` carries besides its type and time (docs/api/socket.md). */
+export interface SummaryData {
+  count: number;
+  sectors: SectorSummary[];
+  gainers: Mover[];
+  losers: Mover[];
+  mostActive: Active[];
+}
+
+const SectorSummarySchema = z.object({
+  sector: z.string().min(1),
+  count: z.number().int().min(1),
+  advancing: z.number().int().min(0),
+  declining: z.number().int().min(0),
+  changePercent: z.number(),
+});
+const MoverSchema = z.object({ symbol: SymbolText, changePercent: z.number() });
+const ActiveSchema = z.object({
+  symbol: SymbolText,
+  volume: z.number().int().min(0),
+  averageVolume: z.number().int().min(1),
+});
+
+/** The `summary` message (docs/api/socket.md). The server builds it; tests parse it with this. */
+export const SummaryMessage = z.object({
+  type: z.literal('summary'),
+  count: z.number().int().min(1).max(LIMITS.maxSummary),
+  sectors: z.array(SectorSummarySchema),
+  gainers: z.array(MoverSchema).max(3),
+  losers: z.array(MoverSchema).max(3),
+  mostActive: z.array(ActiveSchema).max(5),
+  ts: z.number().int(),
+});
 
 export type ServerMessage =
   | { type: 'hello'; version: number; tickRate: number; heartbeatMs: number }
@@ -112,6 +174,7 @@ export type ServerMessage =
       ts: number;
     }
   | { type: 'rank'; by: RankBy; count: number; symbols: readonly string[]; ts: number }
+  | ({ type: 'summary'; ts: number } & SummaryData)
   | { type: 'error'; code: ErrorCode; message: string; symbols?: string[] };
 
 export type ParsedClientMessage =
@@ -156,6 +219,10 @@ export interface StockEntry {
   symbol: string;
   name: string;
   sector: string;
+  /** Simulated market cap in US dollars, a whole number above 0. */
+  marketCap: number;
+  /** Simulated average daily volume in shares, a whole number above 0. */
+  averageVolume: number;
 }
 
 /** Body of `GET /api/stocks`. */
