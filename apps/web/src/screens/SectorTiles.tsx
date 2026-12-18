@@ -130,7 +130,7 @@ export const SectorTiles = memo(function SectorTiles({
       <div
         role="group"
         aria-label="Sectors today"
-        className="mt-2.5 flex snap-x snap-proximity gap-3 overflow-x-auto p-1 -m-1"
+        className="-mx-1 mt-1.5 flex snap-x snap-proximity gap-3 overflow-x-auto px-1 pt-1 pb-3 [scrollbar-width:thin]"
       >
         {tiles.map(({ sector, figures }) => (
           <Tile
