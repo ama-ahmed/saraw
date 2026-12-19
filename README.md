@@ -392,7 +392,7 @@ Measured on 2026-12-18 on the final build.
 | Same at 5,000 stocks | p50 3.7 ms, p95 5.0 ms, max 6.7 ms; 0 long animation frames | same |
 | Messages received in those runs | 62 per second | at least 50 per second |
 | Switching from 151 to 20,000 stocks under load | 0 long animation frames | no frame over 200 ms |
-| First JavaScript download | **193.8 KB** gzipped (after the stock-summary change) | at most 200 KB gzipped |
+| First JavaScript download | **194.3 KB** gzipped (after the hidden-tab change) | at most 200 KB gzipped |
 | Chart chunk, loaded on demand | 59.7 KB gzipped | not in the first download |
 | Server CPU, 1,000 subscriptions at 60 ticks/s | 8.6 % of one core (Session 2) | under 50 % |
 | Server CPU simulating 20,000 stocks, no client, built server | 1.13 to 1.15 s per 10 s (11 to 12 % of one core) | under 1.5 s per 10 s |
@@ -541,7 +541,7 @@ limits here.
 
 - **Performance was measured on a fast Mac in headless Chromium only.** Nothing ran on WebKit
   (iPhone Safari) or with a slowed-down CPU, while most users of an investing app are on phones.
-- **The first download has about 6 KB of room left** (193.8 of 200 KB). The next feature will
+- **The first download has about 6 KB of room left** (194.3 of 200 KB). The next feature will
   need to split something out of the first chunk.
 
 ## Known limitations and next steps
