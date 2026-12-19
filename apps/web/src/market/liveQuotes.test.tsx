@@ -65,10 +65,13 @@ beforeEach(() => {
   frames = [];
   online = true;
   networkListener = null;
-  const store = new QuoteStore((cb) => {
-    frames.push(cb);
-    return () => {};
-  });
+  const store = new QuoteStore(
+    (cb) => {
+      frames.push(cb);
+      return () => {};
+    },
+    { isSubscribed: (symbol) => socket.hasConsumers(symbol) },
+  );
   const socket = new MarketSocket({
     rowsPerTick: 100,
     url: 'ws://test/ws?v=1',
@@ -133,6 +136,84 @@ describe('Reading a quote without subscribing', () => {
     expect(FakeSocket.last.sent.at(-1)).toEqual({ type: 'unsubscribe', symbols: ['AAPL'] });
     expect(container.textContent).toBe('8');
     expect(sentTypes()).toEqual(['subscribe', 'unsubscribe']);
+  });
+});
+
+describe('Quotes nobody watches are forgotten', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('a reader within 30 seconds shows the stored quote; after that there is none', async () => {
+    act(() => FakeSocket.last.hello());
+    act(() => FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 7, 1)] }));
+    frame();
+    act(() => vi.advanceTimersByTime(20_000));
+    await render(<Reader symbol="AAPL" retain={false} />);
+    expect(container.textContent).toBe('7');
+    await render(null);
+    act(() => vi.advanceTimersByTime(30_000));
+    await render(<Reader symbol="AAPL" retain={false} />);
+    expect(container.textContent).toBe('-');
+    expect(FakeSocket.last.sent).toEqual([]);
+  });
+
+  it('a forgotten stock shown again subscribes and shows its snapshot', async () => {
+    act(() => FakeSocket.last.hello());
+    await render(<Reader symbol="AAPL" retain={true} />);
+    act(() =>
+      FakeSocket.last.receive({
+        type: 'snapshot',
+        quotes: [{ ...quote('AAPL', 7, 1), spark: [6, 7] }],
+      }),
+    );
+    frame();
+    await render(null);
+    expect(FakeSocket.last.sent.at(-1)).toEqual({ type: 'unsubscribe', symbols: ['AAPL'] });
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(market.store.has('AAPL')).toBe(false);
+    await render(<Reader symbol="AAPL" retain={true} />);
+    expect(container.textContent).toBe('-');
+    expect(FakeSocket.last.sent.at(-1)).toEqual({ type: 'subscribe', symbols: ['AAPL'] });
+    act(() =>
+      FakeSocket.last.receive({
+        type: 'snapshot',
+        quotes: [{ ...quote('AAPL', 9, 2), spark: [8, 9] }],
+      }),
+    );
+    frame();
+    expect(container.textContent).toBe('9');
+    expect(market.store.get('AAPL')?.spark).toEqual([8, 9]);
+  });
+
+  it('keeps a quote the socket subscribes to while no row reads it', async () => {
+    act(() => FakeSocket.last.hello());
+    market.socket.retain('AAPL');
+    act(() =>
+      FakeSocket.last.receive({
+        type: 'snapshot',
+        quotes: [{ ...quote('AAPL', 7, 1), spark: [6, 7] }],
+      }),
+    );
+    frame();
+    act(() => vi.advanceTimersByTime(90_000));
+    expect(market.store.get('AAPL')?.spark).toEqual([6, 7]);
+    market.socket.release('AAPL');
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(market.store.has('AAPL')).toBe(false);
+  });
+
+  it('keeps the prices on screen while the connection is down', async () => {
+    act(() => FakeSocket.last.hello());
+    await render(<Reader symbol="AAPL" retain={true} />);
+    act(() => FakeSocket.last.receive({ type: 'snapshot', quotes: [quote('AAPL', 7, 1)] }));
+    frame();
+    act(() => FakeSocket.last.serverClose());
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(container.textContent).toBe('7');
   });
 });
 

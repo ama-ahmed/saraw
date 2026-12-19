@@ -498,6 +498,126 @@ test.describe('Pause and resume', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
+// Hidden tab pauses the stream (live-quotes). Headless Chromium never hides a page for real, so
+// the page's visibility is switched by script: `document.visibilityState` and the event.
+
+async function setPageHidden(page: Page, hidden: boolean) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (value ? 'hidden' : 'visible'),
+    });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
+async function liveMarkets(page: Page) {
+  const spy = await spyOnSocket(page);
+  await page.goto('/');
+  await expect(chip(page)).toHaveText('Live');
+  await expect(page.getByRole('cell', { name: PRICE }).first()).toBeVisible();
+  await expect
+    .poll(() => spy.receivedOfType('quotes', Date.now() - 500).length, { timeout: 5000 })
+    .toBeGreaterThan(0);
+  return spy;
+}
+
+test.describe('Hidden tab pauses the stream', () => {
+  test('Hiding the tab: config paused true, no quotes for 2 s, the button still reads "Pause"', async ({
+    page,
+  }) => {
+    const spy = await liveMarkets(page);
+    await setPageHidden(page, true);
+    const handled = await configSent(spy, (m) => m.paused === true);
+    await expect.poll(() => Date.now() >= handled, { intervals: [50] }).toBe(true);
+    await expectQuiet(
+      () => spy.receivedOfType('quotes', handled).length,
+      2000,
+      'quotes messages while the page is hidden',
+    );
+    await expect(pauseButton(page)).toBeVisible();
+  });
+
+  test('Showing the tab: config paused false and a visible price changes within 2 s', async ({
+    page,
+  }) => {
+    const spy = await liveMarkets(page);
+    await setPageHidden(page, true);
+    const handled = await configSent(spy, (m) => m.paused === true);
+    await expect.poll(() => Date.now() >= handled, { intervals: [50] }).toBe(true);
+    const hidden = await visiblePrices(page);
+
+    await setPageHidden(page, false);
+    await expect
+      .poll(() => spy.framesOfType('config').at(-1)?.message.paused, { timeout: 2000 })
+      .toBe(false);
+    await expect
+      .poll(async () => JSON.stringify(await visiblePrices(page)) !== JSON.stringify(hidden), {
+        timeout: 2000,
+      })
+      .toBe(true);
+    await expect(pauseButton(page)).toBeVisible();
+  });
+
+  test('The user\'s pause outlasts a hidden tab: no paused false, the button reads "Resume"', async ({
+    page,
+  }) => {
+    const spy = await liveMarkets(page);
+    await pauseButton(page).click();
+    await configSent(spy, (m) => m.paused === true);
+    const frames = spy.framesOfType('config').length;
+
+    await setPageHidden(page, true);
+    await setPageHidden(page, false);
+    await expectQuiet(
+      () =>
+        spy
+          .framesOfType('config')
+          .slice(frames)
+          .filter((f) => f.message.paused === false).length,
+      1000,
+      'a config resuming the stream',
+    );
+    await expect(resumeButton(page)).toBeVisible();
+  });
+
+  test('Reconnect while hidden: the first config of the new connection has paused true', async ({
+    page,
+  }) => {
+    const spy = await liveMarkets(page);
+    await setPageHidden(page, true);
+    await configSent(spy, (m) => m.paused === true);
+
+    spy.drop();
+    await expect.poll(() => spy.connections).toBe(2);
+    await expect.poll(() => spy.framesOfType('config', 2).length).toBeGreaterThan(0);
+    expect(spy.framesOfType('config', 2)[0]?.message.paused).toBe(true);
+    await setPageHidden(page, false);
+    await expect
+      .poll(() => spy.framesOfType('config', 2).at(-1)?.message.paused, { timeout: 2000 })
+      .toBe(false);
+  });
+
+  test('Stock page in a hidden tab: paused while hidden, the live price moves once shown', async ({
+    page,
+  }) => {
+    const spy = await spyOnSocket(page);
+    await page.goto('/stocks/AAPL');
+    await expect(livePrice(page)).toHaveText(PRICE);
+    await setPageHidden(page, true);
+    await configSent(spy, (m) => m.paused === true);
+
+    await setPageHidden(page, false);
+    await expect
+      .poll(() => spy.framesOfType('config').at(-1)?.message.paused, { timeout: 2000 })
+      .toBe(false);
+    const shown = await livePrice(page).innerText();
+    await expect.poll(() => livePrice(page).innerText(), { timeout: 5000 }).not.toBe(shown);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
 // Rows per tick
 
 test.describe('Rows per tick', () => {

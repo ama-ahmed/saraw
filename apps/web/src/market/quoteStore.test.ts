@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { quote } from './fakeSocket.ts';
 import { QuoteStore } from './quoteStore.ts';
 
@@ -158,5 +158,109 @@ describe('Day fields and sparkline in the quote store', () => {
     store.apply([{ ...full(131, 1), volume: 2000 }], 'quotes');
     frame();
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('QuoteStore forgets quotes nobody watches', () => {
+  function forgetting(subscribed = new Set<string>()) {
+    vi.useFakeTimers();
+    const frames: Array<() => void> = [];
+    const store = new QuoteStore(
+      (cb) => {
+        frames.push(cb);
+        return () => {};
+      },
+      { isSubscribed: (symbol) => subscribed.has(symbol), forgetAfterMs: 30_000 },
+    );
+    const frame = () => {
+      for (const cb of frames.splice(0)) cb();
+    };
+    return { store, frame, subscribed };
+  }
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('forgets a quote nobody reads or subscribes to after 30 seconds', () => {
+    const { store, frame } = forgetting();
+    const stop = store.subscribe('AAPL', () => {});
+    store.apply([quote('AAPL', 1, 1)], 'snapshot');
+    frame();
+    stop();
+    vi.advanceTimersByTime(29_999);
+    expect(store.get('AAPL')?.price).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(store.get('AAPL')).toBeUndefined();
+    expect(store.has('AAPL')).toBe(false);
+  });
+
+  it('keeps a quote while a consumer reads it, however long', () => {
+    const { store, frame } = forgetting();
+    store.subscribe('AAPL', () => {});
+    store.apply([quote('AAPL', 1, 1)], 'snapshot');
+    frame();
+    vi.advanceTimersByTime(120_000);
+    expect(store.get('AAPL')?.price).toBe(1);
+  });
+
+  it('keeps it for a consumer that comes back in time, while it stays', () => {
+    const { store, frame } = forgetting();
+    const stop = store.subscribe('AAPL', () => {});
+    store.apply([quote('AAPL', 1, 1)], 'snapshot');
+    frame();
+    stop();
+    vi.advanceTimersByTime(20_000);
+    store.subscribe('AAPL', () => {});
+    expect(store.get('AAPL')?.price).toBe(1);
+    vi.advanceTimersByTime(30_000);
+    expect(store.get('AAPL')?.price).toBe(1);
+  });
+
+  it('keeps a subscribed quote nobody reads, with its spark, and forgets it once released', () => {
+    const { store, frame, subscribed } = forgetting(new Set(['AAPL']));
+    store.apply([{ ...quote('AAPL', 1, 1), spark: [1, 2] }], 'snapshot');
+    frame();
+    vi.advanceTimersByTime(90_000);
+    expect(store.get('AAPL')?.spark).toEqual([1, 2]);
+    subscribed.delete('AAPL');
+    vi.advanceTimersByTime(60_000);
+    expect(store.get('AAPL')).toBeUndefined();
+  });
+
+  it('forgets a quote that arrived for a symbol nobody reads', () => {
+    const { store, frame } = forgetting();
+    store.apply([quote('MSFT', 5, 1)], 'quotes');
+    frame();
+    expect(store.get('MSFT')?.price).toBe(5);
+    vi.advanceTimersByTime(30_000);
+    expect(store.get('MSFT')).toBeUndefined();
+  });
+
+  it('a forgotten symbol takes the next snapshot as new', () => {
+    const { store, frame } = forgetting();
+    store.apply([quote('AAPL', 1, 100)], 'quotes');
+    frame();
+    vi.advanceTimersByTime(30_000);
+    const listener = vi.fn();
+    store.subscribe('AAPL', listener);
+    expect(store.get('AAPL')).toBeUndefined();
+    store.apply([{ ...quote('AAPL', 2, 50), spark: [1, 2] }], 'snapshot');
+    frame();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(store.get('AAPL')?.price).toBe(2);
+    expect(store.get('AAPL')?.spark).toEqual([1, 2]);
+  });
+
+  it('runs no timer when nothing is idle, and dispose clears it', () => {
+    const { store, frame } = forgetting();
+    store.subscribe('AAPL', () => {});
+    store.apply([quote('AAPL', 1, 1)], 'snapshot');
+    frame();
+    expect(vi.getTimerCount()).toBe(0);
+    store.apply([quote('MSFT', 1, 1)], 'snapshot');
+    frame();
+    expect(vi.getTimerCount()).toBe(1);
+    store.dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeSocket, quote } from './fakeSocket.ts';
-import { MarketSocket, type NetworkStatus } from './marketSocket.ts';
+import { MarketSocket, type NetworkStatus, type PageVisibility } from './marketSocket.ts';
 import { createDecodeStats } from './protocol/decode.ts';
 import type { Quote } from './protocol/schemas.ts';
 
@@ -974,5 +974,123 @@ describe('latest rank', () => {
     FakeSocket.last.receive(rank());
     expect(socket.getRank()).toBeNull();
     expect(notified).toBe(1);
+  });
+});
+
+function fakeVisibility(startHidden = false) {
+  let hidden = startHidden;
+  let listener: ((hidden: boolean) => void) | null = null;
+  const visibility: PageVisibility = {
+    isHidden: () => hidden,
+    subscribe(cb) {
+      listener = cb;
+      return () => {
+        listener = null;
+      };
+    },
+  };
+  return {
+    visibility,
+    set(value: boolean) {
+      hidden = value;
+      listener?.(value);
+    },
+    listening: () => listener !== null,
+  };
+}
+
+describe('hidden page', () => {
+  const pausedSent = () =>
+    FakeSocket.last.sent.filter((m) => m.type === 'config').map((m) => m.paused);
+
+  it('pauses when the page is hidden and resumes when it is visible', async () => {
+    const page = fakeVisibility();
+    const { socket } = setup(1, { visibility: page.visibility });
+    socket.start();
+    FakeSocket.last.hello({ tickRate: 10 });
+    page.set(true);
+    await flush();
+    expect(pausedSent()).toEqual([true]);
+    expect(socket.getPaused()).toBe(false);
+    page.set(false);
+    await flush();
+    expect(pausedSent()).toEqual([true, false]);
+    expect(socket.getPaused()).toBe(false);
+  });
+
+  it("leaves the user's pause in place when the page comes back", async () => {
+    const page = fakeVisibility();
+    const { socket } = setup(1, { visibility: page.visibility });
+    socket.start();
+    FakeSocket.last.hello();
+    socket.setPaused(true);
+    await flush();
+    page.set(true);
+    await flush();
+    page.set(false);
+    await flush();
+    expect(pausedSent()).toEqual([true]);
+    expect(socket.getPaused()).toBe(true);
+  });
+
+  it("does not resume while hidden when the user's pause ends", async () => {
+    const page = fakeVisibility();
+    const { socket } = setup(1, { visibility: page.visibility });
+    socket.start();
+    FakeSocket.last.hello();
+    socket.setPaused(true);
+    await flush();
+    page.set(true);
+    socket.setPaused(false);
+    await flush();
+    expect(pausedSent()).toEqual([true]);
+    expect(socket.getPaused()).toBe(false);
+    page.set(false);
+    await flush();
+    expect(pausedSent()).toEqual([true, false]);
+  });
+
+  it('starts paused when the connection opens while hidden, and after a reconnect', async () => {
+    const page = fakeVisibility(true);
+    const { socket } = setup(1, { visibility: page.visibility });
+    socket.start();
+    FakeSocket.last.hello();
+    expect(pausedSent()).toEqual([true]);
+    FakeSocket.last.serverClose();
+    vi.advanceTimersByTime(500);
+    FakeSocket.last.hello();
+    expect(pausedSent()).toEqual([true]);
+    page.set(false);
+    await flush();
+    expect(pausedSent()).toEqual([true, false]);
+  });
+
+  it('sends nothing for a hidden page before hello, and stops listening on dispose', async () => {
+    const page = fakeVisibility();
+    const { socket } = setup(1, { visibility: page.visibility });
+    socket.start();
+    page.set(true);
+    page.set(false);
+    await flush();
+    expect(FakeSocket.last.sent).toEqual([]);
+    FakeSocket.last.hello();
+    expect(pausedSent()).toEqual([]);
+    expect(page.listening()).toBe(true);
+    socket.dispose();
+    expect(page.listening()).toBe(false);
+  });
+});
+
+describe('hasConsumers', () => {
+  it('is true while a consumer holds or waits for a symbol', () => {
+    const { socket } = setup();
+    expect(socket.hasConsumers('AAPL')).toBe(false);
+    socket.retain('AAPL');
+    socket.retain('AAPL');
+    expect(socket.hasConsumers('AAPL')).toBe(true);
+    socket.release('AAPL');
+    expect(socket.hasConsumers('AAPL')).toBe(true);
+    socket.release('AAPL');
+    expect(socket.hasConsumers('AAPL')).toBe(false);
   });
 });

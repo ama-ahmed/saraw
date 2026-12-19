@@ -42,6 +42,13 @@ export interface NetworkStatus {
   subscribe(callback: (online: boolean) => void): () => void;
 }
 
+/** Whether the page can be seen (docs: Page Visibility API). */
+export interface PageVisibility {
+  isHidden(): boolean;
+  /** Calls back on every change; returns the unsubscribe function. */
+  subscribe(callback: (hidden: boolean) => void): () => void;
+}
+
 export interface Logger {
   warn(message: string, detail?: unknown): void;
 }
@@ -56,6 +63,8 @@ export interface MarketSocketDeps {
   now?: () => number;
   random?: () => number;
   network?: NetworkStatus;
+  /** While the page is hidden the stream is paused (default: the document's visibility). */
+  visibility?: PageVisibility;
   queueMicrotask?: (callback: () => void) => void;
   stats?: DecodeStats;
   /** Rows per tick asked for until the app changes it (default 20). */
@@ -77,6 +86,16 @@ const SERVER_DEFAULTS = {
   rankCount: 0,
   summary: 0,
 } as const;
+
+export const browserVisibility: PageVisibility = {
+  isHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+  subscribe(callback) {
+    if (typeof document === 'undefined') return () => {};
+    const changed = () => callback(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  },
+};
 
 const OPEN = 1;
 const UNSUPPORTED_VERSION_CLOSE = 4000;
@@ -107,7 +126,10 @@ interface Connection {
 
 /** The one price socket of the tab. Lives outside React. */
 export class MarketSocket {
-  private readonly deps: Required<Omit<MarketSocketDeps, 'network'>> & { network: NetworkStatus };
+  private readonly deps: Required<Omit<MarketSocketDeps, 'network' | 'visibility'>> & {
+    network: NetworkStatus;
+    visibility: PageVisibility;
+  };
   private state: ConnectionState = 'connecting';
   private offlineReason: OfflineReason | null = null;
   private stateListeners = new Set<() => void>();
@@ -117,6 +139,7 @@ export class MarketSocket {
   private started = false;
   private finished = false; // unsupported version or disposed: never retry
   private unsubscribeNetwork: (() => void) | null = null;
+  private unsubscribeVisibility: (() => void) | null = null;
 
   private counts = new Map<string, number>(); // consumers per valid symbol, in first-consumer order
   private touched = new Set<string>();
@@ -124,7 +147,8 @@ export class MarketSocket {
   private held = new Set<string>();
   private flushQueued = false;
 
-  private paused: boolean = SERVER_DEFAULTS.paused;
+  private paused: boolean = SERVER_DEFAULTS.paused; // the user's pause
+  private hidden = false; // the page is hidden: paused too, apart from the user's pause
   private rowsPerTick: number;
   private breadthSetting: number = SERVER_DEFAULTS.breadth;
   private latestBreadth: BreadthMessage | null = null;
@@ -154,6 +178,7 @@ export class MarketSocket {
       now: () => performance.now(),
       random: Math.random,
       network: browserNetwork,
+      visibility: browserVisibility,
       queueMicrotask: (cb) => queueMicrotask(cb),
       stats: decodeStats,
       logger: console,
@@ -191,7 +216,13 @@ export class MarketSocket {
     };
   };
 
+  /** The user's pause. A hidden page pauses the stream too, without changing this. */
   getPaused = (): boolean => this.paused;
+
+  /** Whether the server is asked to pause: the user paused, or the page is hidden. */
+  private streamPaused(): boolean {
+    return this.paused || this.hidden;
+  }
   getRowsPerTick = (): number => this.rowsPerTick;
   getBreadthSetting = (): number => this.breadthSetting;
 
@@ -273,6 +304,8 @@ export class MarketSocket {
   start(): void {
     if (this.started || this.finished) return;
     this.started = true;
+    this.hidden = this.deps.visibility.isHidden();
+    this.unsubscribeVisibility = this.deps.visibility.subscribe((hidden) => this.setHidden(hidden));
     this.unsubscribeNetwork = this.deps.network.subscribe((online) => {
       if (online) this.handleOnline();
       else this.handleOffline();
@@ -285,6 +318,8 @@ export class MarketSocket {
     this.finished = true;
     this.unsubscribeNetwork?.();
     this.unsubscribeNetwork = null;
+    this.unsubscribeVisibility?.();
+    this.unsubscribeVisibility = null;
     this.clearRetry();
     this.dropConnection();
     this.setState('offline');
@@ -455,7 +490,7 @@ export class MarketSocket {
     this.armWatchdog(conn);
     if (
       (this.requestedTickRate !== null && this.requestedTickRate !== defaultTickRate) ||
-      this.paused !== SERVER_DEFAULTS.paused ||
+      this.streamPaused() !== SERVER_DEFAULTS.paused ||
       this.rowsPerTick !== SERVER_DEFAULTS.rowsPerTick ||
       this.breadthSetting !== SERVER_DEFAULTS.breadth ||
       this.rankBy !== SERVER_DEFAULTS.rankBy ||
@@ -492,6 +527,9 @@ export class MarketSocket {
   private warn(message: string, detail?: unknown): void {
     if (this.deps.dev) this.deps.logger.warn(`[market] ${message}`, detail);
   }
+
+  /** Whether anything holds or waits for a subscription to `symbol`. */
+  hasConsumers = (symbol: string): boolean => this.counts.has(symbol);
 
   /** Adds a consumer of `symbol`. Subscribes on the first one (coalesced per microtask). */
   retain(symbol: string): void {
@@ -580,7 +618,7 @@ export class MarketSocket {
     this.send({
       type: 'config',
       tickRate,
-      paused: this.paused,
+      paused: this.streamPaused(),
       rowsPerTick: this.rowsPerTick,
       breadth: this.breadthSetting,
       rankBy: this.rankBy,
@@ -615,10 +653,19 @@ export class MarketSocket {
   setPaused(paused: boolean): boolean {
     if (typeof paused !== 'boolean') return false;
     if (paused === this.paused) return true;
+    const before = this.streamPaused();
     this.paused = paused;
     this.notifySettings();
-    this.requestConfig();
+    if (this.streamPaused() !== before) this.requestConfig();
     return true;
+  }
+
+  /** The page became hidden or visible: pauses or resumes, unless the user paused. */
+  private setHidden(hidden: boolean): void {
+    if (this.finished || hidden === this.hidden) return;
+    const before = this.streamPaused();
+    this.hidden = hidden;
+    if (this.streamPaused() !== before) this.requestConfig();
   }
 
   /** Rows per tick, an integer percentage from 1 to 100. */
