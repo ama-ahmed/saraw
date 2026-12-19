@@ -1052,3 +1052,31 @@ of 10 (one earlier run of 10 had a single failure that did not come back in 32 m
 left no output); the e2e tests for the changed scenarios (two requests on open, a pick loads
 its history, slow summary, cached list without the stock, stock unavailable, stock outside the
 count, card figures) ran 10 of 10 each, 80 runs.
+
+### Session 13: front-end fixes from the production review (2026-12-19)
+
+After a load test of the price socket (500 to 5,000 test users; memory about 7 to 15 KB per
+user, one core full near 4,000 users at 10 updates a second; README "Trade-offs at scale"), the
+user asked for two front-end fixes and said the stream settings are a reviewer's tool, not a
+performance issue. OpenSpec change `background-tab-and-quote-eviction`, run in this session;
+no contract gate (only the existing `config.paused`), no packages, no server change.
+
+- A hidden page pauses the stream: `MarketSocket` takes a page-visibility input and sends
+  `paused` as the user's pause or a hidden page; the Pause button is untouched (decision 0025).
+- The quote store forgets a quote nobody has read or subscribed to for 30 seconds; the socket's
+  `hasConsumers` keeps the rows the list subscribes to without reading (their sparkline only
+  comes in a `snapshot`).
+- Tests: 17 unit and integration tests, 5 e2e tests (the page's visibility switched by script).
+- Final: `pnpm check` 1025 tests; `pnpm e2e` 301 passed, 1 skipped; `pnpm e2e:smoke` 6 of 6;
+  first JS 194.33 KB gzipped (was 193.78).
+- `pnpm e2e:perf`: 4 of 7 runs on this branch passed, and 6 of 7 on `main`. Every failure, on
+  both, is one stall of 50 to 92 ms with the message rate dropping to 47 to 50 a second while
+  frame work stays at p95 about 5 ms: the known machine-noise flake, not this change. The
+  eviction timer cannot fire in the 10-second runs.
+
+**Scenario change.** live-quotes' "Reading a quote without subscribing" now says a stored quote
+nobody reads or subscribes to stays readable for 30 seconds ("Reader alone" given within 30
+seconds). Read against the other live-quotes requirements: "Last prices are kept on disconnect"
+holds, since a quote on screen is never forgotten. Tests: the reader, forget and hidden-page
+unit tests ran 10 of 10; the five hidden-tab e2e tests ran 10 of 10 each, 50 runs.
+

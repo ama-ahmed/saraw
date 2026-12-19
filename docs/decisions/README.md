@@ -28,3 +28,4 @@ One note per real choice, with what we gave up. Template: `.claude/skills/decisi
 | [0022](0022-table-scrolls-on-desktop-and-dashboard-data.md) | Markets dashboard: only the table scrolls on desktop; each new datum travels with its rhythm |
 | [0023](0023-keep-lightweight-charts.md) | Stock page: keep Lightweight Charts, not the full TradingView library |
 | [0024](0024-one-stock-endpoint.md) | Stock page: one endpoint for a stock's details and range figures (2 calls instead of 5) |
+| [0025](0025-hidden-tab-pause-and-quote-eviction.md) | Live prices: pause the stream in a hidden tab; forget quotes nobody reads or subscribes to |

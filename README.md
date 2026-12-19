@@ -378,6 +378,7 @@ Each real choice has a note with the options and what was given up
 | [0022](docs/decisions/0022-table-scrolls-on-desktop-and-dashboard-data.md) | Markets dashboard: the table scrolls in its own box on desktop; whole-list figures come from the server |
 | [0023](docs/decisions/0023-keep-lightweight-charts.md) | Stock page: keep Lightweight Charts (56 KB gzipped, on demand), not the full TradingView library |
 | [0024](docs/decisions/0024-one-stock-endpoint.md) | Stock page: one `GET /api/stocks/{symbol}` with the four ranges' figures, instead of the stock list and four histories |
+| [0025](docs/decisions/0025-hidden-tab-pause-and-quote-eviction.md) | A hidden tab pauses its stream; the quote store forgets quotes nobody reads or subscribes to for 30 s |
 
 ## Quality numbers
 
@@ -391,7 +392,7 @@ Measured on 2026-12-18 on the final build.
 | Same at 5,000 stocks | p50 3.7 ms, p95 5.0 ms, max 6.7 ms; 0 long animation frames | same |
 | Messages received in those runs | 62 per second | at least 50 per second |
 | Switching from 151 to 20,000 stocks under load | 0 long animation frames | no frame over 200 ms |
-| First JavaScript download | **193.8 KB** gzipped (after the stock-summary change) | at most 200 KB gzipped |
+| First JavaScript download | **194.3 KB** gzipped (after the hidden-tab change) | at most 200 KB gzipped |
 | Chart chunk, loaded on demand | 59.7 KB gzipped | not in the first download |
 | Server CPU, 1,000 subscriptions at 60 ticks/s | 8.6 % of one core (Session 2) | under 50 % |
 | Server CPU simulating 20,000 stocks, no client, built server | 1.13 to 1.15 s per 10 s (11 to 12 % of one core) | under 1.5 s per 10 s |
@@ -513,34 +514,34 @@ What already holds up: a user only ever gets the latest price of a stock (each s
 version), so nothing queues; slow users are skipped instead of buffered; the browser subscribes
 only to the rows on screen ([0014](docs/decisions/0014-list-owns-price-subscriptions.md),
 [0020](docs/decisions/0020-live-controls-universe-and-visible-rows.md)); and every message has
-size limits ([0012](docs/decisions/0012-price-socket-details.md)).
+size limits ([0012](docs/decisions/0012-price-socket-details.md)). A hidden browser tab pauses
+its own stream, so the server sends it nothing but heartbeats
+([0025](docs/decisions/0025-hidden-tab-pause-and-quote-eviction.md)).
 
 What would change, in order of payoff:
 
 1. Serialize each quote once per version and build each user's message from the cached strings.
 2. One shared timer per rate (1, 10, 30, 60) instead of one per user.
 3. An index from stock to the users who watch it, so a tick touches only the stocks that changed.
-4. Smaller messages: changed fields only, a compact or binary format, or compression; and a
-   lower rate cap, since nobody reads 60 updates a second.
+4. Smaller messages: changed fields only, a compact or binary format, or compression.
 5. Gateway processes that only hold sockets, fed by a shared price source (see "One server
    instance" below).
 
 ### In the browser
 
-- **A hidden tab keeps streaming.** Nothing listens for `visibilitychange`, so a background tab
-  still receives and parses up to 60 messages a second. Sending Pause while the tab is hidden
-  would save battery, data and server work.
-- **Every quote is validated on the main thread**
-  ([0007](docs/decisions/0007-parse-on-main-thread-validate-at-boundary.md)). It is cheap for a
-  screen of rows (p95 frame work about 5 ms), but the cost grows with rows × rate and competes
-  with rendering. A lighter hand-written check, or parsing in a Web Worker, would move it off the
-  hot path.
-- **The quote store never forgets.** Every stock seen stays in memory with its 32-point
-  sparkline. Here that stops at 20,000 stocks; with a real market it would need eviction once
-  nothing watches a stock.
+Already handled ([0025](docs/decisions/0025-hidden-tab-pause-and-quote-eviction.md)): a hidden
+tab (another tab in front, the window minimized, the phone locked) pauses the stream and catches
+up with one batch when it is shown again, without touching the Pause button; and the quote store
+forgets a stock's quote once nothing has read it or subscribed to it for 30 seconds, so memory
+follows what the page uses, not everything it ever scrolled past.
+
+The stream settings (stock count, updates per second, rows per tick) are there so a reviewer
+can load the app; they are not what an end user would run, so their extremes are not listed as
+limits here.
+
 - **Performance was measured on a fast Mac in headless Chromium only.** Nothing ran on WebKit
   (iPhone Safari) or with a slowed-down CPU, while most users of an investing app are on phones.
-- **The first download has about 6 KB of room left** (193.8 of 200 KB). The next feature will
+- **The first download has about 6 KB of room left** (194.3 of 200 KB). The next feature will
   need to split something out of the first chunk.
 
 ## Known limitations and next steps

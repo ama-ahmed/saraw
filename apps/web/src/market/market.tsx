@@ -18,7 +18,10 @@ export interface Market {
 
 /** Creates the tab's one market (socket + quote store). Call once, outside React. */
 export function createMarket(): Market {
-  const store = new QuoteStore();
+  // The store keeps a quote nobody reads while the socket still subscribes to it.
+  const store = new QuoteStore(undefined, {
+    isSubscribed: (symbol) => socket.hasConsumers(symbol),
+  });
   const socket = new MarketSocket({
     url: socketUrl(import.meta.env.VITE_API_URL, window.location.origin),
     createSocket: (url) => new WebSocket(url),
