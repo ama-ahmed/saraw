@@ -6,7 +6,7 @@ everything else behaves like a real deployment: two apps that share no code, a w
 contract between them, and a client that copes with reconnects, slow networks and a list of up to 20,000 stocks
 updating 60 times a second.
 
-![Markets on a desktop: the live stock list with sector avatars, prices, change and stars](docs/screens/markets-desktop.png)
+![Markets on a desktop: live stats, market breadth, top movers, most active, sectors today, and the live stock table with day range, 1D sparkline, volume, market cap and stars](docs/screens/markets-desktop.png)
 
 | Stock page | Watchlist on a phone |
 |---|---|
@@ -54,6 +54,7 @@ updating 60 times a second.
 - [Key decisions](#key-decisions)
 - [Quality numbers](#quality-numbers)
 - [How it was built: the AI setup](#how-it-was-built-the-ai-setup)
+- [Trade-offs at scale](#trade-offs-at-scale)
 - [Known limitations and next steps](#known-limitations-and-next-steps)
 
 ## Quick start
@@ -390,8 +391,8 @@ Measured on 2026-12-18 on the final build.
 | Same at 5,000 stocks | p50 3.7 ms, p95 5.0 ms, max 6.7 ms; 0 long animation frames | same |
 | Messages received in those runs | 62 per second | at least 50 per second |
 | Switching from 151 to 20,000 stocks under load | 0 long animation frames | no frame over 200 ms |
-| First JavaScript download | **189.9 KB** gzipped | at most 200 KB gzipped |
-| Chart chunk, loaded on demand | 55.0 KB gzipped | not in the first download |
+| First JavaScript download | **193.8 KB** gzipped (after the stock-summary change) | at most 200 KB gzipped |
+| Chart chunk, loaded on demand | 59.7 KB gzipped | not in the first download |
 | Server CPU, 1,000 subscriptions at 60 ticks/s | 8.6 % of one core (Session 2) | under 50 % |
 | Server CPU simulating 20,000 stocks, no client, built server | 1.13 to 1.15 s per 10 s (11 to 12 % of one core) | under 1.5 s per 10 s |
 | Stock list at 20,000, gzipped | 127 KB (1.55 MB plain) | at most 300 KB |
@@ -477,6 +478,71 @@ from what it missed and from the process itself breaking. Each fix is committed:
 
 The workflows' stop rules were dry-run with fake agents (57 cases) before they ran for real.
 
+## Trade-offs at scale
+
+This is a take-home, not a production system, and some choices favour simple code over scale.
+These are the ones that would hurt first, measured where possible.
+
+### The price socket, per user
+
+For each connection the server keeps the symbols it watches (with the last version it sent),
+the connection's settings and up to five timers. On every tick that connection's own timer walks
+its symbols, builds its own list of changed quotes and runs `JSON.stringify` on it. So if 2,000
+users watch AAPL, the same AAPL quote is serialized 2,000 times: the work grows as users ×
+symbols × rate.
+
+Load test on 2026-12-19: a local Mac, 30 symbols per user, with the test clients on the same
+machine, so the figures are rough.
+
+| Users | Updates per second | Server memory | Server CPU (one core) | Data sent |
+|---|---|---|---|---|
+| 0 (simulator only) | – | 90 MB | 14 % | – |
+| 500 | 10 | 101 MB | 45 % | 18 MB/s |
+| 2,000 | 10 | 103 MB | 64 % | 72 MB/s |
+| 2,000 | 60 | 131 MB | 94 % (full); only 1,703 connected | 118 MB/s |
+| 5,000 | 10 | 165 MB | 94 % (full); only 4,270 connected | 125 MB/s |
+
+- **Memory is not the limit:** about 7 to 15 KB per user.
+- **CPU is.** One core fills up at about 4,000 users at 10 updates a second.
+- **Then the network.** Each message is about 3.6 KB of uncompressed JSON (30 full quotes), so
+  each user receives about 36 KB a second at 10 updates a second.
+- **Slow users can hold memory.** A slow user is skipped only once 1 MB is waiting in its send
+  buffer, so 1,000 slow users could hold about 1 GB.
+
+What already holds up: a user only ever gets the latest price of a stock (each stock has a
+version), so nothing queues; slow users are skipped instead of buffered; the browser subscribes
+only to the rows on screen ([0014](docs/decisions/0014-list-owns-price-subscriptions.md),
+[0020](docs/decisions/0020-live-controls-universe-and-visible-rows.md)); and every message has
+size limits ([0012](docs/decisions/0012-price-socket-details.md)).
+
+What would change, in order of payoff:
+
+1. Serialize each quote once per version and build each user's message from the cached strings.
+2. One shared timer per rate (1, 10, 30, 60) instead of one per user.
+3. An index from stock to the users who watch it, so a tick touches only the stocks that changed.
+4. Smaller messages: changed fields only, a compact or binary format, or compression; and a
+   lower rate cap, since nobody reads 60 updates a second.
+5. Gateway processes that only hold sockets, fed by a shared price source (see "One server
+   instance" below).
+
+### In the browser
+
+- **A hidden tab keeps streaming.** Nothing listens for `visibilitychange`, so a background tab
+  still receives and parses up to 60 messages a second. Sending Pause while the tab is hidden
+  would save battery, data and server work.
+- **Every quote is validated on the main thread**
+  ([0007](docs/decisions/0007-parse-on-main-thread-validate-at-boundary.md)). It is cheap for a
+  screen of rows (p95 frame work about 5 ms), but the cost grows with rows × rate and competes
+  with rendering. A lighter hand-written check, or parsing in a Web Worker, would move it off the
+  hot path.
+- **The quote store never forgets.** Every stock seen stays in memory with its 32-point
+  sparkline. Here that stops at 20,000 stocks; with a real market it would need eviction once
+  nothing watches a stock.
+- **Performance was measured on a fast Mac in headless Chromium only.** Nothing ran on WebKit
+  (iPhone Safari) or with a slowed-down CPU, while most users of an investing app are on phones.
+- **The first download has about 6 KB of room left** (193.8 of 200 KB). The next feature will
+  need to split something out of the first chunk.
+
 ## Known limitations and next steps
 
 - **FPS by hand is pending.** The target is 110+ FPS on a 120 Hz Mac with 5,000 rows at 60
@@ -491,7 +557,8 @@ The workflows' stop rules were dry-run with fake agents (57 cases) before they r
   source (a pub/sub fan-out) behind them.
 - **No accounts.** The watchlist lives in one browser's `localStorage`; it does not follow you
   to another device.
-- **Light theme only**, and English only.
+- **Light theme only**, and English only: numbers are formatted as `en-US` and there is no
+  right-to-left layout for Arabic.
 - **The price socket does not check `Origin`.** The prices are public and the socket uses no
   cookies, so a page on another site gains nothing by connecting. A socket that carries
   account data would need an origin check and auth.
